@@ -97,7 +97,10 @@ pub(crate) fn fits(child: &NodeKind, parent: &NodeKind) -> bool {
                 | Opaque { .. }
         ),
         Table(_) => matches!(child, Row(_) | Marker { .. } | Opaque { .. }),
-        Row(_) => matches!(child, Cell(_) | Marker { .. } | Opaque { .. }),
+        Row(_) => matches!(
+            child,
+            Cell(_) | ContentControl { .. } | Marker { .. } | Opaque { .. }
+        ),
         _ => false,
     }
 }

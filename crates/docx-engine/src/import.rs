@@ -521,6 +521,7 @@ impl<'a> Importer<'a> {
             match (c.tag_name().namespace() == Some(W), c.tag_name().name()) {
                 (true, "trPr" | "tblPrEx") => {}
                 (true, "tc") => spans += self.cell(id, c, row_ro),
+                (true, "sdt") if wraps_cells(c) => self.cell_control(id, c, row_ro),
                 (true, _) if is_marker(c) => {
                     self.marker(id, c);
                 }
@@ -568,6 +569,32 @@ impl<'a> Importer<'a> {
     }
 
     fn content_control(&mut self, parent: NodeId, el: X, block: bool, ro: Option<&'static str>) {
+        let id = self.control_node(parent, el, block, ro);
+        let inside = match self.nodes[id.index()].support {
+            Support::Editable => None,
+            _ => Some(IN_CONTENT_CONTROL),
+        };
+        let content = child(el, W, "sdtContent");
+        if let Some(content) = content {
+            for c in elements(content) {
+                if block {
+                    self.block(id, c, inside);
+                } else {
+                    self.inline(id, c, inside);
+                }
+            }
+        }
+        self.close(id, content.unwrap_or(el));
+    }
+
+    /// The node of a content control, editable when people type in it.
+    fn control_node(
+        &mut self,
+        parent: NodeId,
+        el: X,
+        block: bool,
+        ro: Option<&'static str>,
+    ) -> NodeId {
         let props = child(el, W, "sdtPr");
         let (control, placeholder, data_bound, lock) = crate::controls::read_control(el);
         let typed = block
@@ -583,18 +610,29 @@ impl<'a> Importer<'a> {
             control,
             placeholder,
         };
-        let inside = (!typed).then_some(IN_CONTENT_CONTROL);
-        let id = self.push(Some(parent), kind, Self::content(inside), el);
-        if let Some(content) = content {
-            for c in elements(content) {
-                if block {
-                    self.block(id, c, inside);
-                } else {
-                    self.inline(id, c, inside);
-                }
-            }
+        let support = match typed {
+            true => Support::Editable,
+            false => Support::ReadOnly(IN_CONTENT_CONTROL),
+        };
+        self.push(Some(parent), kind, support, el)
+    }
+
+    /// A content control around cells. It keeps the cells' geometry, as
+    /// any wrapper in a row does, so the table rules treat it as one; its
+    /// cells are read as cells, editable when people type in the control.
+    fn cell_control(&mut self, row: NodeId, el: X, ro: Option<&'static str>) {
+        let id = self.control_node(row, el, true, ro);
+        let inside = match self.nodes[id.index()].support {
+            Support::Editable => None,
+            _ => Some(IN_CONTENT_CONTROL),
+        };
+        let mut cells = Vec::new();
+        for tc in child(el, W, "sdtContent").into_iter().flat_map(elements) {
+            cells.push(cell_geometry(child(tc, W, "tcPr")));
+            self.cell(id, tc, inside);
         }
-        self.close(id, content.unwrap_or(el));
+        self.nodes[id.index()].preserved_cells = Some(Arc::new(cells));
+        self.close(id, child(el, W, "sdtContent").unwrap_or(el));
     }
 
     fn drawing(&mut self, el: X) -> DrawingInfo {
@@ -794,6 +832,16 @@ impl<'a> Importer<'a> {
             }
         }
     }
+}
+
+/// Whether a content control in a row holds cells only, which the engine
+/// reads as cells. Anything else in it keeps the whole control opaque.
+fn wraps_cells(sdt: X) -> bool {
+    let mut cells = child(sdt, W, "sdtContent")
+        .into_iter()
+        .flat_map(elements)
+        .peekable();
+    cells.peek().is_some() && cells.all(|c| is(c, W, "tc"))
 }
 
 pub(crate) fn grid_columns(grid: X) -> Vec<u32> {

@@ -124,3 +124,51 @@ fn a_fill_and_typing_at_once_are_merged_like_two_edits() {
     );
     assert!(!sdt.contains("Typed"), "{sdt}");
 }
+
+/// A four-column table whose second cell in its first row is wrapped in a
+/// rich-text control showing its placeholder, as in PowerTools'
+/// `CellLevelContentControl.docx`.
+const WRAPPED_CELL: &str = r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2337"/><w:gridCol w:w="2337"/><w:gridCol w:w="2338"/><w:gridCol w:w="2338"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2337" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>One</w:t></w:r></w:p></w:tc><w:sdt><w:sdtPr><w:rPr><w:lang w:val="da-DK"/></w:rPr><w:alias w:val="Product"/><w:id w:val="-1565562492"/><w:placeholder><w:docPart w:val="CDE7B64C7BB446AE905B622B0A882EB6"/></w:placeholder><w:showingPlcHdr/></w:sdtPr><w:sdtEndPr/><w:sdtContent><w:tc><w:tcPr><w:tcW w:w="2337" w:type="dxa"/></w:tcPr><w:p><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/><w:lang w:val="da-DK"/></w:rPr><w:t>Produktnavn.</w:t></w:r></w:p></w:tc></w:sdtContent></w:sdt><w:tc><w:tcPr><w:tcW w:w="2338" w:type="dxa"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w="2338" w:type="dxa"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>"#;
+
+#[test]
+fn a_cell_wrapped_in_a_control_is_a_cell_people_type_in() {
+    let bytes = with_body(WRAPPED_CELL);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let original = a.export().unwrap();
+    let doc = a.view().unwrap();
+    let control = control(doc, "Product");
+    let cell = doc.node(control).unwrap().children[0];
+    assert!(matches!(doc.node(cell).unwrap().kind, NodeKind::Cell(_)));
+    let inspection = serde_json::to_value(doc.inspect()).unwrap();
+    let table = &inspection["stories"][0]["children"][0];
+    let row = &table["children"][0];
+    let wrapped = &row["children"][1]["children"][0];
+    assert_eq!(wrapped["type"], "cell", "{row}");
+    let column =
+        |cell: &serde_json::Value| table["cells"][cell["id"].as_str().unwrap()]["column"].clone();
+    assert_eq!(column(wrapped), 1, "{table}");
+    assert_eq!(column(&row["children"][2]), 2, "{table}");
+
+    let p = inside(a.view().unwrap(), "Product");
+    a.apply(&Command::InsertText {
+        at: Point::End { end: p },
+        text: "Hello".into(),
+    })
+    .unwrap();
+    let out = a.export().unwrap();
+    assert_valid("typed in a wrapped cell", &out);
+    let sdt = exported_control(&out);
+    assert!(
+        !sdt.contains("Produktnavn") && !sdt.contains("showingPlcHdr"),
+        "{sdt}"
+    );
+    assert!(
+        sdt.contains("<w:tc><w:tcPr>") && sdt.contains(">Hello</w:t>"),
+        "{sdt}"
+    );
+    a.undo().unwrap();
+    assert!(
+        a.export().unwrap() == original,
+        "undo did not restore the placeholder"
+    );
+}
