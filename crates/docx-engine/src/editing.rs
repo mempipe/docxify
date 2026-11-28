@@ -35,7 +35,7 @@ mod incremental;
 mod inlines;
 #[path = "editing_tables.rs"]
 mod tables;
-use crate::{Change, ListKind, NumRef, Track};
+use crate::{Change, Fill, ListKind, NumRef, Track};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -290,10 +290,15 @@ fn regions(document: &Document) -> Vec<Region> {
                     paragraphs: std::mem::take(&mut paragraphs),
                 });
             }
-            if matches!(
-                node.kind,
-                NodeKind::Table(_) | NodeKind::Row(_) | NodeKind::Cell(_) | NodeKind::Note { .. }
-            ) {
+            let entered = match node.kind {
+                NodeKind::Table(_)
+                | NodeKind::Row(_)
+                | NodeKind::Cell(_)
+                | NodeKind::Note { .. } => true,
+                NodeKind::ContentControl { .. } => node.support == Support::Editable,
+                _ => false,
+            };
+            if entered {
                 visit(doc, id, out);
             }
         }
@@ -912,6 +917,18 @@ impl View {
     /// A position in the flow as a visible caret. Boundary facts that the
     /// resolver ignores still occupy raw positions; fall back to the
     /// containing paragraph when there is no displayed leaf at that unit.
+    /// Where a control's content is in the flow: its first paragraph, and
+    /// the units from that paragraph's text to the end of its last one.
+    fn content_span(&self, control: NodeId) -> Option<(NodeId, usize, usize)> {
+        let mut paragraphs = (self.document.descendants(control).into_iter())
+            .filter_map(|p| Some((p, *self.places.paragraphs.get(&p)?)));
+        let (paragraph, (first, len)) = paragraphs.next()?;
+        let (last, last_len) = paragraphs
+            .next_back()
+            .map_or((first, len), |(_, place)| place);
+        Some((paragraph, first, last + last_len - first))
+    }
+
     pub fn point_at(&self, at: usize) -> Option<(NodeId, Point)> {
         let (&paragraph, &(first, len)) = self
             .places
@@ -1076,6 +1093,10 @@ fn write_paragraph(
         .paragraphs
         .insert(node, (located.first, located.paragraph.text.len()));
     inlines.write(target, node, located)?;
+    target
+        .document
+        .settle_placeholder(inlines.base(), node)
+        .map_err(unbuilt)?;
     // A stored mark starts the next paragraph. Word writes that revision
     // on the end mark of the preceding paragraph in the same region.
     if let Some(next) = next.filter(|p| p.revision.is_some() || p.deletion.is_some()) {
@@ -1362,7 +1383,13 @@ pub enum SessionError {
 
 enum InsertionBasis {
     Unit(usize),
-    EmptyRun { run: NodeId, leaf: Option<NodeId> },
+    EmptyRun {
+        run: NodeId,
+        leaf: Option<NodeId>,
+    },
+    /// Text that replaces a control's placeholder takes the control's own
+    /// run properties.
+    Control(NodeId),
 }
 
 struct Working {
@@ -1746,6 +1773,69 @@ impl Working {
         Ok(())
     }
 
+    /// Fills a control people type in as typing would: its content becomes
+    /// `text`, in which a line feed is a line break, so a fill and typing
+    /// at the same time are merged like any two edits of the same text.
+    fn fill_typed(&mut self, control: NodeId, text: &str) -> Result<(), SessionError> {
+        let unsupported = |reason| SessionError::Unsupported {
+            command: "fill_content_control",
+            reason,
+        };
+        let Some((paragraph, first, len)) = self.built()?.content_span(control) else {
+            return Err(unsupported("the control holds no paragraph to fill"));
+        };
+        let mut lines = text.split('\n');
+        let line = lines.next().unwrap_or_default();
+        self.replace("fill_content_control", first, len, line, None, None)?;
+        // Each line goes after what the one before it wrote.
+        let end = Point::End { end: paragraph };
+        for line in lines {
+            self.previous = self.view.take();
+            self.replace_object(&end, None, NewInline::Break)?;
+            if !line.is_empty() {
+                self.previous = self.view.take();
+                let (at, basis) = self.insertion(&end).map_err(unsupported)?;
+                self.replace("fill_content_control", at, 0, line, basis, None)?;
+            }
+        }
+        self.previous = self.view.take();
+        Ok(())
+    }
+
+    /// The span of a control's content while it shows its placeholder, and
+    /// the control, when either end of the range from `at` is in it.
+    fn shown_placeholder(
+        &mut self,
+        at: usize,
+        len: usize,
+    ) -> Result<Option<(usize, usize, NodeId)>, SessionError> {
+        let view = self.built()?;
+        let document = &view.document;
+        for end in [at, at + len] {
+            let Some((paragraph, _)) = view.point_at(end) else {
+                continue;
+            };
+            let mut up = document.n(paragraph).parent;
+            while let Some(id) = up {
+                let node = document.n(id);
+                if node.support == Support::Editable
+                    && matches!(
+                        node.kind,
+                        NodeKind::ContentControl {
+                            placeholder: true,
+                            ..
+                        }
+                    )
+                {
+                    let span = view.content_span(id);
+                    return Ok(span.map(|(_, first, len)| (first, len, id)));
+                }
+                up = node.parent;
+            }
+        }
+        Ok(None)
+    }
+
     /// Puts `text` before unit `at` and deletes `len` units after it, as
     /// one change. A line feed in `text` starts a paragraph.
     fn replace(
@@ -1767,6 +1857,13 @@ impl Working {
         let lines: Vec<&str> = text.split('\n').collect();
         lines.iter().try_for_each(|line| check_text(line))?;
         let units = self.positions.reading()?;
+        // A placeholder is replaced or deleted whole, as Word does.
+        let (at, len, basis_at) = match self.shown_placeholder(at, len)? {
+            Some((first, length, control)) => {
+                (first, length, Some(InsertionBasis::Control(control)))
+            }
+            None => (at, len, basis_at),
+        };
         let empty_leaf = match basis_at {
             Some(InsertionBasis::EmptyRun { leaf, .. }) => leaf,
             _ => None,
@@ -1783,7 +1880,7 @@ impl Working {
         // Otherwise use the adjoining text, or the paragraph in an empty
         // paragraph. A derived paragraph with no template is explicitly bare.
         let named_run = match basis_at {
-            Some(InsertionBasis::EmptyRun { run, .. }) => Some(run),
+            Some(InsertionBasis::EmptyRun { run, .. } | InsertionBasis::Control(run)) => Some(run),
             _ => None,
         };
         let named_unit = match basis_at {
@@ -2297,10 +2394,13 @@ impl Working {
                 if self.base.node(*control).is_none() {
                     return Err(unsupported("the control has no source identity"));
                 }
-                let value = self
-                    .built()?
-                    .document
-                    .prepare_control_fill(*control, fill.clone())?;
+                let view = self.built()?;
+                let value = view.document.prepare_control_fill(*control, fill.clone())?;
+                if let (Fill::Text(text), Support::Editable) =
+                    (fill, view.document.n(*control).support)
+                {
+                    return self.fill_typed(*control, text);
+                }
                 self.positions.state.set_fact(
                     format!("{CONTROL}{control}"),
                     serde_json::to_vec(&value).expect("control serializes"),

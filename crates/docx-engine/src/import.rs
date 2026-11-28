@@ -153,7 +153,7 @@ impl<'a> Importer<'a> {
             match el.tag_name().name() {
                 "p" => return self.paragraph(parent, el, ro),
                 "tbl" => return self.table(parent, el, ro),
-                "sdt" => return self.content_control(parent, el, true),
+                "sdt" => return self.content_control(parent, el, true, ro),
                 "sectPr" => {
                     let info = self.section(el);
                     self.push(
@@ -293,7 +293,7 @@ impl<'a> Importer<'a> {
                 self.fields.truncate(depth);
                 self.close(id, el);
             }
-            "sdt" => self.content_control(parent, el, false),
+            "sdt" => self.content_control(parent, el, false, ro),
             _ if is_marker(el) => {
                 self.marker(parent, el);
             }
@@ -567,9 +567,12 @@ impl<'a> Importer<'a> {
         span
     }
 
-    fn content_control(&mut self, parent: NodeId, el: X, block: bool) {
+    fn content_control(&mut self, parent: NodeId, el: X, block: bool, ro: Option<&'static str>) {
         let props = child(el, W, "sdtPr");
         let (control, placeholder, data_bound, lock) = crate::controls::read_control(el);
+        let typed = block
+            && ro.is_none()
+            && crate::controls::typed_in_place(&control, data_bound, lock.as_deref());
         let content = child(el, W, "sdtContent");
         let kind = NodeKind::ContentControl {
             content_start: content.map(|el| el.range().start),
@@ -580,18 +583,14 @@ impl<'a> Importer<'a> {
             control,
             placeholder,
         };
-        let id = self.push(
-            Some(parent),
-            kind,
-            Support::ReadOnly(IN_CONTENT_CONTROL),
-            el,
-        );
+        let inside = (!typed).then_some(IN_CONTENT_CONTROL);
+        let id = self.push(Some(parent), kind, Self::content(inside), el);
         if let Some(content) = content {
             for c in elements(content) {
                 if block {
-                    self.block(id, c, Some(IN_CONTENT_CONTROL));
+                    self.block(id, c, inside);
                 } else {
-                    self.inline(id, c, Some(IN_CONTENT_CONTROL));
+                    self.inline(id, c, inside);
                 }
             }
         }

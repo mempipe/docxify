@@ -1,0 +1,126 @@
+#[path = "../../docx-engine/tests/common/mod.rs"]
+mod common;
+use common::*;
+use docx_engine::{Command, Document, NodeId, NodeKind, Point};
+use docx_engine_yrs::Replica;
+
+/// A rich-text control showing its placeholder, between two paragraphs, as
+/// Word writes one: the placeholder's runs take the `PlaceholderText` style,
+/// and the control's own run properties are in `w:sdtPr`.
+const PLACEHOLDER: &str = r#"<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:sdt><w:sdtPr><w:rPr><w:lang w:val="da-DK"/></w:rPr><w:alias w:val="Product"/><w:id w:val="7"/><w:placeholder><w:docPart w:val="DEFAULTPLACEHOLDER"/></w:placeholder><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:p><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/><w:lang w:val="da-DK"/></w:rPr><w:t>Click here</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>After</w:t></w:r></w:p>"#;
+
+fn sync(a: &mut Replica, b: &mut Replica) {
+    let ua = a.update_since(&b.state_vector()).unwrap();
+    let ub = b.update_since(&a.state_vector()).unwrap();
+    a.apply_update(&ub).unwrap();
+    b.apply_update(&ua).unwrap();
+    assert_eq!(a.export().unwrap(), b.export().unwrap());
+    assert_valid("merged", &a.export().unwrap());
+}
+
+fn control(doc: &Document, alias: &str) -> NodeId {
+    doc.stories()
+        .flat_map(|s| doc.descendants(s.id))
+        .find(|id| matches!(&doc.node(*id).unwrap().kind, NodeKind::ContentControl { alias: Some(a), .. } if a == alias))
+        .unwrap()
+}
+
+/// The control's XML as exported, from `<w:sdt>` to `</w:sdt>`.
+fn exported_control(bytes: &[u8]) -> String {
+    let xml = part(bytes, "word/document.xml");
+    let start = xml.find("<w:sdt>").unwrap();
+    let end = xml[start..].find("</w:sdt>").unwrap() + start + 8;
+    xml[start..end].to_string()
+}
+
+fn inside(doc: &Document, alias: &str) -> NodeId {
+    let control = control(doc, alias);
+    doc.descendants(control)
+        .into_iter()
+        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Paragraph(_)))
+        .unwrap()
+}
+
+#[test]
+fn typing_replaces_a_shown_placeholder_with_the_controls_own_formatting() {
+    let bytes = with_body(PLACEHOLDER);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let original = a.export().unwrap();
+    let p = inside(a.view().unwrap(), "Product");
+    a.apply(&Command::InsertText {
+        at: Point::End { end: p },
+        text: "Hello".into(),
+    })
+    .unwrap();
+    let out = a.export().unwrap();
+    assert_valid("typed", &out);
+    let sdt = exported_control(&out);
+    assert!(!sdt.contains("Click here"), "{sdt}");
+    assert!(!sdt.contains("showingPlcHdr"), "{sdt}");
+    assert!(!sdt.contains("PlaceholderText"), "{sdt}");
+    assert!(
+        sdt.contains(r#"<w:r><w:rPr><w:lang w:val="da-DK"/></w:rPr><w:t xml:space="preserve">Hello</w:t></w:r>"#),
+        "{sdt}"
+    );
+    a.undo().unwrap();
+    assert!(
+        a.export().unwrap() == original,
+        "undo did not restore the placeholder"
+    );
+}
+
+#[test]
+fn first_keystrokes_typed_at_once_are_both_kept() {
+    let bytes = with_body(PLACEHOLDER);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    for (replica, text) in [(&mut a, "Ada"), (&mut b, "Grace")] {
+        let p = inside(replica.view().unwrap(), "Product");
+        replica
+            .apply(&Command::InsertText {
+                at: Point::End { end: p },
+                text: text.into(),
+            })
+            .unwrap();
+    }
+    sync(&mut a, &mut b);
+    let sdt = exported_control(&a.export().unwrap());
+    assert!(
+        !sdt.contains("Click here") && !sdt.contains("showingPlcHdr"),
+        "{sdt}"
+    );
+    assert!(sdt.contains("Ada") && sdt.contains("Grace"), "{sdt}");
+}
+
+#[test]
+fn a_fill_and_typing_at_once_are_merged_like_two_edits() {
+    let bytes = with_body(PLACEHOLDER);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    let p = inside(a.view().unwrap(), "Product");
+    a.apply(&Command::InsertText {
+        at: Point::End { end: p },
+        text: "Typed".into(),
+    })
+    .unwrap();
+    sync(&mut a, &mut b);
+    let control = control(b.view().unwrap(), "Product");
+    b.apply(&Command::FillContentControl {
+        control,
+        fill: docx_engine::Fill::Text("Filled\nSecond line".into()),
+    })
+    .unwrap();
+    let p = inside(a.view().unwrap(), "Product");
+    a.apply(&Command::InsertText {
+        at: Point::End { end: p },
+        text: " more".into(),
+    })
+    .unwrap();
+    sync(&mut a, &mut b);
+    let sdt = exported_control(&a.export().unwrap());
+    assert!(
+        sdt.contains("Filled") && sdt.contains("Second line") && sdt.contains(" more"),
+        "{sdt}"
+    );
+    assert!(!sdt.contains("Typed"), "{sdt}");
+}

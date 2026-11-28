@@ -33,6 +33,10 @@ pub(super) struct InlineWriter<'a> {
 }
 
 impl<'a> InlineWriter<'a> {
+    pub(super) fn base(&self) -> &'a Document {
+        self.base
+    }
+
     pub(super) fn new(
         base: &'a Document,
         seeded: &'a HashMap<NodeId, Vec<Run>>,
@@ -149,8 +153,11 @@ impl<'a> InlineWriter<'a> {
         let (document, places, comments) =
             (&mut *target.document, &mut *target.places, target.comments);
         let carry = |doc: &mut Document, source: NodeId, placed: NodeId| {
-            let inherited = if matches!(self.base.n(source).kind, NodeKind::Paragraph(_)) {
-                source // A run generated from this paragraph's mark.
+            let inherited = if matches!(
+                self.base.n(source).kind,
+                NodeKind::Paragraph(_) | NodeKind::ContentControl { .. }
+            ) {
+                source // A run generated from this paragraph's mark, or a control's properties.
             } else {
                 self.base.n(source).parent.expect("an inline has a parent")
             };
@@ -303,7 +310,7 @@ impl<'a> InlineWriter<'a> {
                     (None, Some(basis))
                         if matches!(
                             self.base.node(basis).map(|n| &n.kind),
-                            Some(NodeKind::Paragraph(_))
+                            Some(NodeKind::Paragraph(_) | NodeKind::ContentControl { .. })
                         ) =>
                     {
                         (document.empty_run(basis, Some(basis)))

@@ -242,12 +242,6 @@ fn a_fill_refuses_what_a_form_would_not_allow() {
             ..
         }))
     ));
-    // A control inside another is as read-only as the rest of its content.
-    let command = fill(&doc, "Signature", text("Ada"));
-    assert!(matches!(
-        doc.run(command),
-        Err(SessionError::Edit(EditError::ReadOnly { .. }))
-    ));
     let paragraph = paragraph_with(&doc, "A form");
     let refused = doc.run(Command::FillContentControl {
         control: paragraph,
@@ -262,6 +256,14 @@ fn a_fill_refuses_what_a_form_would_not_allow() {
     );
     assert!(doc.dirty_parts().is_empty());
     assert_eq!(stories(&doc), stories(&Document::open(&base).unwrap()));
+    // A control inside one people type in is filled like any other.
+    let command = fill(&doc, "Signature", text("Ada"));
+    edit(&mut doc, command);
+    assert!(
+        texts(&doc).contains(&"Signed: Ada".to_string()),
+        "{:?}",
+        texts(&doc)
+    );
 }
 
 #[test]

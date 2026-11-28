@@ -629,6 +629,17 @@ impl Document {
                 }
                 _ => refuse(like, "its paragraph mark has no run properties to copy"),
             },
+            NodeKind::ContentControl { .. } => {
+                let rpr = self.control_run_properties(like)?;
+                let props = self.scope(like).carried_to(&self.scope(near), &rpr);
+                let (style, props_info) = self.run_properties_from(like, &rpr)?;
+                let info = RunInfo {
+                    style,
+                    props: props_info,
+                    ..RunInfo::default()
+                };
+                Ok((info, format!("<{name}>{props}"), None))
+            }
             _ => Err(EditError::WrongKind {
                 node: like,
                 kind: node.kind.name(),

@@ -77,6 +77,14 @@ pub(crate) fn read_control(sdt: X) -> (Control, bool, bool, Option<String>) {
     (control, placeholder, bound, lock.map(str::to_owned))
 }
 
+/// Whether people type in a control's content, as Word lets them in a
+/// plain-text or rich-text control. Other kinds are filled as forms.
+pub(crate) fn typed_in_place(control: &Control, data_bound: bool, lock: Option<&str>) -> bool {
+    matches!(control, Control::RichText | Control::Text { .. })
+        && !data_bound
+        && !matches!(lock, Some("contentLocked" | "sdtContentLocked"))
+}
+
 pub(crate) fn deletion_locked(lock: Option<&str>) -> bool {
     matches!(lock, Some("sdtLocked" | "sdtContentLocked"))
 }
@@ -321,6 +329,53 @@ impl Document {
             return Some(reason);
         }
         None
+    }
+
+    /// The run properties in a control's `w:sdtPr`, which text that replaces
+    /// its placeholder takes.
+    pub(crate) fn control_run_properties(&self, id: NodeId) -> Result<String, EditError> {
+        let properties = self.properties(id, "sdtPr")?;
+        self.control_run(id, true, &properties)
+    }
+
+    /// Whether a control people type in shows its placeholder is read from
+    /// its content: it does while the content reads as the file's
+    /// placeholder. Called for each paragraph written, it sets the flag of
+    /// the control holding `paragraph` to match.
+    pub(crate) fn settle_placeholder(
+        &mut self,
+        base: &Document,
+        paragraph: NodeId,
+    ) -> Result<(), EditError> {
+        let mut up = self.n(paragraph).parent;
+        while let Some(id) = up {
+            let node = self.n(id);
+            up = node.parent;
+            if node.support != Support::Editable {
+                continue;
+            }
+            let NodeKind::ContentControl { placeholder, .. } = node.kind else {
+                continue;
+            };
+            let Some(NodeKind::ContentControl {
+                placeholder: true, ..
+            }) = base.node(id).map(|n| &n.kind)
+            else {
+                return Ok(());
+            };
+            let showing = self.text(id) == base.text(id);
+            if showing != placeholder {
+                let properties = base.properties(id, "sdtPr")?;
+                let properties = match showing {
+                    true => properties,
+                    false => without(&properties, &self.scope(id), &["showingPlcHdr"])
+                        .map_err(|e| e.on(id))?,
+                };
+                self.compose_control_properties(id, &properties)?;
+            }
+            return Ok(());
+        }
+        Ok(())
     }
 
     /// The properties of the run a fill makes, readable where the control
