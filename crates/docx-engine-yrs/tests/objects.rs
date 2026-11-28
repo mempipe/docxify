@@ -625,6 +625,7 @@ fn states_without_cell_lifetime_identity_require_their_original_editor() {
         "docx-engine.yrs/4",
         "docx-engine.yrs/5",
         "docx-engine.yrs/6",
+        "docx-engine.yrs/9",
     ] {
         let old = Doc::with_client_id(9);
         old.transact_mut()

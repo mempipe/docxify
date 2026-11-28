@@ -14,7 +14,8 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/9`, a basis names the source run or paragraph.
+//! In `docx-engine.yrs/10`, a basis names the source run or paragraph, or
+//! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
 //! source node ID (empty for bare properties), then `@client.clock`, a
