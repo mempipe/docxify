@@ -116,8 +116,15 @@ fn restructure(
                 .is_some_and(|p| seeded.contains_key(&p))
     };
     // Text typed in a created cell is like a paragraph of the file, which a
-    // run is made from without reading any other strand.
-    let based = |id| within(id) || (!cells.is_empty() && is_paragraph(id));
+    // run is made from without reading any other strand. So is text like a
+    // content control's own run properties.
+    let is_control = |id| {
+        matches!(
+            base.node(id).map(|n| &n.kind),
+            Some(NodeKind::ContentControl { .. })
+        )
+    };
+    let based = |id| within(id) || is_control(id) || (!cells.is_empty() && is_paragraph(id));
     let own = |p: &Located| {
         let marked = match &p.paragraph.mark {
             Mark::Base(id) => seeded.contains_key(id),

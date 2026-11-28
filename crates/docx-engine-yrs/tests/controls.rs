@@ -428,3 +428,17 @@ fn deleting_an_inline_control_that_shows_its_placeholder_removes_it() {
     a.undo().unwrap();
     assert!(a.export().unwrap() == original);
 }
+
+#[test]
+fn typing_in_a_wrapped_cell_redraws_its_paragraph_alone() {
+    let mut a = Replica::seed(1, &with_body(WRAPPED_CELL)).unwrap();
+    a.take_redraw().unwrap();
+    for text in ["Hello", " world"] {
+        type_in(&mut a, "Product", text);
+        let redraw = a.take_redraw().unwrap();
+        assert!(
+            matches!(&redraw, docx_engine_yrs::Redraw::Splices(splices) if splices.len() == 1),
+            "{redraw:?}"
+        );
+    }
+}
