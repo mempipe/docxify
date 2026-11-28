@@ -1859,6 +1859,56 @@ impl Working {
         Ok(None)
     }
 
+    /// The first run and the text of the placeholder that the file showed
+    /// in the control whose whole content is the `len` units at `at`.
+    fn emptied_placeholder(
+        &mut self,
+        at: usize,
+        len: usize,
+    ) -> Result<Option<(NodeId, String)>, SessionError> {
+        let view = self.built()?;
+        let document = &view.document;
+        let typed = |id: NodeId| {
+            let node = document.n(id);
+            node.support == Support::Editable
+                && matches!(node.kind, NodeKind::ContentControl { .. })
+        };
+        let inline = view
+            .places
+            .runs
+            .iter()
+            .find(|(id, span)| **span == (at, len) && typed(**id));
+        let control = match inline {
+            Some((&id, _)) => Some(id),
+            None => {
+                let mut up = view.point_at(at).map(|(paragraph, _)| paragraph);
+                std::iter::from_fn(|| {
+                    let id = up?;
+                    up = document.n(id).parent;
+                    Some(id)
+                })
+                .find(|id| typed(*id))
+                .filter(|id| matches!(view.content_span(*id), Some((_, first, count)) if (first, count) == (at, len)))
+            }
+        };
+        let base = &self.base;
+        let Some(control) = control.filter(|id| {
+            matches!(
+                base.node(*id).map(|n| &n.kind),
+                Some(NodeKind::ContentControl {
+                    placeholder: true,
+                    ..
+                })
+            )
+        }) else {
+            return Ok(None);
+        };
+        let run = (base.descendants(control).into_iter())
+            .find(|id| matches!(base.n(*id).kind, NodeKind::Run(_)));
+        let text = crate::controls::content_text(base, control);
+        Ok(run.zip(text).filter(|(_, text)| !text.is_empty()))
+    }
+
     /// Refuses a paragraph started inside an inline control, which stays in
     /// its paragraph, or inside a plain-text control, which holds one, as
     /// Word does.
@@ -1922,13 +1972,23 @@ impl Working {
         if lines.len() > 1 {
             self.check_split(command, at, len)?;
         }
-        // A placeholder is replaced or deleted whole, as Word does.
+        // A placeholder is replaced whole, as Word does, and deleting it
+        // changes nothing.
         let (at, len, basis_at) = match self.shown_placeholder(at, len, lines.len() == 1)? {
+            Some(_) if text.is_empty() && track.is_none() => return Ok(()),
             Some((first, length, control)) => {
                 (first, length, Some(InsertionBasis::Control(control)))
             }
             None => (at, len, basis_at),
         };
+        // Emptying a control brings back the placeholder it showed in the
+        // file, formatted as the file had it.
+        if text.is_empty() && len > 0 && track.is_none() {
+            if let Some((run, placeholder)) = self.emptied_placeholder(at, len)? {
+                let basis = Some(InsertionBasis::EmptyRun { run, leaf: None });
+                return self.replace(command, at, len, &placeholder, basis, None);
+            }
+        }
         let empty_leaf = match basis_at {
             Some(InsertionBasis::EmptyRun { leaf, .. }) => leaf,
             _ => None,

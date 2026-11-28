@@ -86,7 +86,7 @@ pub(crate) fn typed_in_place(control: &Control, data_bound: bool, lock: Option<&
 }
 
 /// The text a control holds. An inline control holds no paragraph.
-fn content_text(doc: &Document, id: NodeId) -> Option<String> {
+pub(crate) fn content_text(doc: &Document, id: NodeId) -> Option<String> {
     if doc.paragraph_of(id).is_none() {
         return doc.text(id);
     }

@@ -275,3 +275,84 @@ fn a_paragraph_starts_neither_in_an_inline_control_nor_in_a_plain_text_one() {
     })
     .unwrap();
 }
+
+/// The text node inside a control.
+fn text_in(doc: &Document, alias: &str) -> NodeId {
+    doc.descendants(control(doc, alias))
+        .into_iter()
+        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Text { .. }))
+        .unwrap()
+}
+
+#[test]
+fn emptying_a_control_brings_its_placeholder_back() {
+    let block = |doc: &Document| inside(doc, "Product");
+    let inline = |doc: &Document| control(doc, "Name");
+    type End = fn(&Document) -> NodeId;
+    for (body, alias, end) in [
+        (PLACEHOLDER, "Product", block as End),
+        (INLINE, "Name", inline as End),
+    ] {
+        let bytes = with_body(body);
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        let original = exported_control(&a.export().unwrap());
+        // Deleting a shown placeholder changes nothing.
+        let shown = text_in(a.view().unwrap(), alias);
+        a.apply(&Command::ReplaceText {
+            node: shown,
+            range: Some(docx_engine::TextRange { start: 0, end: 2 }),
+            text: String::new(),
+        })
+        .unwrap();
+        assert_eq!(exported_control(&a.export().unwrap()), original, "{alias}");
+
+        let end = end(a.view().unwrap());
+        a.apply(&Command::InsertText {
+            at: Point::End { end },
+            text: "Ada".into(),
+        })
+        .unwrap();
+        let typed = text_in(a.view().unwrap(), alias);
+        a.apply(&Command::ReplaceText {
+            node: typed,
+            range: None,
+            text: String::new(),
+        })
+        .unwrap();
+        let out = a.export().unwrap();
+        assert_valid("emptied", &out);
+        let restored = exported_control(&out).replace(r#"<w:t xml:space="preserve">"#, "<w:t>");
+        assert_eq!(restored, original, "{alias}");
+    }
+}
+
+#[test]
+fn emptying_a_control_while_someone_types_in_it_keeps_their_text() {
+    let bytes = with_body(INLINE);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    let end = control(a.view().unwrap(), "Name");
+    a.apply(&Command::InsertText {
+        at: Point::End { end },
+        text: "Ada".into(),
+    })
+    .unwrap();
+    sync(&mut a, &mut b);
+    let typed = text_in(a.view().unwrap(), "Name");
+    a.apply(&Command::ReplaceText {
+        node: typed,
+        range: None,
+        text: String::new(),
+    })
+    .unwrap();
+    let end = control(b.view().unwrap(), "Name");
+    b.apply(&Command::InsertText {
+        at: Point::End { end },
+        text: " Lovelace".into(),
+    })
+    .unwrap();
+    sync(&mut a, &mut b);
+    let sdt = exported_control(&a.export().unwrap());
+    assert!(sdt.contains("Lovelace") && !sdt.contains("Ada"), "{sdt}");
+    assert!(!sdt.contains("showingPlcHdr"), "{sdt}");
+}
