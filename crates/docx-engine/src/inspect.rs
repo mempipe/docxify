@@ -369,8 +369,13 @@ impl Document {
         // Rows and cells need their enclosing table's geometry. Inline nodes
         // need offsets from their enclosing paragraph. Siblings share both.
         let parent = self.n(first).parent;
+        let in_table = |p: &NodeId| {
+            let parent = self.n(*p);
+            matches!(parent.kind, NodeKind::Table(_) | NodeKind::Row(_))
+                || parent.preserved_cells.is_some()
+        };
         let cells = parent
-            .filter(|&p| matches!(self.n(p).kind, NodeKind::Table(_) | NodeKind::Row(_)))
+            .filter(in_table)
             .and_then(|p| self.ancestor(p, |kind| matches!(kind, NodeKind::Table(_))))
             .map(|table| self.cell_placements(table))
             .unwrap_or_default();
