@@ -139,9 +139,9 @@ test("the style picker reads the style in effect, not the ID a paragraph writes"
   assert.equal(picked(...normal, { style: "Title", effective_style: "Title" }), null);
 });
 
-test("a control people type in holds text to edit, its shown placeholder is one atom, and its cells are the row's", () => {
+test("a control people type in holds text to edit, its placeholder is not text, and its cells are the row's", () => {
   const node = (type: string, id: string, rest: object = {}, children?: object[]) => ({ type, id, support: "editable", ...rest, children });
-  const run = (id: string, text: string) => node("run", id, {}, [node("text", `${id}t`, { text })]);
+  const run = (id: string, text: string, support = "editable") => node("run", id, { support }, [node("text", `${id}t`, { text, support })]);
   const control = (id: string, placeholder: boolean, children: object[], support = "editable") =>
     node("content_control", id, { support, placeholder, control: { type: "rich_text" } }, children);
   const paragraph = (id: string, children: object[]) => node("paragraph", id, {}, children);
@@ -150,8 +150,9 @@ test("a control people type in holds text to edit, its shown placeholder is one 
   const typing = story(control("n1", false, [paragraph("n2", [run("n3", "Ada")])])).firstChild!;
   assert.equal(typing.type, schema.nodes.control);
   assert.equal(typing.firstChild!.firstChild!.text, "Ada");
-  const shown = story(control("n1", true, [paragraph("n2", [run("n3", "Click here")])])).firstChild!;
-  assert.equal(shown.firstChild!.firstChild!.type, schema.nodes.inline_atom);
+  // The engine gives a placeholder as content nobody edits, so it is an atom wherever it is drawn again.
+  const placeholder = story(control("n1", true, [paragraph("n2", [run("n3", "Click here", "read_only")])])).firstChild!;
+  assert.equal(placeholder.firstChild!.firstChild!.type, schema.nodes.inline_atom);
   assert.equal(story(control("n1", false, [paragraph("n2", [])], "read_only")).firstChild!.type, schema.nodes.block_atom);
 
   const inline = (placeholder: boolean) => story(paragraph("n1", [control("n2", placeholder, [run("n3", "Ada")])])).firstChild!.firstChild!;

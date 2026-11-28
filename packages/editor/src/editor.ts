@@ -708,6 +708,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
    */
   const splice = (splices: Splice[], select?: Select) => {
     const tr = view.state.tr.setMeta(SYNC, true);
+    const block = blocks();
     // A table drawn again here already shows its cells as they are now.
     const drawn = new Set<NodeId>();
     for (const { flow, at, removed, blocks: ids } of splices) {
@@ -719,8 +720,6 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       for (let i = 0; i < at; i++) from += parent.node.child(i).nodeSize;
       const old: PMNode[] = [];
       for (let i = at; i < at + removed; i++) old.push(parent.node.child(i));
-      const holder = parent.node.type === schema.nodes.control ? session.inspectNode(flow) : null;
-      const block = blocks(holder?.type === "content_control" && !!holder.placeholder);
       const fresh = session.inspectChildren(flow, at, at + ids.length).map(block);
       for (const node of fresh) node.descendants((n) => void (n.type === schema.nodes.cell && drawn.add(n.attrs.id)));
       const want = schema.nodes.doc.create(null, fresh);
@@ -1077,6 +1076,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     view.updateState(next);
     synced = next.doc;
     session.record(editor);
+    // The engine answers a change by drawing what it changed. Where it drew
+    // nothing, it changed nothing, and the view goes back to what it holds.
+    if (change && view.state === next) redraw();
   };
 
   /** Enter and Shift+Enter: split the paragraph, or break the line, at the caret. */

@@ -1,0 +1,98 @@
+// Types in text controls that show their placeholders, in a line, around a
+// paragraph and around a table cell, locally and in two shared tabs. Checks
+// that a placeholder is replaced whole, is not deleted, and shows again as the
+// file had it when the control is emptied.
+//
+//   node scripts/check-browser.mjs placeholder
+
+import { check, click } from "./harness.mjs";
+
+export const fixture = "generated/control-placeholders.docx";
+
+export const helpers = `(() => {
+  // A control as the engine has it, and where its content is in the view.
+  window.field = (alias) => {
+    const find = (n) => n.type === "content_control" && n.alias === alias ? n : (n.children ?? []).map(find).find(Boolean);
+    const node = find(docxDemo.session.inspectNode(docxDemo.surface.inspection.stories[0].id));
+    if (!node) return null;
+    const text = (n) => n.type === "text" ? n.text : (n.children ?? []).map(text).join("");
+    const held = node.children?.[0]?.type === "cell" ? node.children[0].id : node.id;
+    const kinds = [];
+    let to = null;
+    const add = (n, at) => { kinds.push(n.type.name); to = at + n.nodeSize; };
+    pm().state.doc.descendants((n, at) => {
+      if (n.isInline && (n.attrs.id === held || n.marks.some((m) => m.type.name === "in_control" && m.attrs.id === held))) add(n, at);
+      else if (n.attrs.id === held) n.descendants((c, inner) => void (c.isInline && add(c, at + 1 + inner)));
+    });
+    return { placeholder: !!node.placeholder, text: text(node), kinds, to };
+  };
+  window.center = (text) => {
+    const e = [...document.querySelectorAll(".pages .line > span")].find((s) => s.textContent.includes(text));
+    e.scrollIntoView({ block: "center", inline: "center" });
+    const r = e.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  };
+})()`;
+
+async function backspace(t) {
+  for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await t.paint();
+}
+
+export async function run(mode, a, b) {
+  await a.front(b);
+  const original = await a.digest();
+  const notice = () => a.ev(`document.getElementById("notice").textContent`);
+  const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom");
+
+  for (const [alias, word] of [["City", "city"], ["Notes", "notes"], ["Product", "product"]]) {
+    const before = await a.ev(`field("${alias}")`);
+    check(`${mode} ${alias}: the placeholder is drawn, and is not text to edit`, before.placeholder && atoms(before), before);
+
+    await click(a, word); await a.paint();
+    await a.send("Input.insertText", { text: "Ada" }); await a.paint();
+    let now = await a.ev(`field("${alias}")`);
+    check(`${mode} ${alias}: typing on the placeholder replaces it whole`, !now.placeholder && now.text === "Ada" && now.kinds.join() === "text", now);
+    await a.send("Input.insertText", { text: "!" }); await a.paint();
+    check(`${mode} ${alias}: the caret stays after what was typed`, (await a.ev(`field("${alias}")`)).text === "Ada!", await a.ev(`field("${alias}")`));
+
+    for (let i = 0; i < 4; i++) await backspace(a);
+    now = await a.ev(`field("${alias}")`);
+    check(`${mode} ${alias}: the emptied control shows its placeholder as the file had it`,
+      now.placeholder && now.text === before.text && atoms(now) && (await a.digest()) === original, now);
+
+    if (alias === "City") continue;
+    // The placeholder of a control around a paragraph or a cell is not deleted.
+    await a.ev(`select(${now.to}, ${now.to})`);
+    await backspace(a);
+    const after = await a.ev(`field("${alias}")`);
+    check(`${mode} ${alias}: Backspace beside the placeholder changes nothing`,
+      after.kinds.join() === before.kinds.join() && (await a.digest()) === original, after);
+  }
+
+  // A control in a line is one item while it shows its placeholder, and is deleted as one.
+  const { to } = await a.ev(`field("City")`);
+  await a.ev(`select(${to}, ${to})`);
+  await backspace(a);
+  check(`${mode} City: Backspace after the empty control removes it`, (await a.ev(`field("City")`)) === null);
+  await a.ev(`key("z", { metaKey: true })`); await a.paint();
+  check(`${mode} City: undo brings the control back`, (await a.digest()) === original);
+
+  if (b) {
+    await click(a, "product"); await a.paint();
+    await a.send("Input.insertText", { text: "Ada" }); await a.paint();
+    await b.front(a);
+    const theirs = await b.ev(`field("Product")`);
+    check(`${mode} the other tab shows what was typed in the cell`, theirs.text === "Ada" && theirs.kinds.join() === "text", theirs);
+    await click(b, "Ada"); await b.paint();
+    await b.ev(`select(${theirs.to}, ${theirs.to})`);
+    for (let i = 0; i < 3; i++) await backspace(b);
+    await a.front(b);
+    const mine = await a.ev(`field("Product")`);
+    check(`${mode} this tab shows the placeholder again when the other tab empties the cell`, mine.placeholder && mine.kinds.every((kind) => kind === "inline_atom"), mine);
+  }
+
+  const errors = [...a.errors, ...(b?.errors ?? [])];
+  check(`${mode}: no exceptions`, errors.length === 0, errors);
+  check(`${mode}: no refusal`, (await notice()) === "", await notice());
+}

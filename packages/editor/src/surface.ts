@@ -30,7 +30,7 @@ import { FontResolver, installed } from "./fonts.ts";
 import { caretX, extent, type Line, offsetAt } from "./lines.ts";
 import { ARROW_WIDTH, type Balloon, BALLOON_FONT, markup, MARKUP_WIDTH, NO_MARKUP } from "./markup.ts";
 import { CanvasMeasurer } from "./measure.ts";
-import { typed } from "./model.ts";
+import { typedIn } from "./model.ts";
 import { formatNumber } from "./numbering.ts";
 import { type Fragment, type Page, Paginator } from "./paginate.ts";
 import { type Caret, PAINT_CSS, Painter, type Rect } from "./paint.ts";
@@ -828,7 +828,7 @@ export class Surface {
       | undefined;
     const control = clicked && this.onControl && !event.shiftKey && this.control(clicked.dataset.control as NodeId);
     // A control people type in takes the caret, as in Word; the others are filled as forms.
-    if (control && !typed(control)) return this.onControl!(control, clicked.getBoundingClientRect());
+    if (control && !typedIn(control)) return this.onControl!(control, clicked.getBoundingClientRect());
     const anywhere = this.hit(at.page, at.x, at.y);
     if (event.detail >= 2 && anywhere && anywhere.story !== this.active) this.activate(anywhere.story);
     const story = this.active;

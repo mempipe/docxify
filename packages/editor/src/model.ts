@@ -164,26 +164,24 @@ export const drawn = (node: InspectNode): boolean => node.type === "content_cont
 export const invisibleInline = (node: InspectNode): boolean => node.type === "marker" || node.type === "field_code";
 
 /** Whether people type in a content control. */
-export const typed = (node: InspectNode): node is Extract<InspectNode, { type: "content_control" }> =>
+export const typedIn = (node: InspectNode): node is Extract<InspectNode, { type: "content_control" }> =>
   node.type === "content_control" && node.support === "editable";
 
 /**
  * Builds blocks as ProseMirror nodes. Every block of a story, table cell or
  * content control people type in becomes one node, an atom if it is not a
  * paragraph, table or such a control, so a container's children are the
- * engine's and a splice of them applies by index. A control's shown
- * placeholder is one atom: typing beside it replaces it whole. `shown` says
- * the blocks are in a control that shows its placeholder.
+ * engine's and a splice of them applies by index.
  */
-export function blocks(shown = false) {
+export function blocks() {
   const { nodes, marks } = schema;
 
-  const inline = (node: InspectNode, outer: readonly Mark[], out: PMNode[], shown = false) => {
-    const kids = (m: readonly Mark[]) => node.children?.forEach((c) => inline(c, m, out, shown));
-    if (shown && node.type === "run") return void out.push(nodes.inline_atom.create({ id: node.id, node }, null, outer));
+  const inline = (node: InspectNode, outer: readonly Mark[], out: PMNode[]) => {
+    const kids = (m: readonly Mark[]) => node.children?.forEach((c) => inline(c, m, out));
     switch (node.type) {
+      // A control that shows its placeholder is one item, as it is to the engine.
       case "content_control":
-        if (!typed(node) || node.placeholder) break;
+        if (!typedIn(node) || node.placeholder) break;
         return kids(marks.in_control.create({ id: node.id }).addToSet(outer));
       case "run":
         return kids(marks.run.create({ info: info(node) }).addToSet(outer));
@@ -202,12 +200,11 @@ export function blocks(shown = false) {
     if (!invisibleInline(node)) out.push(nodes.inline_atom.create({ id: node.id, node }, null, outer));
   };
 
-  const block = (node: InspectNode, shown: boolean): PMNode => {
-    const children = (of: InspectNode, inside = shown) => (of.children ?? []).map((c) => block(c, inside));
+  const block = (node: InspectNode): PMNode => {
     switch (node.type) {
       case "paragraph": {
         const content: PMNode[] = [];
-        node.children?.forEach((c) => inline(c, [], content, shown));
+        node.children?.forEach((c) => inline(c, [], content));
         const level = node.heading_level ? Math.min(node.heading_level, 6) : 0;
         const attrs = {
           id: node.id,
@@ -219,20 +216,19 @@ export function blocks(shown = false) {
         return nodes.paragraph.create(attrs, content);
       }
       case "content_control":
-        if (!typed(node)) break;
-        return nodes.control.create({ id: node.id }, children(node, shown || !!node.placeholder));
+        if (!typedIn(node)) break;
+        return nodes.control.create({ id: node.id }, (node.children ?? []).map(block));
       case "table": {
         const rows = (node.children ?? []).map((row) => {
-          if (row.type !== "row") return block(row, shown);
+          if (row.type !== "row") return block(row);
           // The cells a control people type in holds are the row's own.
-          const held = (row.children ?? []).flatMap((cell) =>
-            typed(cell) ? (cell.children ?? []).map((c) => [c, shown || !!cell.placeholder] as const) : [[cell, shown] as const]
-          );
-          const cells = held.map(([cell, inside]) => {
-            if (cell.type !== "cell") return block(cell, inside);
+          const held = (row.children ?? []).flatMap((cell) => (typedIn(cell) ? (cell.children ?? []) : [cell]));
+          const cells = held.map((cell) => {
+            if (cell.type !== "cell") return block(cell);
             const { column, rows: rowspan } = node.cells[cell.id];
             if (rowspan === 0) return null;
-            return nodes.cell.create({ id: cell.id, info: info(cell), colspan: cell.grid_span, rowspan, column }, children(cell, inside));
+            const content = (cell.children ?? []).map(block);
+            return nodes.cell.create({ id: cell.id, info: info(cell), colspan: cell.grid_span, rowspan, column }, content);
           });
           return nodes.row.create({ id: row.id, info: info(row) }, cells.filter((c) => c !== null));
         });
@@ -241,7 +237,7 @@ export function blocks(shown = false) {
     }
     return nodes.block_atom.create({ id: node.id, node });
   };
-  return (node: InspectNode): PMNode => block(node, shown);
+  return block;
 }
 
 /** One story as a ProseMirror document. */
