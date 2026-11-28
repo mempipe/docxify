@@ -318,8 +318,8 @@ command_names! {
     SetFieldResult => "set_field_result",
 }
 
-/// Children `at..at + removed` of `flow`, a story or table cell of `story`,
-/// are now `blocks`.
+/// Children `at..at + removed` of `flow`, a story of `story`, or a table
+/// cell or content control in it, are now `blocks`.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Splice {

@@ -64,8 +64,9 @@ Other content follows the same rules:
 
 - **Links** use the same paired-range boundary rule as formatting. Concurrent interior typing is covered, and typing at an edge follows the converged sequence order, as row 7 permits. A typed command explicitly takes the link of the text or run it names. An explicit unlink clears it.
 - **Comment payloads are immutable, and their paired ranges activate them.** A comment states the selected part of each paragraph, in the order the paragraphs are shown, and runs from its first shown anchor to its last. Storage order does not decide what it covers: the cells a row insertion creates are stored after the source paragraphs. An active reply retains its root, and uses its own anchor if the root's author undoes the original range.
-- **Assignments such as control fills and field results remain separate actions.** The latest active causal turn wins, ties resolve by action identity, and undo removes one's own action.
-- **A fill of a content control that a removal takes out of the document stays stored.** It is not shown while the control is gone, and shows again when the removal is undone.
+- **Assignments such as form fills and field results remain separate actions.** A form fill sets a check box, list or date control. The latest active causal turn wins, ties resolve by action identity, and undo removes one's own action.
+- **Text in a plain-text or rich-text content control is typed.** A fill of such a control replaces its text as an edit, so it merges with concurrent typing as typing does. Whether the control shows its placeholder is read from its text, never stored.
+- **A form fill of a content control that a removal takes out of the document stays stored.** It is not shown while the control is gone, and shows again when the removal is undone.
 
 No reading writes a repair.
 
@@ -112,7 +113,7 @@ This describes the implementation. Passing bounded checks is not a proof over ar
 - **Ranges are paired ordinary sequence items, not Yrs range formats.** They carry bases, formatting, links, revisions and comment anchors. Content deletion skips the boundaries. Undo and redo remove and restore the pair together. The reader rejects an unpaired boundary as damaged state.
 - **Content carries its formatting basis and insertion generation.** Source text also names its XML leaf, so export can retain attributes and markup between leaves. The reader makes runs from contiguous content with the same properties. Tracked deletion follows D1's author and generation rules.
 - **At a tied insertion point, a newly minted generation can pass the closing boundary of an earlier generation.** Formatting and other shared boundaries retain their existing precedence. This keeps successive keys at a paragraph end side by side, and preserves row 15 under undo.
-- **Assignments are independent immutable actions.** Settings, field results, control fills and structural payloads are facts keyed by identity. The latest active causal turn wins, with identity as a tie-break. Undo removes the author's action. Payloads needed by other surviving actions stay available.
+- **Assignments are independent immutable actions.** Settings, field results, form fills of content controls and structural payloads are facts keyed by identity. The latest active causal turn wins, with identity as a tie-break. Undo removes the author's action. Payloads needed by other surviving actions stay available.
 
 #### Table coverage and author-time checks
 
@@ -168,7 +169,7 @@ This describes the implementation. Passing bounded checks is not a proof over ar
 - **Table visibility is derived and never stored.** A state holds strands, facts and pending writes. The table shape read from the facts says which strands are shown, and every position is counted on a shape.
 - **Projection shares unchanged node pages and strand readings.** Scanning strand metadata and updating absolute positions still cost time proportional to document size.
 - **The browser editor and the headless editor share the table reader.** It is exercised by the bounded creation tests and by `tests/table_merges.rs`.
-- **Shared states use the format `docx-engine.yrs/9`.** Version 9 seeds text leaves containing embedded XML markup as preserved items. Version 8 records source text leaves. Version 7 added the start cell of a vertical merge. A state in an older format is refused.
+- **Shared states use the format `docx-engine.yrs/10`.** Version 10 seeds the text of content controls people type in as text, and a basis can name such a control. Version 9 seeds text leaves containing embedded XML markup as preserved items. Version 8 records source text leaves. Version 7 added the start cell of a vertical merge. A state in an older format is refused.
 
 Remaining gaps include acceptance by Word, testing with a real input method and on mobile, memory measurement in the browser, and the features 00001 D3 lists as not built.
 
