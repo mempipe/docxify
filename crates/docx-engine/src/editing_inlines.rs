@@ -31,6 +31,9 @@ pub(super) struct InlineWriter<'a> {
     reused_pictures: HashMap<String, Box<crate::DrawingInfo>>,
     // The paragraph each inline control is written in.
     controls: HashMap<NodeId, NodeId>,
+    // The inline controls that hold text. One that shows its placeholder
+    // is an item of the flow, which gives way to the text.
+    typed: HashSet<NodeId>,
     edges: Edges,
 }
 
@@ -71,6 +74,9 @@ impl<'a> InlineWriter<'a> {
             used_drawing_ids: BTreeSet::new(),
             reused_pictures: HashMap::new(),
             controls: HashMap::new(),
+            typed: (located.iter().flat_map(|p| &p.paragraph.text))
+                .filter_map(|inline| control_of(base, inline))
+                .collect(),
             edges: Edges::default(),
         };
         writer.used = located
@@ -226,6 +232,10 @@ impl<'a> InlineWriter<'a> {
                 continue;
             }
             if let Some(source) = stretch[0].paragraph_child(base) {
+                if self.typed.contains(&source) {
+                    unit += 1;
+                    continue;
+                }
                 if self.shown_sources.insert(source) {
                     let wrapper = self
                         .base
@@ -260,7 +270,11 @@ impl<'a> InlineWriter<'a> {
             let (basis, format) = (stretch[0].basis(), stated_format(base, &stretch[0]));
             let link = stated_link(base, &stretch[0]);
             let wrapper = link_of(&stretch[0]);
-            let run = basis.and_then(|basis| self.runs.get(&basis));
+            // An inline control that shows its placeholder is seeded as an
+            // item. Text like the control is made from its properties, not
+            // copied from it.
+            let run = (basis.and_then(|basis| self.runs.get(&basis)))
+                .filter(|run| matches!(base.n(run.id).kind, NodeKind::Run(_)));
             let own = run.is_some_and(|run| self.owns(unit, run.id));
             let kept = run.filter(|run| {
                 own && format == plain && run.text == stretch && !self.has_repeat(stretch)

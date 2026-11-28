@@ -40,6 +40,8 @@ struct OpenField {
 const IN_REVISION: &str = "inside a tracked change; accept or reject it first";
 pub(crate) const IN_FIELD: &str = "field result; the field regenerates it";
 pub(crate) const IN_CONTENT_CONTROL: &str = "inside a content control, which may be data-bound";
+pub(crate) const PLACEHOLDER: &str =
+    "a content control's placeholder; type in the control to replace it";
 const IN_NOTE: &str = "inside a footnote or endnote; no command edits notes yet";
 pub(crate) const IN_COMMENT: &str = "inside a comment; no command edits comments yet";
 const FIELD_CODE: &str = "field instruction";
@@ -584,7 +586,32 @@ impl<'a> Importer<'a> {
                 }
             }
         }
+        self.placeholder(id);
         self.close(id, content.unwrap_or(el));
+    }
+
+    /// What a control people type in shows as its placeholder is not text.
+    /// The paragraph and cell that hold it stay editable, to be typed in.
+    fn placeholder(&mut self, control: NodeId) {
+        let node = &self.nodes[control.index()];
+        let shown = matches!(
+            node.kind,
+            NodeKind::ContentControl {
+                placeholder: true,
+                ..
+            }
+        );
+        if node.support != Support::Editable || !shown {
+            return;
+        }
+        // The control was read last, so every node after it is inside it.
+        for index in control.index() + 1..self.nodes.len() {
+            let node = &mut self.nodes[index];
+            let holder = matches!(node.kind, NodeKind::Paragraph(_) | NodeKind::Cell(_));
+            if node.support == Support::Editable && !holder {
+                node.support = Support::ReadOnly(PLACEHOLDER);
+            }
+        }
     }
 
     /// The node of a content control, editable when people type in it.
@@ -608,7 +635,13 @@ impl<'a> Importer<'a> {
                     elements(c).next().is_some() && elements(c).all(|r| is(r, W, "r"))
                 })
         };
-        let typed = (block || inline_typed())
+        // A placeholder is one paragraph. A block control that shows
+        // anything else in its place stays a whole too.
+        let shape = match block {
+            true => !placeholder || content.is_some_and(holds_one_paragraph),
+            false => inline_typed(),
+        };
+        let typed = shape
             && ro.is_none()
             && crate::controls::typed_in_place(&control, data_bound, lock.as_deref());
         let kind = NodeKind::ContentControl {
@@ -642,6 +675,7 @@ impl<'a> Importer<'a> {
             self.cell(id, tc, inside);
         }
         self.nodes[id.index()].preserved_cells = Some(Arc::new(cells));
+        self.placeholder(id);
         self.close(id, child(el, W, "sdtContent").unwrap_or(el));
     }
 
@@ -852,6 +886,18 @@ fn wraps_cells(sdt: X) -> bool {
         .flat_map(elements)
         .peekable();
     cells.peek().is_some() && cells.all(|c| is(c, W, "tc"))
+}
+
+/// Whether a control's content is one paragraph, alone or in one cell.
+fn holds_one_paragraph(content: X) -> bool {
+    fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+        items.next().filter(|_| items.next().is_none())
+    }
+    let Some(block) = only(elements(content)) else {
+        return false;
+    };
+    let in_cell = || only(elements(block).filter(|e| !is(*e, W, "tcPr")));
+    is(block, W, "p") || (is(block, W, "tc") && in_cell().is_some_and(|p| is(p, W, "p")))
 }
 
 pub(crate) fn grid_columns(grid: X) -> Vec<u32> {

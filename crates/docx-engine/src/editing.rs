@@ -314,13 +314,22 @@ fn regions(document: &Document) -> Vec<Region> {
     out
 }
 
-/// The source runs and atomic containers of one paragraph.
+/// The source runs and atomic containers of one paragraph. A control's
+/// placeholder is not content: a paragraph that shows one holds nothing,
+/// and an inline control that shows one is a single item.
 fn collect(doc: &Document, parent: NodeId, paragraph: NodeId, runs: &mut Vec<Run>) {
     for &id in &doc.node(parent).expect("source parent").children {
         let node = doc.node(id).expect("source child");
+        if node.support == Support::ReadOnly(crate::import::PLACEHOLDER) {
+            continue;
+        }
         if matches!(
             node.kind,
-            NodeKind::Hyperlink(_) | NodeKind::ContentControl { .. }
+            NodeKind::Hyperlink(_)
+                | NodeKind::ContentControl {
+                    placeholder: false,
+                    ..
+                }
         ) && node.support == Support::Editable
             && !node.children.is_empty()
         {
@@ -925,6 +934,11 @@ impl View {
         if let Some(&(first, len)) = self.places.runs.get(&control) {
             return Some((control, first, len));
         }
+        // An inline control that shows its placeholder is one item, and its
+        // content starts after it.
+        if let Some(&(first, len)) = self.places.items.get(&control) {
+            return Some((control, first + len, 0));
+        }
         let mut paragraphs = (self.document.descendants(control).into_iter())
             .filter_map(|p| Some((p, *self.places.paragraphs.get(&p)?)));
         let (paragraph, (first, len)) = paragraphs.next()?;
@@ -1105,6 +1119,15 @@ fn write_paragraph(
         .document
         .settle_placeholder(inlines.base(), node)
         .map_err(unbuilt)?;
+    // A placeholder takes no units: its nodes are where its paragraph's
+    // text starts, so a caret beside one is in that paragraph.
+    if located.paragraph.text.is_empty() {
+        for id in target.document.descendants(node) {
+            if target.document.n(id).support == Support::ReadOnly(crate::import::PLACEHOLDER) {
+                target.places.items.insert(id, (located.first, 0));
+            }
+        }
+    }
     // A stored mark starts the next paragraph. Word writes that revision
     // on the end mark of the preceding paragraph in the same region.
     if let Some(next) = next.filter(|p| p.revision.is_some() || p.deletion.is_some()) {
@@ -1391,13 +1414,7 @@ pub enum SessionError {
 
 enum InsertionBasis {
     Unit(usize),
-    EmptyRun {
-        run: NodeId,
-        leaf: Option<NodeId>,
-    },
-    /// Text that replaces a control's placeholder takes the control's own
-    /// run properties.
-    Control(NodeId),
+    EmptyRun { run: NodeId, leaf: Option<NodeId> },
 }
 
 struct Working {
@@ -1813,19 +1830,17 @@ impl Working {
         Ok(())
     }
 
-    /// The span of a control's content while it shows its placeholder, and
-    /// the control, when either end of the range from `at` is in it. An
-    /// inline control counts only when `inline` is set.
-    fn shown_placeholder(
-        &mut self,
-        at: usize,
-        len: usize,
-        inline: bool,
-    ) -> Result<Option<(usize, usize, NodeId)>, SessionError> {
+    /// The control whose placeholder shows where the `len` units from `at`
+    /// are: an inline control that is that one item, or else the control
+    /// around the paragraph.
+    fn placeholder_at(&mut self, at: usize, len: usize) -> Result<Option<NodeId>, SessionError> {
         let view = self.built()?;
         let document = &view.document;
-        let shown = |id: NodeId| {
-            let node = document.n(id);
+        let Some((paragraph, _)) = view.point_at(at) else {
+            return Ok(None);
+        };
+        let shows = |id: &NodeId| {
+            let node = document.n(*id);
             node.support == Support::Editable
                 && matches!(
                     node.kind,
@@ -1835,84 +1850,24 @@ impl Working {
                     }
                 )
         };
-        // An inline control is placed by its runs; an edit at its edge is
-        // in it, as text typed there is, unless it starts a paragraph,
-        // which is never in an inline control.
-        let inline = view.places.runs.iter().find(|(id, (first, count))| {
-            inline && *first <= at && at + len <= first + count && shown(**id)
+        let item = |id: &NodeId| {
+            (view.places.items.get(id))
+                .is_some_and(|(first, count)| *first <= at && at + len <= first + count)
+        };
+        let inline = (document.n(paragraph).children.iter()).find(|id| shows(id) && item(id));
+        let mut up = Some(paragraph);
+        let mut above = std::iter::from_fn(|| {
+            up = document.n(up?).parent;
+            up
         });
-        if let Some((&id, &(first, count))) = inline {
-            return Ok(Some((first, count, id)));
-        }
-        for end in [at, at + len] {
-            let Some((paragraph, _)) = view.point_at(end) else {
-                continue;
-            };
-            let mut up = document.n(paragraph).parent;
-            while let Some(id) = up {
-                if shown(id) {
-                    let span = view.content_span(id);
-                    return Ok(span.map(|(_, first, len)| (first, len, id)));
-                }
-                up = document.n(id).parent;
-            }
-        }
-        Ok(None)
-    }
-
-    /// The first run and the text of the placeholder that the file showed
-    /// in the control whose whole content is the `len` units at `at`.
-    fn emptied_placeholder(
-        &mut self,
-        at: usize,
-        len: usize,
-    ) -> Result<Option<(NodeId, String)>, SessionError> {
-        let view = self.built()?;
-        let document = &view.document;
-        let typed = |id: NodeId| {
-            let node = document.n(id);
-            node.support == Support::Editable
-                && matches!(node.kind, NodeKind::ContentControl { .. })
-        };
-        let inline = view
-            .places
-            .runs
-            .iter()
-            .find(|(id, span)| **span == (at, len) && typed(**id));
-        let control = match inline {
-            Some((&id, _)) => Some(id),
-            None => {
-                let mut up = view.point_at(at).map(|(paragraph, _)| paragraph);
-                std::iter::from_fn(|| {
-                    let id = up?;
-                    up = document.n(id).parent;
-                    Some(id)
-                })
-                .find(|id| typed(*id))
-                .filter(|id| matches!(view.content_span(*id), Some((_, first, count)) if (first, count) == (at, len)))
-            }
-        };
-        let base = &self.base;
-        let Some(control) = control.filter(|id| {
-            matches!(
-                base.node(*id).map(|n| &n.kind),
-                Some(NodeKind::ContentControl {
-                    placeholder: true,
-                    ..
-                })
-            )
-        }) else {
-            return Ok(None);
-        };
-        let run = (base.descendants(control).into_iter())
-            .find(|id| matches!(base.n(*id).kind, NodeKind::Run(_)));
-        let text = crate::controls::content_text(base, control);
-        Ok(run.zip(text).filter(|(_, text)| !text.is_empty()))
+        let around = || above.find(shows).filter(|_| len == 0);
+        Ok(inline.copied().or_else(around))
     }
 
     /// Refuses a paragraph started inside an inline control, which stays in
     /// its paragraph, or inside a plain-text control, which holds one, as
-    /// Word does.
+    /// Word does. A control that shows its placeholder holds the one
+    /// paragraph the placeholder is in until something is typed there.
     fn check_split(
         &mut self,
         command: &'static str,
@@ -1933,18 +1888,26 @@ impl Working {
         let mut up = view.point_at(at).map(|(paragraph, _)| paragraph);
         while let Some(id) = up {
             let node = document.n(id);
-            if node.support == Support::Editable
-                && matches!(
-                    node.kind,
-                    NodeKind::ContentControl {
-                        control: crate::Control::Text { .. },
-                        ..
-                    }
-                )
-            {
+            up = node.parent;
+            let NodeKind::ContentControl {
+                control,
+                placeholder,
+                ..
+            } = &node.kind
+            else {
+                continue;
+            };
+            if node.support != Support::Editable {
+                continue;
+            }
+            if matches!(control, crate::Control::Text { .. }) {
                 return refuse("a plain-text content control holds one paragraph");
             }
-            up = node.parent;
+            if *placeholder {
+                return refuse(
+                    "the content control is empty; type in it before starting a paragraph",
+                );
+            }
         }
         Ok(())
     }
@@ -1973,23 +1936,21 @@ impl Working {
         if lines.len() > 1 {
             self.check_split(command, at, len)?;
         }
-        // A placeholder is replaced whole, as Word does, and deleting it
-        // changes nothing.
-        let (at, len, basis_at) = match self.shown_placeholder(at, len, lines.len() == 1)? {
-            Some(_) if text.is_empty() && track.is_none() => return Ok(()),
-            Some((first, length, control)) => {
-                (first, length, Some(InsertionBasis::Control(control)))
-            }
-            None => (at, len, basis_at),
+        // Text typed where a control shows its placeholder is the control's,
+        // with the control's own run properties. The placeholder is not
+        // text, so nothing is replaced: it gives way to the text, and shows
+        // again when the text is gone.
+        let placeholder = match lines.len() == 1 && !text.is_empty() {
+            true => self.placeholder_at(at, len)?,
+            false => None,
         };
-        // Emptying a control brings back the placeholder it showed in the
-        // file, formatted as the file had it.
-        if text.is_empty() && len > 0 && track.is_none() {
-            if let Some((run, placeholder)) = self.emptied_placeholder(at, len)? {
-                let basis = Some(InsertionBasis::EmptyRun { run, leaf: None });
-                return self.replace(command, at, len, &placeholder, basis, None);
+        let (len, basis_at) = match placeholder {
+            Some(control) => {
+                let (run, leaf) = (control, None);
+                (0, Some(InsertionBasis::EmptyRun { run, leaf }))
             }
-        }
+            None => (len, basis_at),
+        };
         let empty_leaf = match basis_at {
             Some(InsertionBasis::EmptyRun { leaf, .. }) => leaf,
             _ => None,
@@ -2006,7 +1967,7 @@ impl Working {
         // Otherwise use the adjoining text, or the paragraph in an empty
         // paragraph. A derived paragraph with no template is explicitly bare.
         let named_run = match basis_at {
-            Some(InsertionBasis::EmptyRun { run, .. } | InsertionBasis::Control(run)) => Some(run),
+            Some(InsertionBasis::EmptyRun { run, .. }) => Some(run),
             _ => None,
         };
         let named_unit = match basis_at {

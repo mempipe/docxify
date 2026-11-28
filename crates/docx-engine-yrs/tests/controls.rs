@@ -173,8 +173,8 @@ fn a_cell_wrapped_in_a_control_is_a_cell_people_type_in() {
     );
 }
 
-/// A paragraph holding a plain-text control that shows its placeholder,
-/// between two runs of text.
+/// A paragraph holding a plain-text control that shows its placeholder, between
+/// two runs of text.
 const INLINE: &str = r#"<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:sdt><w:sdtPr><w:rPr><w:b/></w:rPr><w:alias w:val="Name"/><w:id w:val="9"/><w:placeholder><w:docPart w:val="DefaultPlaceholder_-1854013440"/></w:placeholder><w:showingPlcHdr/><w:text/></w:sdtPr><w:sdtContent><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Type here</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>"#;
 
 fn paragraph(doc: &Document) -> NodeId {
@@ -184,18 +184,45 @@ fn paragraph(doc: &Document) -> NodeId {
         .unwrap()
 }
 
+/// The text node inside a control.
+fn text_in(doc: &Document, alias: &str) -> NodeId {
+    doc.descendants(control(doc, alias))
+        .into_iter()
+        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Text { .. }))
+        .unwrap()
+}
+
+/// Types at the end of a control's content: after an inline control's
+/// text, or at the end of the paragraph a block control holds.
+fn type_in(replica: &mut Replica, alias: &str, text: &str) {
+    let doc = replica.view().unwrap();
+    let control = control(doc, alias);
+    let block = doc.node(doc.node(control).unwrap().parent.unwrap());
+    let at = match block.unwrap().kind {
+        NodeKind::Paragraph(_) => Point::After { after: control },
+        _ => Point::End {
+            end: inside(doc, alias),
+        },
+    };
+    let text = text.into();
+    replica.apply(&Command::InsertText { at, text }).unwrap();
+}
+
+fn empty(replica: &mut Replica, alias: &str) {
+    let node = text_in(replica.view().unwrap(), alias);
+    let (range, text) = (None, String::new());
+    replica
+        .apply(&Command::ReplaceText { node, range, text })
+        .unwrap();
+}
+
 #[test]
 fn typing_in_an_inline_control_keeps_the_text_in_it() {
     let bytes = with_body(INLINE);
     let mut a = Replica::seed(1, &bytes).unwrap();
     let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
     let original = a.export().unwrap();
-    let name = control(a.view().unwrap(), "Name");
-    a.apply(&Command::InsertText {
-        at: Point::End { end: name },
-        text: "Ada".into(),
-    })
-    .unwrap();
+    type_in(&mut a, "Name", "Ada");
     let out = a.export().unwrap();
     assert_valid("typed inline", &out);
     let sdt = exported_control(&out);
@@ -212,12 +239,7 @@ fn typing_in_an_inline_control_keeps_the_text_in_it() {
     // More text typed at the end of the control's text stays in it, while
     // the other replica types after the control.
     let p = paragraph(a.view().unwrap());
-    let name = control(a.view().unwrap(), "Name");
-    a.apply(&Command::InsertText {
-        at: Point::End { end: name },
-        text: " Lovelace".into(),
-    })
-    .unwrap();
+    type_in(&mut a, "Name", " Lovelace");
     b.apply(&Command::InsertText {
         at: Point::End { end: p },
         text: " Hi".into(),
@@ -240,119 +262,169 @@ fn typing_in_an_inline_control_keeps_the_text_in_it() {
 }
 
 #[test]
-fn a_paragraph_starts_neither_in_an_inline_control_nor_in_a_plain_text_one() {
-    let block = PLACEHOLDER.replace("<w:showingPlcHdr/>", "<w:showingPlcHdr/><w:text/>");
-    let mut a = Replica::seed(1, &with_body(&format!("{INLINE}{block}"))).unwrap();
-    let name = control(a.view().unwrap(), "Name");
-    a.apply(&Command::InsertText {
-        at: Point::End { end: name },
-        text: "Ada".into(),
-    })
-    .unwrap();
-    let doc = a.view().unwrap();
-    let text = doc
-        .descendants(control(doc, "Name"))
-        .into_iter()
-        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Text { .. }))
-        .unwrap();
-    let product = inside(doc, "Product");
+fn a_paragraph_does_not_start_in_an_inline_a_plain_text_or_an_empty_control() {
+    let plain = PLACEHOLDER
+        .replace("<w:showingPlcHdr/>", "<w:showingPlcHdr/><w:text/>")
+        .replace("Product", "Plain");
+    let mut a = Replica::seed(1, &with_body(&format!("{INLINE}{plain}{PLACEHOLDER}"))).unwrap();
+    type_in(&mut a, "Name", "Ada");
+    type_in(&mut a, "Plain", "Ada");
     let before = a.export().unwrap();
+    let doc = a.view().unwrap();
     for at in [
         Point::Text {
-            node: text,
+            node: text_in(doc, "Name"),
             offset: 1,
         },
-        Point::End { end: product },
+        Point::End {
+            end: inside(doc, "Plain"),
+        },
+        // A rich-text control holds only its placeholder's paragraph while it is empty.
+        Point::End {
+            end: inside(doc, "Product"),
+        },
     ] {
         let refused = a.apply(&Command::SplitParagraph { at });
         assert!(refused.is_err(), "{at:?}");
     }
     assert!(a.export().unwrap() == before);
-    // A paragraph still starts after the inline control.
-    let p = paragraph(a.view().unwrap());
-    a.apply(&Command::SplitParagraph {
-        at: Point::End { end: p },
-    })
-    .unwrap();
-}
-
-/// The text node inside a control.
-fn text_in(doc: &Document, alias: &str) -> NodeId {
-    doc.descendants(control(doc, alias))
-        .into_iter()
-        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Text { .. }))
-        .unwrap()
+    // A paragraph starts after the inline control, and in a rich-text
+    // control that holds text.
+    type_in(&mut a, "Product", "Ada");
+    for end in [paragraph, |doc: &Document| inside(doc, "Product")] {
+        let end = end(a.view().unwrap());
+        a.apply(&Command::SplitParagraph {
+            at: Point::End { end },
+        })
+        .unwrap();
+    }
+    assert_valid("split", &a.export().unwrap());
 }
 
 #[test]
-fn emptying_a_control_brings_its_placeholder_back() {
-    let block = |doc: &Document| inside(doc, "Product");
-    let inline = |doc: &Document| control(doc, "Name");
-    type End = fn(&Document) -> NodeId;
-    for (body, alias, end) in [
-        (PLACEHOLDER, "Product", block as End),
-        (INLINE, "Name", inline as End),
+fn a_placeholder_is_not_text_and_shows_again_when_the_control_is_emptied() {
+    for (body, alias) in [
+        (PLACEHOLDER, "Product"),
+        (INLINE, "Name"),
+        (WRAPPED_CELL, "Product"),
     ] {
         let bytes = with_body(body);
         let mut a = Replica::seed(1, &bytes).unwrap();
-        let original = exported_control(&a.export().unwrap());
-        // Deleting a shown placeholder changes nothing.
-        let shown = text_in(a.view().unwrap(), alias);
-        a.apply(&Command::ReplaceText {
-            node: shown,
-            range: Some(docx_engine::TextRange { start: 0, end: 2 }),
-            text: String::new(),
-        })
-        .unwrap();
-        assert_eq!(exported_control(&a.export().unwrap()), original, "{alias}");
+        let original = a.export().unwrap();
+        let node = text_in(a.view().unwrap(), alias);
+        let (range, text) = (None, String::new());
+        let refused = a.apply(&Command::ReplaceText { node, range, text });
+        assert!(refused.is_err(), "{alias}: {refused:?}");
 
-        let end = end(a.view().unwrap());
-        a.apply(&Command::InsertText {
-            at: Point::End { end },
-            text: "Ada".into(),
-        })
-        .unwrap();
-        let typed = text_in(a.view().unwrap(), alias);
-        a.apply(&Command::ReplaceText {
-            node: typed,
-            range: None,
-            text: String::new(),
-        })
-        .unwrap();
-        let out = a.export().unwrap();
-        assert_valid("emptied", &out);
-        let restored = exported_control(&out).replace(r#"<w:t xml:space="preserve">"#, "<w:t>");
-        assert_eq!(restored, original, "{alias}");
+        type_in(&mut a, alias, "Ada");
+        assert!(!exported_control(&a.export().unwrap()).contains("showingPlcHdr"));
+        empty(&mut a, alias);
+        assert!(
+            a.export().unwrap() == original,
+            "{alias}: the emptied control is not as the file had it"
+        );
     }
 }
 
 #[test]
-fn emptying_a_control_while_someone_types_in_it_keeps_their_text() {
-    let bytes = with_body(INLINE);
-    let mut a = Replica::seed(1, &bytes).unwrap();
-    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
-    let end = control(a.view().unwrap(), "Name");
-    a.apply(&Command::InsertText {
-        at: Point::End { end },
-        text: "Ada".into(),
-    })
-    .unwrap();
-    sync(&mut a, &mut b);
-    let typed = text_in(a.view().unwrap(), "Name");
-    a.apply(&Command::ReplaceText {
-        node: typed,
-        range: None,
+fn a_placeholder_never_mixes_with_what_people_type_at_once() {
+    for (body, alias) in [(PLACEHOLDER, "Product"), (INLINE, "Name")] {
+        let bytes = with_body(body);
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+        let original = a.export().unwrap();
+        type_in(&mut a, alias, "Ada");
+        sync(&mut a, &mut b);
+
+        // One empties the control while the other types in it.
+        empty(&mut a, alias);
+        type_in(&mut b, alias, " Lovelace");
+        sync(&mut a, &mut b);
+        let sdt = exported_control(&a.export().unwrap());
+        let placeholder = ["Click here", "Type here", "showingPlcHdr", "Ada"];
+        assert!(
+            sdt.contains(r#"<w:t xml:space="preserve"> Lovelace</w:t>"#),
+            "{sdt}"
+        );
+        assert!(placeholder.iter().all(|text| !sdt.contains(text)), "{sdt}");
+
+        // Both empty it.
+        empty(&mut a, alias);
+        empty(&mut b, alias);
+        sync(&mut a, &mut b);
+        assert!(a.export().unwrap() == original, "{alias}");
+
+        // Each undoes a fill the other replaced. What is left is text.
+        let fill = |replica: &mut Replica, text: &str| {
+            let control = control(replica.view().unwrap(), alias);
+            let fill = docx_engine::Fill::Text(text.into());
+            replica
+                .apply(&Command::FillContentControl { control, fill })
+                .unwrap();
+        };
+        fill(&mut a, "Ada");
+        fill(&mut a, "Grace");
+        sync(&mut a, &mut b);
+        fill(&mut b, "Concurrent");
+        sync(&mut a, &mut b);
+        b.undo().unwrap();
+        a.undo().unwrap();
+        a.undo().unwrap();
+        sync(&mut a, &mut b);
+        let sdt = exported_control(&a.export().unwrap());
+        assert!(
+            placeholder[..3].iter().all(|text| !sdt.contains(text)),
+            "{sdt}"
+        );
+    }
+}
+
+#[test]
+fn tracked_typing_in_an_empty_control_records_only_the_insertion() {
+    for (body, alias) in [(PLACEHOLDER, "Product"), (INLINE, "Name")] {
+        let mut a = Replica::seed(1, &with_body(body)).unwrap();
+        let doc = a.view().unwrap();
+        let at = match alias {
+            "Name" => Point::After {
+                after: control(doc, alias),
+            },
+            _ => Point::End {
+                end: inside(doc, alias),
+            },
+        };
+        a.apply(&Command::ReplaceRange {
+            from: at,
+            to: at,
+            text: "Ada".into(),
+            track: Some(docx_engine::Track {
+                author: "Ada".into(),
+                date: "2026-01-01T00:00:00Z".into(),
+            }),
+        })
+        .unwrap();
+        let out = a.export().unwrap();
+        assert_valid("tracked", &out);
+        let sdt = exported_control(&out);
+        assert!(sdt.contains("<w:ins ") && !sdt.contains("<w:del "), "{sdt}");
+        assert!(!sdt.contains("showingPlcHdr"), "{sdt}");
+    }
+}
+
+#[test]
+fn deleting_an_inline_control_that_shows_its_placeholder_removes_it() {
+    let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+    let original = a.export().unwrap();
+    let name = control(a.view().unwrap(), "Name");
+    a.apply(&Command::ReplaceRange {
+        from: Point::Before { before: name },
+        to: Point::After { after: name },
         text: String::new(),
+        track: None,
     })
     .unwrap();
-    let end = control(b.view().unwrap(), "Name");
-    b.apply(&Command::InsertText {
-        at: Point::End { end },
-        text: " Lovelace".into(),
-    })
-    .unwrap();
-    sync(&mut a, &mut b);
-    let sdt = exported_control(&a.export().unwrap());
-    assert!(sdt.contains("Lovelace") && !sdt.contains("Ada"), "{sdt}");
-    assert!(!sdt.contains("showingPlcHdr"), "{sdt}");
+    let out = a.export().unwrap();
+    assert_valid("removed", &out);
+    assert!(!part(&out, "word/document.xml").contains("<w:sdt>"));
+    a.undo().unwrap();
+    assert!(a.export().unwrap() == original);
 }

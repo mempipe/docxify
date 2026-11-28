@@ -85,21 +85,6 @@ pub(crate) fn typed_in_place(control: &Control, data_bound: bool, lock: Option<&
         && !matches!(lock, Some("contentLocked" | "sdtContentLocked"))
 }
 
-/// The text a control holds. An inline control holds no paragraph.
-pub(crate) fn content_text(doc: &Document, id: NodeId) -> Option<String> {
-    if doc.paragraph_of(id).is_none() {
-        return doc.text(id);
-    }
-    let texts = doc
-        .descendants(id)
-        .into_iter()
-        .filter_map(|d| match &doc.n(d).kind {
-            NodeKind::Text { text } => Some(text.as_str()),
-            _ => None,
-        });
-    Some(texts.collect())
-}
-
 pub(crate) fn deletion_locked(lock: Option<&str>) -> bool {
     matches!(lock, Some("sdtLocked" | "sdtContentLocked"))
 }
@@ -354,9 +339,10 @@ impl Document {
     }
 
     /// Whether a control people type in shows its placeholder is read from
-    /// its content: it does while the content reads as the file's
-    /// placeholder. Called for each paragraph written, it sets the flag of
-    /// the control holding `paragraph`, and of each control in it, to match.
+    /// its content: it does while it holds what the file showed as one,
+    /// which is while nothing is typed in it. Called for each paragraph
+    /// written, it sets the flag of the control holding `paragraph`, and of
+    /// each control in it, to match.
     pub(crate) fn settle_placeholder(
         &mut self,
         base: &Document,
@@ -385,7 +371,7 @@ impl Document {
             else {
                 continue;
             };
-            let showing = content_text(self, id) == content_text(base, id);
+            let showing = self.descendants(id) == base.descendants(id);
             if showing != placeholder {
                 let properties = base.properties(id, "sdtPr")?;
                 let properties = match showing {
