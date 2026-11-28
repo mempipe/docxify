@@ -200,10 +200,11 @@ fn control_values_match_commands_and_concurrent_fills_remain_complete() {
         fill: Fill::Checked(false),
     })
     .unwrap();
-    let name = control(b.view().unwrap(), "Name");
+    // A text control's fill is a text edit, and merges as typing does.
+    let size = control(b.view().unwrap(), "Size");
     b.apply(&Command::FillContentControl {
-        control: name,
-        fill: Fill::Text("Concurrent".into()),
+        control: size,
+        fill: Fill::Item("L".into()),
     })
     .unwrap();
     sync(&mut a, &mut b);

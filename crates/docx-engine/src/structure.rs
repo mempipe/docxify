@@ -193,8 +193,14 @@ impl Document {
     /// Whether a paragraph's walk enters a node: a run, a hyperlink, or a
     /// tracked insertion a command made, whose text can be typed in.
     pub(crate) fn entered(&self, id: NodeId) -> bool {
-        matches!(self.n(id).kind, NodeKind::Run(_) | NodeKind::Hyperlink(_))
-            || self.made_insertion(id)
+        let node = self.n(id);
+        match node.kind {
+            NodeKind::Run(_) | NodeKind::Hyperlink(_) => true,
+            NodeKind::ContentControl { .. } => {
+                node.support == Support::Editable && self.paragraph_of(id).is_some()
+            }
+            _ => self.made_insertion(id),
+        }
     }
 
     pub(crate) fn text_len(&self, id: NodeId) -> Result<usize, EditError> {

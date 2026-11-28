@@ -317,8 +317,10 @@ fn regions(document: &Document) -> Vec<Region> {
 fn collect(doc: &Document, parent: NodeId, paragraph: NodeId, runs: &mut Vec<Run>) {
     for &id in &doc.node(parent).expect("source parent").children {
         let node = doc.node(id).expect("source child");
-        if matches!(node.kind, NodeKind::Hyperlink(_))
-            && node.support == Support::Editable
+        if matches!(
+            node.kind,
+            NodeKind::Hyperlink(_) | NodeKind::ContentControl { .. }
+        ) && node.support == Support::Editable
             && !node.children.is_empty()
         {
             collect(doc, id, paragraph, runs);
@@ -914,12 +916,14 @@ impl View {
         Ok(any)
     }
 
-    /// A position in the flow as a visible caret. Boundary facts that the
-    /// resolver ignores still occupy raw positions; fall back to the
-    /// containing paragraph when there is no displayed leaf at that unit.
-    /// Where a control's content is in the flow: its first paragraph, and
-    /// the units from that paragraph's text to the end of its last one.
+    /// Where a control's content is in the flow: the node whose end is the
+    /// content's end, and the units of the content. An inline control is
+    /// that node itself; a block control gives its first paragraph, whose
+    /// text begins the units, which run to the end of its last one.
     fn content_span(&self, control: NodeId) -> Option<(NodeId, usize, usize)> {
+        if let Some(&(first, len)) = self.places.runs.get(&control) {
+            return Some((control, first, len));
+        }
         let mut paragraphs = (self.document.descendants(control).into_iter())
             .filter_map(|p| Some((p, *self.places.paragraphs.get(&p)?)));
         let (paragraph, (first, len)) = paragraphs.next()?;
@@ -929,6 +933,9 @@ impl View {
         Some((paragraph, first, last + last_len - first))
     }
 
+    /// A position in the flow as a visible caret. Boundary facts that the
+    /// resolver ignores still occupy raw positions; fall back to the
+    /// containing paragraph when there is no displayed leaf at that unit.
     pub fn point_at(&self, at: usize) -> Option<(NodeId, Point)> {
         let (&paragraph, &(first, len)) = self
             .places
@@ -1781,14 +1788,17 @@ impl Working {
             command: "fill_content_control",
             reason,
         };
-        let Some((paragraph, first, len)) = self.built()?.content_span(control) else {
+        let Some((holder, first, len)) = self.built()?.content_span(control) else {
             return Err(unsupported("the control holds no paragraph to fill"));
         };
         let mut lines = text.split('\n');
         let line = lines.next().unwrap_or_default();
-        self.replace("fill_content_control", first, len, line, None, None)?;
+        // The text takes the formatting of the content it replaces, and so
+        // stays in an inline control rather than joining the text before it.
+        let basis = (len > 0).then_some(InsertionBasis::Unit(first));
+        self.replace("fill_content_control", first, len, line, basis, None)?;
         // Each line goes after what the one before it wrote.
-        let end = Point::End { end: paragraph };
+        let end = Point::End { end: holder };
         for line in lines {
             self.previous = self.view.take();
             self.replace_object(&end, None, NewInline::Break)?;
@@ -1803,37 +1813,89 @@ impl Working {
     }
 
     /// The span of a control's content while it shows its placeholder, and
-    /// the control, when either end of the range from `at` is in it.
+    /// the control, when either end of the range from `at` is in it. An
+    /// inline control counts only when `inline` is set.
     fn shown_placeholder(
         &mut self,
         at: usize,
         len: usize,
+        inline: bool,
     ) -> Result<Option<(usize, usize, NodeId)>, SessionError> {
         let view = self.built()?;
         let document = &view.document;
+        let shown = |id: NodeId| {
+            let node = document.n(id);
+            node.support == Support::Editable
+                && matches!(
+                    node.kind,
+                    NodeKind::ContentControl {
+                        placeholder: true,
+                        ..
+                    }
+                )
+        };
+        // An inline control is placed by its runs; an edit at its edge is
+        // in it, as text typed there is, unless it starts a paragraph,
+        // which is never in an inline control.
+        let inline = view.places.runs.iter().find(|(id, (first, count))| {
+            inline && *first <= at && at + len <= first + count && shown(**id)
+        });
+        if let Some((&id, &(first, count))) = inline {
+            return Ok(Some((first, count, id)));
+        }
         for end in [at, at + len] {
             let Some((paragraph, _)) = view.point_at(end) else {
                 continue;
             };
             let mut up = document.n(paragraph).parent;
             while let Some(id) = up {
-                let node = document.n(id);
-                if node.support == Support::Editable
-                    && matches!(
-                        node.kind,
-                        NodeKind::ContentControl {
-                            placeholder: true,
-                            ..
-                        }
-                    )
-                {
+                if shown(id) {
                     let span = view.content_span(id);
                     return Ok(span.map(|(_, first, len)| (first, len, id)));
                 }
-                up = node.parent;
+                up = document.n(id).parent;
             }
         }
         Ok(None)
+    }
+
+    /// Refuses a paragraph started inside an inline control, which stays in
+    /// its paragraph, or inside a plain-text control, which holds one, as
+    /// Word does.
+    fn check_split(
+        &mut self,
+        command: &'static str,
+        at: usize,
+        len: usize,
+    ) -> Result<(), SessionError> {
+        let view = self.built()?;
+        let document = &view.document;
+        let refuse = |reason| Err(SessionError::Unsupported { command, reason });
+        let inline = view.places.runs.iter().any(|(id, (first, count))| {
+            matches!(document.n(*id).kind, NodeKind::ContentControl { .. })
+                && at < first + count
+                && at + len > *first
+        });
+        if inline {
+            return refuse("a paragraph cannot start inside an inline content control");
+        }
+        let mut up = view.point_at(at).map(|(paragraph, _)| paragraph);
+        while let Some(id) = up {
+            let node = document.n(id);
+            if node.support == Support::Editable
+                && matches!(
+                    node.kind,
+                    NodeKind::ContentControl {
+                        control: crate::Control::Text { .. },
+                        ..
+                    }
+                )
+            {
+                return refuse("a plain-text content control holds one paragraph");
+            }
+            up = node.parent;
+        }
+        Ok(())
     }
 
     /// Puts `text` before unit `at` and deletes `len` units after it, as
@@ -1857,8 +1919,11 @@ impl Working {
         let lines: Vec<&str> = text.split('\n').collect();
         lines.iter().try_for_each(|line| check_text(line))?;
         let units = self.positions.reading()?;
+        if lines.len() > 1 {
+            self.check_split(command, at, len)?;
+        }
         // A placeholder is replaced or deleted whole, as Word does.
-        let (at, len, basis_at) = match self.shown_placeholder(at, len)? {
+        let (at, len, basis_at) = match self.shown_placeholder(at, len, lines.len() == 1)? {
             Some((first, length, control)) => {
                 (first, length, Some(InsertionBasis::Control(control)))
             }

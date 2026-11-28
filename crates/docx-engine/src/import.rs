@@ -597,10 +597,20 @@ impl<'a> Importer<'a> {
     ) -> NodeId {
         let props = child(el, W, "sdtPr");
         let (control, placeholder, data_bound, lock) = crate::controls::read_control(el);
-        let typed = block
+        let content = child(el, W, "sdtContent");
+        // Text typed in an inline control is kept in it through the runs it
+        // holds, so one that holds anything else stays a whole. Emptying an
+        // inline control removes it, which a lock against deletion forbids.
+        let inline_typed = || {
+            matches!(self.nodes[parent.index()].kind, NodeKind::Paragraph(_))
+                && !crate::controls::deletion_locked(lock.as_deref())
+                && content.is_some_and(|c| {
+                    elements(c).next().is_some() && elements(c).all(|r| is(r, W, "r"))
+                })
+        };
+        let typed = (block || inline_typed())
             && ro.is_none()
             && crate::controls::typed_in_place(&control, data_bound, lock.as_deref());
-        let content = child(el, W, "sdtContent");
         let kind = NodeKind::ContentControl {
             content_start: content.map(|el| el.range().start),
             tag: props.and_then(|p| w_val(p, "tag")).map(str::to_string),

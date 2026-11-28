@@ -139,9 +139,9 @@ fn the_engine_reports_the_fill_as_it_does_an_edit() {
     let command = fill(&doc, "Start date", Fill::Date("2026-01-02".into()));
     edit(&mut doc, command);
 
-    // What a fill makes stays out of other commands' reach, as the
-    // control's content did.
-    let text = text_node(&doc, "Ada");
+    // What a form fill makes stays out of other commands' reach, as the
+    // control's content did. A text control's content is typed in.
+    let text = text_node(&doc, "Friday, January 2, 2026");
     let refused = doc.run(Command::ReplaceText {
         node: text,
         range: None,
@@ -150,6 +150,15 @@ fn the_engine_reports_the_fill_as_it_does_an_edit() {
     assert!(
         matches!(refused, Err(SessionError::Edit(EditError::ReadOnly { .. }))),
         "{refused:?}"
+    );
+    let text = text_node(&doc, "Ada");
+    edit(
+        &mut doc,
+        Command::ReplaceText {
+            node: text,
+            range: None,
+            text: "Bob".into(),
+        },
     );
 
     // A filled control fills again, its run formatted like the last fill.

@@ -172,3 +172,106 @@ fn a_cell_wrapped_in_a_control_is_a_cell_people_type_in() {
         "undo did not restore the placeholder"
     );
 }
+
+/// A paragraph holding a plain-text control that shows its placeholder,
+/// between two runs of text.
+const INLINE: &str = r#"<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:sdt><w:sdtPr><w:rPr><w:b/></w:rPr><w:alias w:val="Name"/><w:id w:val="9"/><w:placeholder><w:docPart w:val="DefaultPlaceholder_-1854013440"/></w:placeholder><w:showingPlcHdr/><w:text/></w:sdtPr><w:sdtContent><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Type here</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>"#;
+
+fn paragraph(doc: &Document) -> NodeId {
+    doc.stories()
+        .flat_map(|s| doc.descendants(s.id))
+        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Paragraph(_)))
+        .unwrap()
+}
+
+#[test]
+fn typing_in_an_inline_control_keeps_the_text_in_it() {
+    let bytes = with_body(INLINE);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    let original = a.export().unwrap();
+    let name = control(a.view().unwrap(), "Name");
+    a.apply(&Command::InsertText {
+        at: Point::End { end: name },
+        text: "Ada".into(),
+    })
+    .unwrap();
+    let out = a.export().unwrap();
+    assert_valid("typed inline", &out);
+    let sdt = exported_control(&out);
+    assert!(
+        !sdt.contains("Type here") && !sdt.contains("showingPlcHdr"),
+        "{sdt}"
+    );
+    assert!(
+        sdt.contains(
+            r#"<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Ada</w:t></w:r></w:sdtContent>"#
+        ),
+        "{sdt}"
+    );
+    // More text typed at the end of the control's text stays in it, while
+    // the other replica types after the control.
+    let p = paragraph(a.view().unwrap());
+    let name = control(a.view().unwrap(), "Name");
+    a.apply(&Command::InsertText {
+        at: Point::End { end: name },
+        text: " Lovelace".into(),
+    })
+    .unwrap();
+    b.apply(&Command::InsertText {
+        at: Point::End { end: p },
+        text: " Hi".into(),
+    })
+    .unwrap();
+    sync(&mut a, &mut b);
+    let out = a.export().unwrap();
+    let sdt = exported_control(&out);
+    assert!(sdt.contains("Ada Lovelace"), "{sdt}");
+    assert!(part(&out, "word/document.xml").contains("today. Hi"));
+    for _ in 0..2 {
+        a.undo().unwrap();
+    }
+    b.undo().unwrap();
+    sync(&mut a, &mut b);
+    assert!(
+        a.export().unwrap() == original,
+        "undo did not restore the placeholder"
+    );
+}
+
+#[test]
+fn a_paragraph_starts_neither_in_an_inline_control_nor_in_a_plain_text_one() {
+    let block = PLACEHOLDER.replace("<w:showingPlcHdr/>", "<w:showingPlcHdr/><w:text/>");
+    let mut a = Replica::seed(1, &with_body(&format!("{INLINE}{block}"))).unwrap();
+    let name = control(a.view().unwrap(), "Name");
+    a.apply(&Command::InsertText {
+        at: Point::End { end: name },
+        text: "Ada".into(),
+    })
+    .unwrap();
+    let doc = a.view().unwrap();
+    let text = doc
+        .descendants(control(doc, "Name"))
+        .into_iter()
+        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Text { .. }))
+        .unwrap();
+    let product = inside(doc, "Product");
+    let before = a.export().unwrap();
+    for at in [
+        Point::Text {
+            node: text,
+            offset: 1,
+        },
+        Point::End { end: product },
+    ] {
+        let refused = a.apply(&Command::SplitParagraph { at });
+        assert!(refused.is_err(), "{at:?}");
+    }
+    assert!(a.export().unwrap() == before);
+    // A paragraph still starts after the inline control.
+    let p = paragraph(a.view().unwrap());
+    a.apply(&Command::SplitParagraph {
+        at: Point::End { end: p },
+    })
+    .unwrap();
+}
