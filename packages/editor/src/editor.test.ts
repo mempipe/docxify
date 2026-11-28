@@ -107,6 +107,27 @@ test("a copy holds what the body shows: a tracked deletion's words stay out, at 
   assert.equal(copiedText(copy), " paragraph.\naddedAda\tL\nend");
 });
 
+test("a copy leaves out a block the page does not draw, and keeps the visible text around it", () => {
+  const node = (type: string, rest: object = {}, children?: object[]) => ({ type, id: "n9", support: "read_only", ...rest, children }) as unknown as InspectNode;
+  const text = (words: string) => node("paragraph", {}, [node("run", {}, [node("text", { text: words })])]);
+  const atom = (kind: "block_atom" | "inline_atom", inner: InspectNode) => schema.node(kind, { id: inner.id, node: inner });
+  const leaf = schema.marks.leaf.create({ id: "n3" });
+  const paragraph = (...content: Parameters<typeof schema.node>[2][]) => schema.node("paragraph", { id: "n1", info: {} }, content.flat() as never);
+  const cell = schema.node("cell", { id: "n4", info: {}, column: 0 }, [paragraph(schema.text("Cell", [leaf]))]);
+  const doc = schema.node("doc", null, [
+    paragraph(schema.text("Before", [leaf])),
+    atom("block_atom", node("opaque", { text_preview: "Undrawn block" })),
+    paragraph(atom("inline_atom", node("opaque", { text_preview: "Inline preview" })), schema.text(" after", [leaf])),
+    schema.node("table", { id: "n5", info: {} }, [
+      schema.node("row", { id: "n6", info: {} }, [cell, atom("block_atom", node("opaque", { text_preview: "Wrapped cell" }))]),
+    ]),
+    atom("block_atom", node("content_control", {}, [text("Control")])),
+  ]);
+  for (const fieldText of [undefined, () => undefined]) {
+    assert.equal(copiedText(clipboardContent(doc.content, fieldText)), "Before\nInline preview after\nCell\nControl");
+  }
+});
+
 test("each reason the reader reports is told to the person once, in plain words", () => {
   const reasons = [
     "merge_start_row",

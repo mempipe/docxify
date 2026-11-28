@@ -302,6 +302,7 @@ export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) =
   }
   const visible: PMNode[] = [];
   content.forEach((node) => {
+    if (node.type === schema.nodes.block_atom && !drawn(node.attrs.node)) return;
     if (!schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) {
       if (fieldText && node.attrs.node) {
         visible.push(node.type.create({ ...node.attrs, node: displayed(node.attrs.node) }, null, node.marks));
