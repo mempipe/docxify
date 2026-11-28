@@ -138,3 +138,32 @@ test("the style picker reads the style in effect, not the ID a paragraph writes"
   assert.equal(picked(...normal), "Normal");
   assert.equal(picked(...normal, { style: "Title", effective_style: "Title" }), null);
 });
+
+test("a control people type in holds text to edit, its shown placeholder is one atom, and its cells are the row's", () => {
+  const node = (type: string, id: string, rest: object = {}, children?: object[]) => ({ type, id, support: "editable", ...rest, children });
+  const run = (id: string, text: string) => node("run", id, {}, [node("text", `${id}t`, { text })]);
+  const control = (id: string, placeholder: boolean, children: object[], support = "editable") =>
+    node("content_control", id, { support, placeholder, control: { type: "rich_text" } }, children);
+  const paragraph = (id: string, children: object[]) => node("paragraph", id, {}, children);
+  const story = (...children: object[]) => buildDoc({ children } as unknown as InspectNode);
+
+  const typing = story(control("n1", false, [paragraph("n2", [run("n3", "Ada")])])).firstChild!;
+  assert.equal(typing.type, schema.nodes.control);
+  assert.equal(typing.firstChild!.firstChild!.text, "Ada");
+  const shown = story(control("n1", true, [paragraph("n2", [run("n3", "Click here")])])).firstChild!;
+  assert.equal(shown.firstChild!.firstChild!.type, schema.nodes.inline_atom);
+  assert.equal(story(control("n1", false, [paragraph("n2", [])], "read_only")).firstChild!.type, schema.nodes.block_atom);
+
+  const inline = (placeholder: boolean) => story(paragraph("n1", [control("n2", placeholder, [run("n3", "Ada")])])).firstChild!.firstChild!;
+  assert.deepEqual(inline(false).marks.map((m) => [m.type.name, m.attrs.id]).filter(([name]) => name === "in_control"), [["in_control", "n2"]]);
+  assert.equal(inline(true).type, schema.nodes.inline_atom);
+  assert.equal(inline(true).attrs.id, "n2");
+
+  const cell = (id: string) => node("cell", id, { grid_span: 1 }, [paragraph(`${id}p`, [])]);
+  const row = node("row", "n5", {}, [cell("n6"), control("n7", false, [cell("n8")])]);
+  const cells = { n6: { column: 0, rows: 1 }, n8: { column: 1, rows: 1 } };
+  const table = story(node("table", "n4", { cells }, [row])).firstChild!;
+  const drawn: string[] = [];
+  table.firstChild!.forEach((c) => void drawn.push(`${c.type.name} ${c.attrs.id} ${c.attrs.column}`));
+  assert.deepEqual(drawn, ["cell n6 0", "cell n8 1"]);
+});

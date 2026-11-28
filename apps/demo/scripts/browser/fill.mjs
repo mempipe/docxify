@@ -1,6 +1,7 @@
 // Fills the content controls of the generated fixture in the browser demo,
-// locally and in two shared tabs, by clicking them as a person would, and
-// checks the painted text, the export, refusals, undo, redo and the other tab.
+// locally and in two shared tabs, as a person would: typing in the text
+// controls and clicking the others. Checks the painted text, the export,
+// refusals, undo, redo and the other tab.
 //
 //   node prototypes/docx-engine/scripts/check-browser.mjs fill
 
@@ -25,6 +26,14 @@ export const helpers = `(() => {
   window.box = () => { const f = document.querySelector("#fillfield > *"); return { open: !document.getElementById("fillbar").hidden, tag: f?.tagName ?? null, type: f?.type ?? null, value: f?.value ?? null, label: f?.getAttribute("aria-label") ?? null, focused: !!f && document.activeElement === f }; };
   window.setField = (value) => { const f = document.querySelector("#fillfield > *"); f.value = value; };
   window.toggle = () => document.getElementById("track").click();
+  // Where a control's text is in the view: its shown placeholder, its marked text, or its first paragraph.
+  window.span = (alias) => { const id = ids[alias].id; let out = null;
+    pm().state.doc.descendants((n, at) => {
+      if (n.type.name === "control" && n.attrs.id === id) { out = [at + 2, at + 1 + n.firstChild.nodeSize - 1]; return false; }
+      if (n.type.name === "inline_atom" && n.attrs.id === id) out = [at, at + 1];
+      if (n.isInline && n.marks.some((m) => m.type.name === "in_control" && m.attrs.id === id)) out = [out?.[0] ?? at, at + n.nodeSize];
+    });
+    return out; };
   window.center = (selector) => { const e = document.querySelector(selector); e.scrollIntoView({ block: "center", inline: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 })()`;
 
@@ -56,60 +65,42 @@ export async function run(mode, a, b) {
   check(`${mode} opened: every control a form fills is painted as one, and the citation is not`,
     ["Name", "Agree", "Size", "Colour", "Start date", "Address", "Notes", "Reference", "Company", "Signature"].every((k) => paintedBefore[k] !== "") && paintedBefore.Source === "", paintedBefore);
 
-  await click(a, await field(a, "Notes"));
-  const notes = await a.ev('box().value');
-  check(`${mode} the fill box keeps the tab and final line break`, notes === "West\tWing\n", notes);
-  await a.ev('setField(box().value + "!")');
-  await enter(a); await settle();
-  check(`${mode} a refused tab leaves the exported control intact`,
-    (await notice()).includes("tabs") && (await a.ev('exported().hash')) === original.hash);
-  const draft = await a.ev('box()');
-  check(`${mode} the refused draft stays open and focused`, draft.open && draft.focused && draft.value === notes + "!", draft);
-  await a.ev('setField(box().value.replace("\t", " "))');
-  await enter(a); await settle();
-  const saved = (await controls()).Notes.text;
-  check(`${mode} the corrected draft saves and focus returns to the editor`,
-    saved === "West Wing\n!" && await a.ev('!box().open && focused()'), saved);
-  await a.ev('key("z", { metaKey: true })'); await settle();
-  await clearNotice();
-
-  // A check box ticks on a click, with no box to fill.
-  await click(a, await field(a, "Agree")); await settle();
+  // A text control takes the caret, as in Word: typing replaces its placeholder whole, and no box opens.
+  await click(a, await field(a, "Name")); await a.paint();
+  check(`${mode} clicking a text control opens no box and puts the caret in the editor`, !(await a.ev(`box().open`)) && (await a.ev(`focused()`)), await a.ev(`box()`));
+  await a.send("Input.insertText", { text: "Ada Lovelace" }); await settle();
   let now = await controls();
-  check(`${mode} a click ticks the check box`, now.Agree.checked === true && (await a.ev(`box().open`)) === false, now.Agree);
-  check(`${mode} the box shows the ticked symbol`, (await a.ev(`painted("Agree")`)) !== paintedBefore.Agree && (await a.ev(`painted("Agree")`)) === now.Agree.text.replace(/¶/g, ""), [await a.ev(`painted("Agree")`), now.Agree]);
-  check(`${mode} the editor keeps the focus`, await a.ev(`focused()`), null);
+  check(`${mode} typing replaces the placeholder`, now.Name.text === "Ada Lovelace" && !now.Name.placeholder && (await a.ev(`painted("Name")`)) === "Ada Lovelace", [now.Name, await a.ev(`painted("Name")`)]);
 
-  // A text control: the box opens empty over the placeholder, and Enter fills it.
-  await click(a, await field(a, "Name")); await a.paint();
-  let box = await a.ev(`box()`);
-  check(`${mode} a text control opens an empty input, labelled with its title and focused`, box.open && box.tag === "INPUT" && box.type === "text" && box.value === "" && box.label === "Name" && box.focused, box);
-  await a.send("Input.insertText", { text: "Ada Lovelace" });
-  await enter(a); await settle();
-  now = await controls();
-  check(`${mode} Enter fills the text control`, now.Name.text === "Ada Lovelace" && !now.Name.placeholder && (await a.ev(`painted("Name")`)) === "Ada Lovelace" && !(await a.ev(`box().open`)), [now.Name, await a.ev(`painted("Name")`)]);
-  check(`${mode} the editor has the focus again`, await a.ev(`focused()`), null);
+  // Text typed at the end of a control's text stays in it, beside its tab and line break.
+  let [, end] = await a.ev(`span("Notes")`);
+  await a.ev(`select(${end}, ${end})`);
+  await a.send("Input.insertText", { text: "!" }); await settle();
+  const notes = (await controls()).Notes.text;
+  check(`${mode} typing in a control keeps its tab and line break`, notes === "WestWing\n!" && (await a.ev(`painted("Notes")`)) === "WestWing!", [notes, await a.ev(`painted("Notes")`)]);
+  await a.ev('key("z", { metaKey: true })'); await settle();
 
-  // Escape leaves it as it was, and the box opens with the value it holds.
-  await click(a, await field(a, "Name")); await a.paint();
-  box = await a.ev(`box()`);
-  check(`${mode} the box opens with the control's value`, box.open && box.value === "Ada Lovelace", box);
-  await a.send("Input.insertText", { text: "zzz" });
-  await escape(a); await settle();
-  check(`${mode} Escape closes the box and changes nothing`, !(await a.ev(`box().open`)) && (await controls()).Name.text === "Ada Lovelace" && (await a.ev(`focused()`)), await a.ev(`box()`));
-
-  // Clicking away closes the box, and a shift-click extends the selection instead of opening one.
-  await click(a, await field(a, "Name")); await a.paint();
-  await click(a, ".pages .line > span:not([data-control])"); await a.paint();
-  check(`${mode} clicking away closes the box`, !(await a.ev(`box().open`)) && (await a.ev(`focused()`)), await a.ev(`box()`));
+  // A shift-click extends the selection over a control, as over any text.
   const [sx, sy] = await a.ev(`center(${JSON.stringify(await field(a, "Name"))})`);
   for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x: sx, y: sy, button: "left", clickCount: 1, modifiers: 8 });
   await a.paint();
   check(`${mode} a shift-click opens no box`, !(await a.ev(`box().open`)), await a.ev(`box()`));
 
+  // A check box ticks on a click, with no box to fill.
+  await click(a, await field(a, "Agree")); await settle();
+  now = await controls();
+  check(`${mode} a click ticks the check box`, now.Agree.checked === true && (await a.ev(`box().open`)) === false, now.Agree);
+  check(`${mode} the box shows the ticked symbol`, (await a.ev(`painted("Agree")`)) !== paintedBefore.Agree && (await a.ev(`painted("Agree")`)) === now.Agree.text.replace(/¶/g, ""), [await a.ev(`painted("Agree")`), now.Agree]);
+  check(`${mode} the editor keeps the focus`, await a.ev(`focused()`), null);
+
+  // A list's box closes when someone clicks away.
+  await click(a, await field(a, "Size")); await a.paint();
+  await click(a, ".pages .line > span:not([data-control])"); await a.paint();
+  check(`${mode} clicking away closes the box`, !(await a.ev(`box().open`)) && (await a.ev(`focused()`)), await a.ev(`box()`));
+
   // A drop-down list and a combo box choose an item; the combo box opens on its last value.
   await click(a, await field(a, "Size")); await a.paint();
-  box = await a.ev(`box()`);
+  let box = await a.ev(`box()`);
   check(`${mode} a drop-down list opens a select`, box.open && box.tag === "SELECT", box);
   await a.ev(`setField("M")`);
   await click(a, "#fillapply"); await settle();
@@ -137,46 +128,49 @@ export async function run(mode, a, b) {
   now = await controls();
   check(`${mode} the date is shown through the picture`, now["Start date"].date === "2026-11-16T00:00:00Z" && (await a.ev(`painted("Start date")`)) === "Monday, November 16, 2026", [now["Start date"], await a.ev(`painted("Start date")`)]);
 
-  // A multi-line control takes Shift+Enter as a line break, and Enter fills it.
-  await click(a, await field(a, "Address")); await a.paint();
-  box = await a.ev(`box()`);
-  check(`${mode} a multi-line control opens a text area`, box.open && box.tag === "TEXTAREA", box);
-  await a.ev(`setField("")`);
-  await a.send("Input.insertText", { text: "1 Main St" });
-  await enter(a, 8);
-  await a.send("Input.insertText", { text: "Springfield" });
-  await enter(a); await settle();
+  // A multi-line text control takes Shift+Enter as a line break, and refuses a new paragraph.
+  let [from, to] = await a.ev(`span("Address")`);
+  await a.ev(`select(${from}, ${to})`);
+  await a.send("Input.insertText", { text: "1 Main St" }); await settle();
+  await enter(a, 8); await settle();
+  await a.send("Input.insertText", { text: "Springfield" }); await settle();
   now = await controls();
   check(`${mode} the address has two lines`, now.Address.text === "1 Main St\nSpringfield¶" && (await a.ev(`painted("Address")`)) === "1 Main StSpringfield", [now.Address, await a.ev(`painted("Address")`)]);
+  await clearNotice();
+  await enter(a); await settle();
+  check(`${mode} Enter in a plain-text control is refused`, (await notice()).includes("plain-text") && (await controls()).Address.text === now.Address.text, await notice());
+  await clearNotice();
 
-  await click(a, await field(a, "Address")); await a.paint();
-  box = await a.ev(`box()`);
-  check(`${mode} the box opens with the address's two lines`, box.open && box.value === "1 Main St\nSpringfield", box);
-  await escape(a); await settle();
+  // A text control inside another people type in takes typing too.
+  [, end] = await a.ev(`span("Signature")`);
+  await a.ev(`select(${end}, ${end})`);
+  await a.send("Input.insertText", { text: " by Ada" }); await settle();
+  check(`${mode} typing in a nested text control`, (await controls()).Signature.text === "unsigned by Ada", (await controls()).Signature);
 
   const copied = await a.ev(`key("a", { metaKey: true });
     (() => { const dt = new DataTransfer(); pm().dom.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData("text/plain"); })()`);
   check(`${mode} copied form includes filled inline and multiline control values`, copied.includes("Ada Lovelace") && copied.includes("1 Main St\nSpringfield"), copied);
 
+  [from, to] = await a.ev(`span("Name")`);
   const cut = await a.ev(`(() => {
-    let pos; pm().state.doc.descendants((node, at) => { if (node.attrs.id === ids.Name.id) pos = at; });
-    select(pos, pos + 1);
+    select(${from}, ${to});
     const dt = new DataTransfer();
     pm().dom.dispatchEvent(new ClipboardEvent("cut", { clipboardData: dt, bubbles: true, cancelable: true }));
     return dt.getData("text/plain");
   })()`);
   await settle();
-  check(`${mode} cutting the name preserves its text on the clipboard and removes the control`,
-    cut === "Ada Lovelace" && !(await controls()).Name, cut);
+  now = await controls();
+  check(`${mode} cutting the name's text puts it on the clipboard and brings the placeholder back`,
+    cut === "Ada Lovelace" && now.Name.placeholder && now.Name.text === original.controls.Name.text, [cut, now.Name]);
   await a.ev(`key("z", { metaKey: true })`); await settle();
-  check(`${mode} undo restores the cut control and its value`, (await controls()).Name?.text === cut, cut);
+  check(`${mode} undo restores the name`, (await controls()).Name?.text === cut, cut);
 
   const filled = await a.ev(`exported()`);
   check(`${mode} export validates`, filled.valid, filled.valid);
   await other("filled");
 
   // What a form would not let anyone fill is refused, and changes nothing.
-  for (const [alias, reason] of [["Reference", "locked against editing"], ["Company", "bound to custom XML"], ["Signature", ""]]) {
+  for (const [alias, reason] of [["Reference", "locked against editing"], ["Company", "bound to custom XML"]]) {
     await clearNotice();
     await click(a, await field(a, alias)); await a.paint();
     await a.send("Input.insertText", { text: "X" });
@@ -204,19 +198,19 @@ export async function run(mode, a, b) {
   check(`${mode} typing beside the fields keeps them`, same((await controls()), filled.controls) && typed.Name === "Ada Lovelace" && typed.Colour === "Sea green" && typed.Address === "1 Main StSpringfield", typed);
   await other("typed beside");
 
-  // Each fill undoes on its own, after the typing.
-  await a.ev(`key("z", { metaKey: true })`); await settle();
-  await a.ev(`key("z", { metaKey: true })`); await settle();
-  now = await controls();
-  check(`${mode} undo: the address is back, the date stays`, now.Address.text === original.controls.Address.text && now["Start date"].date === "2026-11-16T00:00:00Z", [now.Address, now["Start date"]]);
-  for (let i = 0; i < 5; i++) { await a.ev(`key("z", { metaKey: true })`); await settle(); }
+  // Undo takes every edit back, typing and fills alike, and redo brings them back.
+  const undoUntil = async (want, redo) => {
+    for (let i = 0; i < 40 && !same((await controls()), want); i++) {
+      await a.ev(`key("z", { metaKey: true${redo ? ", shiftKey: true" : ""} })`); await settle();
+    }
+  };
+  await undoUntil(original.controls, false);
   const undone = await a.ev(`exported()`);
   check(`${mode} undo: every fill is gone`, same(undone.controls, original.controls) && same(await a.ev(`paintedAll()`), paintedBefore), [undone.controls, await a.ev(`paintedAll()`)]);
   await other("undone");
-  for (let i = 0; i < 7; i++) { await a.ev(`key("z", { metaKey: true, shiftKey: true })`); await settle(); }
+  await undoUntil(filled.controls, true);
   const redone = await a.ev(`exported()`);
   check(`${mode} redo: every fill is back`, redone.valid && same(redone.controls, filled.controls), [redone.controls, filled.controls]);
-  check(`${mode} redo: the painted fields agree`, same(await a.ev(`paintedAll()`), typed), [await a.ev(`paintedAll()`), typed]);
   await other("redone");
 
   if (b) {
@@ -228,6 +222,15 @@ export async function run(mode, a, b) {
     await a.front(b);
     check(`${mode} this tab shows it clear`, (await controls()).Agree.checked === false && (await a.ev(`painted("Agree")`)) === paintedBefore.Agree, [await a.ev(`painted("Agree")`), paintedBefore.Agree]);
     await other("the other tab's fill");
+
+    // The other person types in the name, and this tab shows it.
+    await b.front(a);
+    const [, end] = await b.ev(`span("Name")`);
+    await b.ev(`select(${end}, ${end})`);
+    await b.send("Input.insertText", { text: " Jr" }); await b.paint();
+    await a.front(b);
+    check(`${mode} this tab shows the other tab's typing`, (await controls()).Name.text === "Ada Lovelace Jr" && (await a.ev(`painted("Name")`)) === "Ada Lovelace Jr", (await controls()).Name);
+    await other("the other tab's typing");
   }
 
   if (!b) {
@@ -242,13 +245,13 @@ export async function run(mode, a, b) {
       input.files = files.files;
       input.dispatchEvent(new Event("change"));
     })()`);
-    await click(a, await field(a, "Name"));
-    await a.send("Input.insertText", { text: "Old document only" });
+    await click(a, await field(a, "Size")); await a.paint();
+    await a.ev(`setField("L")`);
     await a.ev("finishOpen()");
     await a.wait("the replacement form", '!document.getElementById("file").disabled');
     check("opening another document closes the old fill box", !(await a.ev("box().open")));
     await a.ev('document.getElementById("fillbar").requestSubmit()');
-    check("the old fill cannot write to the new document", same((await controls()).Name, original.controls.Name));
+    check("the old fill cannot write to the new document", same((await controls()).Size, original.controls.Size));
   }
 
   const errors = [...a.errors, ...(b?.errors ?? [])];

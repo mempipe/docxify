@@ -381,6 +381,12 @@ export class Blocks {
       });
       return [this.table(node, table, rows)];
     }
+    if (node.type === schema.nodes.control) {
+      const out: Block[] = [];
+      node.forEach((child, offset) => out.push(...this.fromPM(child, pos + 1 + offset, editable)));
+      controlled(out, node.attrs.id);
+      return out;
+    }
     if (node.type === schema.nodes.block_atom) return this.atom(node.attrs.node);
     return [];
   }
@@ -407,9 +413,10 @@ export class Blocks {
       // A whole field or revision can contain runs with their own visibility.
       if ((run || child.isText) && effective.hidden) return;
       const link = child.marks.find((m) => m.type === schema.marks.link)?.attrs.target ?? undefined;
+      const control = child.marks.find((m) => m.type === schema.marks.in_control)?.attrs.id;
       const inserted = insertionOf(child);
       const revision = inserted && { change: "ins", author: inserted.author ?? undefined, date: inserted.date ?? undefined };
-      const style = this.style(effective, { link, revision, ...(run && marked(run)) });
+      const style = this.style(effective, { link, revision, control, ...(run && marked(run)) });
       if (child.isText) {
         inlines.push({ kind: "text", text: child.text!, style, source: { at: offset, atom: false } });
       } else {
