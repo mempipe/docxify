@@ -562,7 +562,7 @@ fn fill_text(a: &mut Replica, id: NodeId, text: &str) {
 }
 
 #[test]
-fn a_fill_replaces_both_sides_of_a_hidden_placeholder_and_keeps_it_for_later() {
+fn a_fill_replaces_text_typed_at_both_edges_of_a_placeholder_and_keeps_it_for_later() {
     let bytes = with_body(INLINE);
     let mut a = Replica::seed(1, &bytes).unwrap();
     let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
@@ -591,7 +591,7 @@ fn a_fill_replaces_both_sides_of_a_hidden_placeholder_and_keeps_it_for_later() {
 }
 
 #[test]
-fn filling_an_empty_source_run_keeps_the_inline_field() {
+fn filling_an_empty_source_run_keeps_the_inline_control() {
     let body = INLINE.replace("<w:showingPlcHdr/>", "").replace(
         r#"<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Type here</w:t></w:r>"#,
         "<w:r><w:rPr><w:i/></w:rPr></w:r>",
@@ -604,7 +604,7 @@ fn filling_an_empty_source_run_keeps_the_inline_field() {
 }
 
 #[test]
-fn multiline_paste_at_either_edge_keeps_the_original_field_value() {
+fn multiline_paste_at_either_edge_keeps_the_controls_value() {
     for offset in [0, 3] {
         let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
         type_in(&mut a, "Name", "Ada");
@@ -629,7 +629,7 @@ fn multiline_paste_at_either_edge_keeps_the_original_field_value() {
 
 #[test]
 fn a_named_edge_of_adjacent_placeholders_targets_that_control() {
-    let field = INLINE
+    let sdt = INLINE
         .split_once("<w:sdt>")
         .unwrap()
         .1
@@ -637,9 +637,8 @@ fn a_named_edge_of_adjacent_placeholders_targets_that_control() {
         .unwrap()
         .0;
     let body = format!(
-        "<w:p><w:sdt>{field}</w:sdt><w:sdt>{}</w:sdt></w:p>",
-        field
-            .replace("Name", "Surname")
+        "<w:p><w:sdt>{sdt}</w:sdt><w:sdt>{}</w:sdt></w:p>",
+        sdt.replace("Name", "Surname")
             .replace(r#"val="9""#, r#"val="10""#)
     );
     let mut a = Replica::seed(1, &with_body(&body)).unwrap();
@@ -665,7 +664,7 @@ fn a_named_edge_of_adjacent_placeholders_targets_that_control() {
 }
 
 #[test]
-fn removing_a_populated_inline_field_removes_its_hidden_item() {
+fn removing_a_populated_inline_control_removes_its_hidden_item() {
     for range in [false, true] {
         let bytes = with_body(INLINE);
         let mut a = Replica::seed(1, &bytes).unwrap();
@@ -712,7 +711,7 @@ fn a_placeholder_with_a_protected_revision_stays_read_only() {
 }
 
 #[test]
-fn a_single_line_plain_text_field_refuses_a_soft_break() {
+fn a_single_line_plain_text_control_refuses_a_soft_break() {
     let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
     type_in(&mut a, "Name", "Ada");
     let at = Point::Text {
@@ -771,4 +770,92 @@ fn a_multiline_paste_in_an_empty_formatted_run_uses_its_properties() {
     .unwrap();
     let xml = part(&a.export().unwrap(), "word/document.xml");
     assert_eq!(xml.matches("<w:i/>").count(), 2, "{xml}");
+}
+
+#[test]
+fn a_deletion_that_reaches_into_an_inline_control_keeps_the_control() {
+    let bytes = with_body(INLINE);
+    for tracked in [false, true] {
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        type_in(&mut a, "Name", "Hello");
+        let doc = a.view().unwrap();
+        let (from, to) = (at(text_node(doc, "Name: "), 2), at(text_in(doc, "Name"), 3));
+        let track = tracked.then(|| docx_engine::Track {
+            author: "Ada".into(),
+            date: "2026-01-01T00:00:00Z".into(),
+        });
+        let text = String::new();
+        a.apply(&Command::ReplaceRange {
+            from,
+            to,
+            text,
+            track,
+        })
+        .unwrap();
+        assert_valid("reached into a control", &a.export().unwrap());
+        if !tracked {
+            empty(&mut a, "Name");
+        }
+        let sdt = exported_control(&a.export().unwrap());
+        assert_eq!(sdt.contains("showingPlcHdr"), !tracked, "{sdt}");
+    }
+}
+
+#[test]
+fn text_typed_before_a_placeholder_is_beside_what_is_typed_after_it() {
+    // The control ends its paragraph, so the paragraph's end is beside it.
+    let body = INLINE
+        .replace("<w:text/>", "")
+        .replace(r#"<w:r><w:t xml:space="preserve"> today.</w:t></w:r>"#, "");
+    for line_break in [false, true] {
+        let mut a = Replica::seed(1, &with_body(&body)).unwrap();
+        let at = Point::Before {
+            before: control(a.view().unwrap(), "Name"),
+        };
+        a.apply(&if line_break {
+            Command::InsertBreak { at, to: None }
+        } else {
+            let text = "x".into();
+            Command::InsertText { at, text }
+        })
+        .unwrap();
+        let end = paragraph(a.view().unwrap());
+        a.apply(&Command::InsertText {
+            at: Point::End { end },
+            text: "z".into(),
+        })
+        .unwrap();
+        let sdt = exported_control(&a.export().unwrap());
+        assert!(sdt.contains("z</w:t>"), "{sdt}");
+    }
+}
+
+#[test]
+fn a_multiline_paste_over_a_whole_inline_control_removes_it() {
+    let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut a, "Name", "Ada");
+    let doc = a.view().unwrap();
+    let (name, p) = (text_in(doc, "Name"), paragraph(doc));
+    let text: String = "one\ntwo".into();
+    let inside = Command::ReplaceRange {
+        from: at(name, 0),
+        to: at(name, 3),
+        text: text.clone(),
+        track: None,
+    };
+    assert!(a.apply(&inside).is_err());
+    a.apply(&Command::ReplaceRange {
+        from: Point::Start { start: p },
+        to: Point::End { end: p },
+        text,
+        track: None,
+    })
+    .unwrap();
+    let out = a.export().unwrap();
+    assert_valid("pasted over a control", &out);
+    let xml = part(&out, "word/document.xml");
+    assert!(
+        !xml.contains("<w:sdt>") && xml.contains("one") && xml.contains("two"),
+        "{xml}"
+    );
 }

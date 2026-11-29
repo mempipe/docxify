@@ -562,6 +562,13 @@ fn insertion_of(unit: &Unit) -> Result<Option<Track>, SessionError> {
         .transpose()
 }
 
+/// Whether `len` units from `at` hold all of a control's text, the `count`
+/// units from `first`, and more. Such a range takes the control with its
+/// text. Any other edits the text and leaves the control.
+fn takes_control((first, count): (usize, usize), at: usize, len: usize) -> bool {
+    at <= first && first + count <= at + len && len > count
+}
+
 fn is_source_item(unit: &Unit, id: NodeId) -> bool {
     matches!(&unit.content, Content::Item { kind, name } if kind == INLINE &&
         name.split_once('/').is_some_and(|(source, _)| source.parse::<NodeId>() == Ok(id)))
@@ -939,7 +946,7 @@ impl View {
         Ok(any)
     }
 
-    /// The raw units occupied by a field's text. A visible placeholder is an
+    /// The raw units occupied by a control's text. A visible placeholder is an
     /// insertion point after its source item.
     fn content_span(&self, control: NodeId) -> Option<(usize, usize)> {
         if let Some(span) = self.places.runs.get(&control) {
@@ -1719,7 +1726,7 @@ impl Working {
         Ok((at, basis))
     }
 
-    /// Returns offsets of hidden field items that the replacement must preserve.
+    /// Returns offsets of hidden control items that the replacement must preserve.
     fn check_replacement(
         &mut self,
         command: &'static str,
@@ -1753,15 +1760,11 @@ impl Working {
                 }
             }
             if let Some(Inline::Source { node, .. }) = inline_of(unit)? {
-                // Concurrent edits can put text on both sides of its placeholder item.
-                // An edit inside the field must skip that item even when it spans both sides.
+                // A control that holds text keeps its placeholder item, so the
+                // placeholder shows again when the text is gone.
                 if self.base.n(node).kind.showing_placeholder()
-                    && self
-                        .built()?
-                        .places
-                        .runs
-                        .get(&node)
-                        .is_some_and(|&(first, count)| first <= at && at + len <= first + count)
+                    && (self.built()?.places.runs.get(&node))
+                        .is_some_and(|&text| !takes_control(text, at, len))
                 {
                     hidden.push(offset);
                     continue;
@@ -1865,15 +1868,15 @@ impl Working {
     }
 
     /// The control whose placeholder shows where the `len` units from `at`
-    /// are: an inline control that is that one item, or else the control
-    /// around the paragraph.
+    /// are, and where its text goes: an inline control that is that one
+    /// item, or else the control around the paragraph.
     fn placeholder_at(
         &mut self,
         at: usize,
         len: usize,
         single_paragraph: bool,
         basis: Option<InsertionBasis>,
-    ) -> Result<Option<NodeId>, SessionError> {
+    ) -> Result<Option<(NodeId, usize)>, SessionError> {
         let view = self.built()?;
         let document = &view.document;
         let Some((paragraph, _)) = view.point_at(at) else {
@@ -1883,14 +1886,16 @@ impl Working {
             let n = document.n(*id);
             n.support == Support::Editable && n.kind.showing_placeholder()
         };
+        // Text goes after the item whichever side of it the caret is, so the
+        // item is never among the control's text.
         let item = |id: &NodeId| {
-            (view.places.items.get(id))
-                .is_some_and(|(first, count)| *first <= at && at + len <= first + count)
+            let &(first, count) = view.places.items.get(id)?;
+            (shows(id) && first <= at && at + len <= first + count).then_some((*id, first + count))
         };
         if single_paragraph {
             let children = &document.n(paragraph).children;
             if let Some(InsertionBasis::Unit(unit)) = basis {
-                // At a shared edge the named field, or its named text, owns the edit.
+                // At a shared edge the named control, or its named text, owns the edit.
                 if let Some(id) = children.iter().find(|id| {
                     matches!(document.n(**id).kind, NodeKind::ContentControl { .. })
                         && view
@@ -1900,21 +1905,22 @@ impl Working {
                             .or_else(|| view.places.items.get(id))
                             .is_some_and(|&(first, count)| (first..first + count).contains(&unit))
                 }) {
-                    return Ok((shows(id) && item(id)).then_some(*id));
+                    return Ok(item(id));
                 }
             }
-            if let Some(id) = children.iter().find(|id| shows(id) && item(id)) {
-                return Ok(Some(*id));
+            if let Some(found) = children.iter().find_map(item) {
+                return Ok(Some(found));
             }
         }
         Ok(document
             .ancestor(paragraph, NodeKind::showing_placeholder)
-            .filter(|id| len == 0 && shows(id)))
+            .filter(|id| len == 0 && shows(id))
+            .map(|id| (id, at)))
     }
 
     /// Refuses a paragraph started inside an inline control, which stays in
     /// its paragraph, or inside a plain-text control, which holds one, as
-    /// Word does.
+    /// Word does. A range that takes an inline control starts none in it.
     fn check_split(
         &mut self,
         command: &'static str,
@@ -1924,10 +1930,11 @@ impl Working {
         let view = self.built()?;
         let document = &view.document;
         let refuse = |reason| Err(SessionError::Unsupported { command, reason });
-        let inline = view.places.runs.iter().any(|(id, (first, count))| {
+        let inline = view.places.runs.iter().any(|(id, &(first, count))| {
             matches!(document.n(*id).kind, NodeKind::ContentControl { .. })
                 && at < first + count
-                && at + len > *first
+                && at + len > first
+                && !takes_control((first, count), at, len)
         });
         if inline {
             return refuse("a paragraph cannot start inside an inline content control");
@@ -1987,15 +1994,16 @@ impl Working {
         } else {
             self.placeholder_at(at, len, lines.len() == 1, basis_at)?
         };
-        let (len, basis_at) = match placeholder {
-            Some(control) => (
+        let (at, len, basis_at) = match placeholder {
+            Some((control, at)) => (
+                at,
                 0,
                 Some(InsertionBasis::Source {
                     node: control,
                     leaf: None,
                 }),
             ),
-            None => (len, basis_at),
+            None => (at, len, basis_at),
         };
         let basis_at = basis_at.filter(|basis| !matches!(basis,
             InsertionBasis::Source { node, .. } if split && inlines::control_for_source(&self.base, *node).is_some()));
@@ -2025,8 +2033,8 @@ impl Working {
         let beside = [named_unit, at.checked_sub(1), Some(at)]
             .into_iter()
             .flatten();
-        // A paragraph split at a field's edge takes formatting from outside it.
-        // Giving the pasted lines the field's basis would move its wrapper.
+        // A paragraph split at a control's edge takes formatting from outside it.
+        // Giving the pasted lines the control's basis would move its wrapper.
         let mut char = None;
         for unit in beside.filter_map(|i| units.get(i)) {
             if let Some(inline) = inline_of(unit)? {
@@ -2187,9 +2195,9 @@ impl Working {
     ) -> Result<(), SessionError> {
         let (start, end, named) = self.replacement_span(at, to.unwrap_or(at), false)?;
         let placeholder = self.placeholder_at(start, end - start, true, named)?;
-        let (end, named) = match placeholder {
-            Some(node) => (start, Some(InsertionBasis::Source { node, leaf: None })),
-            None => (end, named),
+        let (start, end, named) = match placeholder {
+            Some((node, at)) => (at, at, Some(InsertionBasis::Source { node, leaf: None })),
+            None => (start, end, named),
         };
         let hidden = self.check_replacement(
             "insert inline",
@@ -2686,7 +2694,7 @@ impl Working {
                 self.replace(command, at, 0, "\n", None, None)?;
             }
             Command::MergeParagraphs { paragraph } => {
-                // Keep the source paragraph that restores the field's placeholder.
+                // Keep the source paragraph that restores the control's placeholder.
                 let holds_placeholder = self.base.node(*paragraph).is_some()
                     && self
                         .base

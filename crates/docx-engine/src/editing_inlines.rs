@@ -489,13 +489,8 @@ impl<'a> InlineWriter<'a> {
         }
         for chunk in children.chunk_by(|a, b| a.control == b.control) {
             if let Some(control) = chunk[0].control {
-                // A hidden placeholder can lie between two visible runs.
-                let last = chunk.last().unwrap();
-                let first = chunk[0].first;
-                places
-                    .runs
-                    .entry(control)
-                    .or_insert((first, last.first + last.len - first));
+                let len = chunk.iter().map(|c| c.len).sum();
+                places.runs.entry(control).or_insert((chunk[0].first, len));
             }
         }
         if !unchanged {

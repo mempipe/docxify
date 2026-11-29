@@ -110,6 +110,30 @@ export async function run(mode, a, b) {
     for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
   }
 
+  {
+    const undo = async (times) => { for (let i = 0; i < times; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); } };
+    const before = await a.ev(`field("City")`);
+    await a.ev(`select(${before.to}, ${before.to})`);
+    await a.send("Input.insertText", { text: "Hello" }); await a.paint();
+    const typed = await a.ev(`field("City")`);
+    await a.ev(`select(${typed.to - 8}, ${typed.to - 2})`); await backspace(a);
+    const rest = await a.ev(`field("City")`);
+    if (rest) { await a.ev(`select(${rest.to - 2}, ${rest.to})`); await backspace(a); }
+    const emptied = await a.ev(`field("City")`);
+    check(`${mode} City: emptied after a deletion that began before it, the control shows its placeholder`, rest?.text === "lo" && !!emptied?.placeholder, [rest, emptied]);
+    await undo(3);
+
+    for (const pos of [before.to - before.kinds.length, before.to]) {
+      await a.ev(`select(${pos}, ${pos}); key("Enter", { shiftKey: true })`); await a.paint();
+      await a.send("Input.insertText", { text: "z" }); await a.paint();
+      const after = await a.ev(`field("City")`);
+      check(`${mode} City: typing follows Shift+Enter at either edge of the placeholder inside the control`, after?.kinds.join() === "inline_atom,text" && after.text === "z", after);
+      await undo(2);
+    }
+
+    check(`${mode} City: undo restores the original`, (await a.digest()) === original);
+  }
+
   for (const alias of ["Notes", "Product"]) {
     const before = await a.ev(`field("${alias}")`);
     const start = before.to - before.kinds.length;
