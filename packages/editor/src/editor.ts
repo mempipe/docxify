@@ -516,20 +516,30 @@ export function hold(selection: Selection, session: Pick<Session, "sticky">): He
 
 const SYNC = "docx-engine-sync";
 
-/** Locate the end of an edit from the unchanged suffix. Typing can
- * consume placeholder atoms after the range, so count back only over the
- * adjacent atoms that the redrawn paragraph still holds. */
-function replacementEnd($to: ResolvedPos, doc: PMNode, text: string): number {
-  const atom = schema.nodes.inline_atom;
-  let atoms = 0;
-  while (text && $to.parent.maybeChild($to.index() + atoms)?.type === atom) atoms++;
-  const tail = $to.doc.content.size - $to.pos - atoms;
-  let caret = doc.content.size - tail;
-  while (atoms > 0 && doc.resolve(caret).nodeBefore?.type === atom) {
-    caret--;
-    atoms--;
+/** Locate the end of an edit from the suffix it left alone. A placeholder
+ * after the edit can give way to it, which shortens that suffix by the
+ * placeholder's atoms. */
+function replacementEnd($to: ResolvedPos, doc: PMNode): number {
+  const suffix = doc.content.size - ($to.doc.content.size - $to.pos);
+  const sources = new Set<NodeId>();
+  let count = 0;
+  for (let i = $to.index(); i < $to.parent.childCount; i++) {
+    const child = $to.parent.child(i);
+    if (child.type !== schema.nodes.inline_atom) break;
+    count++;
+    // Only imported controls and the pieces of a read-only run can be
+    // placeholder atoms. Authored breaks can get fresh IDs on redraw.
+    if (child.attrs.node.type === "content_control" || schema.marks.run.isInSet(child.marks)?.attrs.info.support === "read_only") {
+      sources.add(child.attrs.id);
+    }
   }
-  return caret;
+  if (sources.size) {
+    const end = Math.min(doc.content.size, suffix + count);
+    doc.nodesBetween(Math.max(0, end - count), Math.max(0, end), (node) => {
+      if (node.isInline) sources.delete(node.attrs.id);
+    });
+  }
+  return suffix + sources.size;
 }
 
 /** A copy with only node types and text: no attributes or marks. */
@@ -787,8 +797,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
   };
 
-  const insert = (command: Command, $to: ResolvedPos, text: string) => {
-    if (untracked() && apply([command])) placeCaret(replacementEnd($to, view.state.doc, text));
+  const insert = (command: Command, $to: ResolvedPos) => {
+    if (untracked() && apply([command])) placeCaret(replacementEnd($to, view.state.doc));
   };
 
   /**
@@ -802,9 +812,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const from = pointAt($from, start !== stop);
     const to = pointAt($to);
     if (!from || !to) return false;
-    const command: Command = { command: "replace_range", from, to, text };
-    if (text.includes("\n")) insert(command, $to, text);
-    else run(command, start + text.length);
+    insert({ command: "replace_range", from, to, text }, $to);
     return true;
   };
 
@@ -991,7 +999,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return;
     }
     session.record(editor);
-    placeCaret(back ? at[0] : replacementEnd($to, view.state.doc, text));
+    placeCaret(back ? at[0] : replacementEnd($to, view.state.doc));
   };
 
   /** Replaces `from`..`to` of the view with `text` as a tracked change, if the engine has names for both ends. */
@@ -1118,13 +1126,12 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         const { $from, $to } = state.selection;
         const from = pointAt($from, true);
         const to = pointAt($to);
-        if (from && to) run({ command: "insert_break", at: from, to }, $from.pos + 1);
+        if (from && to) insert({ command: "insert_break", at: from, to }, $to);
         return true;
       }
       const { $from } = view.state.selection;
       const at = pointAt($from);
-      if (at && command === "split_paragraph") insert({ command, at }, $from, "\n");
-      else if (at) run({ command, at }, $from.pos + 1);
+      if (at) insert({ command, at }, $from);
       return true;
     };
 

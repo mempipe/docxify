@@ -39,6 +39,14 @@ async function backspace(t) {
   await t.paint();
 }
 
+async function paste(tab, text) {
+  await tab.ev(`(() => {
+    const data = new DataTransfer();
+    data.setData("text/plain", ${JSON.stringify(text)});
+    pm().dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  })()`);
+}
+
 export async function run(mode, a, b) {
   await a.front(b);
   const original = await a.digest();
@@ -92,17 +100,35 @@ export async function run(mode, a, b) {
     check(`${mode} this tab shows the placeholder again when the other tab empties the cell`, mine.placeholder && mine.kinds.every((kind) => kind === "inline_atom"), mine);
   }
 
+  for (const alias of ["City", "Notes", "Product"]) {
+    const before = await a.ev(`field("${alias}")`);
+    await a.ev(`select(${before.to}, ${before.to})`);
+    await paste(a, "pq");
+    await a.paint();
+    await a.send("Input.insertText", { text: "r" }); await a.paint();
+    check(`${mode} ${alias}: typing follows a single-line paste inside the control`, (await a.ev(`field("${alias}")`)).text === "pqr");
+    for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+  }
+
   for (const alias of ["Notes", "Product"]) {
     const before = await a.ev(`field("${alias}")`);
     const start = before.to - before.kinds.length;
+    await a.ev(`select(${before.to}, ${before.to}); key("Enter")`); await a.paint();
+    await backspace(a);
+    check(`${mode} ${alias}: Backspace after Enter restores the original control`, (await a.digest()) === original);
+    for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+
+    for (const pos of new Set([start + 1, before.to])) {
+      await a.ev(`select(${pos}, ${pos}); key("Enter", { shiftKey: true })`); await a.paint();
+      const after = await a.ev(`field("${alias}")`);
+      check(`${mode} ${alias}: Shift+Enter replaces the placeholder and leaves the caret after the break`,
+        !after.placeholder && after.kinds.join() === "inline_atom" && (await a.ev("pm().state.selection.head")) === after.to, after);
+      if (!after.placeholder) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+    }
     for (const action of ["Enter", "paste"]) {
       await a.ev(`select(${before.to}, ${before.to})`);
       if (action === "Enter") await a.ev('key("Enter")');
-      else await a.ev(`(() => {
-        const data = new DataTransfer();
-        data.setData("text/plain", "first\\nsecond");
-        pm().dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-      })()`);
+      else await paste(a, "first\nsecond");
       await a.paint();
       const field = await a.ev(`field("${alias}")`);
       const caret = await a.ev("pm().state.selection.head");
@@ -115,6 +141,14 @@ export async function run(mode, a, b) {
   }
 
   await a.ev('document.getElementById("track").click()');
+  for (const alias of ["Notes", "Product"]) {
+    const before = await a.ev(`field("${alias}")`);
+    await a.ev(`select(${before.to}, ${before.to}); key("Enter")`); await a.paint();
+    await backspace(a);
+    check(`${mode} ${alias}: tracking cancels the author's Enter and restores the placeholder`,
+      (await a.ev(`field("${alias}")`)).placeholder && (await a.digest()) === original);
+  }
+
   for (const alias of ["City", "Notes", "Product"]) {
     const before = await a.ev(`field("${alias}")`);
     const start = before.to - before.kinds.length;
