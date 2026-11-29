@@ -372,6 +372,15 @@ impl Document {
                 continue;
             };
             let showing = self.descendants(id) == base.descendants(id);
+            // An empty source paragraph can retain its prompt after a split.
+            // The prompt belongs to the whole control, including its other paragraphs.
+            if !showing && holder == Some(id) {
+                for child in self.n(paragraph).children.clone() {
+                    if self.n(child).support == Support::ReadOnly(crate::import::PLACEHOLDER) {
+                        self.detach(child);
+                    }
+                }
+            }
             if showing != placeholder {
                 let properties = base.properties(id, "sdtPr")?;
                 let properties = match showing {

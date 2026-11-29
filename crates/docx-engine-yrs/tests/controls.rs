@@ -327,6 +327,35 @@ fn a_placeholder_is_not_text_and_shows_again_when_the_control_is_emptied() {
 }
 
 #[test]
+fn an_empty_first_paragraph_does_not_restore_a_controls_placeholder() {
+    for body in [PLACEHOLDER, WRAPPED_CELL] {
+        let mut a = Replica::seed(1, &with_body(body)).unwrap();
+        let original = a.export().unwrap();
+        type_in(&mut a, "Product", "First");
+        let p = inside(a.view().unwrap(), "Product");
+        a.apply(&Command::SplitParagraph {
+            at: Point::End { end: p },
+        })
+        .unwrap();
+        empty(&mut a, "Product");
+
+        let doc = a.view().unwrap();
+        let id = control(doc, "Product");
+        assert_eq!(doc.text(id).as_deref(), Some("\n"));
+        let sdt = exported_control(&a.export().unwrap());
+        assert!(
+            !sdt.contains("PlaceholderText") && !sdt.contains("showingPlcHdr"),
+            "{sdt}"
+        );
+
+        for _ in 0..3 {
+            a.undo().unwrap();
+        }
+        assert!(a.export().unwrap() == original);
+    }
+}
+
+#[test]
 fn a_placeholder_never_mixes_with_what_people_type_at_once() {
     for (body, alias) in [(PLACEHOLDER, "Product"), (INLINE, "Name")] {
         let bytes = with_body(body);
