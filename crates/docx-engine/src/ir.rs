@@ -745,6 +745,16 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
+    pub(crate) fn showing_placeholder(&self) -> bool {
+        matches!(
+            self,
+            Self::ContentControl {
+                placeholder: true,
+                ..
+            }
+        )
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             NodeKind::Story { .. } => "story",

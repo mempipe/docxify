@@ -361,6 +361,18 @@ impl Working {
                 view.document.mark_place(*from)?;
                 view.document.mark_place(*to)?;
                 let stretches = view.comment_stretches(from, to, &paragraphs, command.name())?;
+                if matches!(stretches.as_slice(), [(start, end)] if start == end)
+                    && paragraphs.iter().any(|p| {
+                        view.document
+                            .ancestor(*p, NodeKind::showing_placeholder)
+                            .is_some()
+                    })
+                {
+                    return Err(SessionError::Unsupported {
+                        command: command.name(),
+                        reason: "select text in the control before adding a comment",
+                    });
+                }
                 self.add_annotation(
                     &stretches,
                     Value {

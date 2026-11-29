@@ -371,9 +371,9 @@ impl Document {
             else {
                 continue;
             };
-            let showing = self.descendants(id) == base.descendants(id);
-            // An empty source paragraph can retain its prompt after a split.
-            // The prompt belongs to the whole control, including its other paragraphs.
+            let showing = self.descendant_ids(id).eq(base.descendant_ids(id));
+            // An empty source paragraph can retain its placeholder after a split.
+            // The placeholder belongs to the whole control, including its other paragraphs.
             if !showing && holder == Some(id) {
                 for child in self.n(paragraph).children.clone() {
                     if self.n(child).support == Support::ReadOnly(crate::import::PLACEHOLDER) {
@@ -405,8 +405,7 @@ impl Document {
     ) -> Result<String, EditError> {
         let scope = self.scope(id);
         let first_run = self
-            .descendants(id)
-            .into_iter()
+            .descendant_ids(id)
             .find(|&r| matches!(self.n(r).kind, NodeKind::Run(_)));
         Ok(match (placeholder, first_run) {
             (false, Some(run)) => self

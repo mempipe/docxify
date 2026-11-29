@@ -489,8 +489,13 @@ impl<'a> InlineWriter<'a> {
         }
         for chunk in children.chunk_by(|a, b| a.control == b.control) {
             if let Some(control) = chunk[0].control {
-                let len = chunk.iter().map(|c| c.len).sum();
-                places.runs.entry(control).or_insert((chunk[0].first, len));
+                // A hidden placeholder can lie between two visible runs.
+                let last = chunk.last().unwrap();
+                let first = chunk[0].first;
+                places
+                    .runs
+                    .entry(control)
+                    .or_insert((first, last.first + last.len - first));
             }
         }
         if !unchanged {
@@ -694,16 +699,19 @@ fn attach_runs(
 }
 
 /// The inline control people type in that holds the source of `inline`.
-fn control_of(base: &Document, inline: &Inline) -> Option<NodeId> {
-    let holder = match inline.paragraph_child(base) {
-        Some(source) => base.node(source)?.parent?,
-        None => {
-            let basis = inline.basis()?;
-            match base.node(basis)?.kind {
-                NodeKind::ContentControl { .. } => basis,
-                _ => base.node(basis)?.parent?,
-            }
-        }
+pub(super) fn control_of(base: &Document, inline: &Inline) -> Option<NodeId> {
+    let source = match inline.paragraph_child(base) {
+        Some(node) => base.node(node)?.parent?,
+        None => inline.basis()?,
+    };
+    control_for_source(base, source)
+}
+
+pub(super) fn control_for_source(base: &Document, source: NodeId) -> Option<NodeId> {
+    let node = base.node(source)?;
+    let holder = match node.kind {
+        NodeKind::ContentControl { .. } => source,
+        _ => node.parent?,
     };
     let node = base.node(holder)?;
     (matches!(node.kind, NodeKind::ContentControl { .. })

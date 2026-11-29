@@ -675,7 +675,7 @@ impl Document {
         self.descendant_ids(id).collect()
     }
 
-    fn descendant_ids(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+    pub(crate) fn descendant_ids(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
         let mut stack = vec![self.n(id).children.iter()];
         std::iter::from_fn(move || loop {
             if let Some(&next) = stack.last_mut()?.next() {
@@ -810,7 +810,7 @@ impl Document {
     }
 
     /// The nearest ancestor of a kind, `id` included.
-    fn ancestor(&self, id: NodeId, kind: fn(&NodeKind) -> bool) -> Option<NodeId> {
+    pub(crate) fn ancestor(&self, id: NodeId, kind: fn(&NodeKind) -> bool) -> Option<NodeId> {
         std::iter::successors(Some(id), |id| self.nodes[id.index()].parent)
             .find(|id| kind(&self.nodes[id.index()].kind))
     }

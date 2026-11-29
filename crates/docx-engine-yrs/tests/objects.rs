@@ -614,7 +614,7 @@ fn unused_supplied_media_is_refused_without_a_write() {
 }
 
 #[test]
-fn states_without_cell_lifetime_identity_require_their_original_editor() {
+fn older_shared_formats_require_their_original_editor() {
     use yrs::updates::decoder::Decode;
     use yrs::{Doc, Map, ReadTxn, StateVector, Transact};
     let bytes = generated("simple-paragraphs");
@@ -626,6 +626,7 @@ fn states_without_cell_lifetime_identity_require_their_original_editor() {
         "docx-engine.yrs/5",
         "docx-engine.yrs/6",
         "docx-engine.yrs/9",
+        "docx-engine.yrs/10",
     ] {
         let old = Doc::with_client_id(9);
         old.transact_mut()

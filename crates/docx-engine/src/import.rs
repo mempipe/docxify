@@ -594,21 +594,33 @@ impl<'a> Importer<'a> {
     /// The paragraph and cell that hold it stay editable, to be typed in.
     fn placeholder(&mut self, control: NodeId) {
         let node = &self.nodes[control.index()];
-        let shown = matches!(
-            node.kind,
-            NodeKind::ContentControl {
-                placeholder: true,
-                ..
-            }
-        );
-        if node.support != Support::Editable || !shown {
+        if node.support != Support::Editable || !node.kind.showing_placeholder() {
             return;
         }
-        // The control was read last, so every node after it is inside it.
+        // A protected part of a placeholder cannot give way to typing.
+        // The control was read last, so the remaining nodes are its subtree.
+        let protected = (control.index() + 1..self.nodes.len()).any(|index| {
+            let n = &self.nodes[index];
+            let ordinary_leaf = matches!(
+                n.kind,
+                NodeKind::Tab | NodeKind::Break { .. } | NodeKind::Drawing(_)
+            ) && n.support == Support::ReadOnly(NO_EDIT);
+            (!ordinary_leaf && n.support != Support::Editable)
+                || matches!(&n.kind, NodeKind::Run(r) if r.format_revision)
+        });
+        if protected {
+            for index in control.index()..self.nodes.len() {
+                let node = &mut self.nodes[index];
+                if node.support == Support::Editable {
+                    node.support = Support::ReadOnly(IN_CONTENT_CONTROL);
+                }
+            }
+            return;
+        }
         for index in control.index() + 1..self.nodes.len() {
             let node = &mut self.nodes[index];
             let holder = matches!(node.kind, NodeKind::Paragraph(_) | NodeKind::Cell(_));
-            if node.support == Support::Editable && !holder {
+            if !holder {
                 node.support = Support::ReadOnly(PLACEHOLDER);
             }
         }

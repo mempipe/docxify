@@ -323,7 +323,7 @@ fn a_placeholder_is_not_text_and_shows_again_when_the_control_is_emptied() {
 }
 
 #[test]
-fn a_placeholder_returns_when_the_break_between_empty_paragraphs_is_deleted() {
+fn a_range_deletion_between_empty_paragraphs_restores_the_placeholder() {
     for body in [PLACEHOLDER, WRAPPED_CELL] {
         let mut a = Replica::seed(1, &with_body(body)).unwrap();
         let original = a.export().unwrap();
@@ -551,4 +551,224 @@ fn typing_in_a_wrapped_cell_redraws_its_paragraph_alone() {
             "{redraw:?}"
         );
     }
+}
+
+fn fill_text(a: &mut Replica, id: NodeId, text: &str) {
+    a.apply(&Command::FillContentControl {
+        control: id,
+        fill: docx_engine::Fill::Text(text.into()),
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_fill_replaces_both_sides_of_a_hidden_placeholder_and_keeps_it_for_later() {
+    let bytes = with_body(INLINE);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    let id = control(a.view().unwrap(), "Name");
+    for (writer, at, text) in [
+        (&mut a, Point::Before { before: id }, "Left"),
+        (&mut b, Point::After { after: id }, "Right"),
+    ] {
+        writer
+            .apply(&Command::InsertText {
+                at,
+                text: text.into(),
+            })
+            .unwrap();
+    }
+    sync(&mut a, &mut b);
+    fill_text(&mut a, id, "New");
+    let doc = a.view().unwrap();
+    assert_eq!(
+        doc.text(paragraph(doc)).as_deref(),
+        Some("Name: New today.")
+    );
+    empty(&mut a, "Name");
+    sync(&mut a, &mut b);
+    assert!(a.export().unwrap() == bytes);
+}
+
+#[test]
+fn filling_an_empty_source_run_keeps_the_inline_field() {
+    let body = INLINE.replace("<w:showingPlcHdr/>", "").replace(
+        r#"<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Type here</w:t></w:r>"#,
+        "<w:r><w:rPr><w:i/></w:rPr></w:r>",
+    );
+    let mut a = Replica::seed(1, &with_body(&body)).unwrap();
+    let id = control(a.view().unwrap(), "Name");
+    fill_text(&mut a, id, "New");
+    let xml = exported_control(&a.export().unwrap());
+    assert!(xml.contains("New") && xml.contains("<w:i/>"), "{xml}");
+}
+
+#[test]
+fn multiline_paste_at_either_edge_keeps_the_original_field_value() {
+    for offset in [0, 3] {
+        let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+        type_in(&mut a, "Name", "Ada");
+        let at = Point::Text {
+            node: text_in(a.view().unwrap(), "Name"),
+            offset,
+        };
+        a.apply(&Command::ReplaceRange {
+            from: at,
+            to: at,
+            text: "One\nTwo".into(),
+            track: None,
+        })
+        .unwrap();
+        let xml = exported_control(&a.export().unwrap());
+        assert!(
+            xml.contains("Ada") && !xml.contains("One") && !xml.contains("Two"),
+            "{xml}"
+        );
+    }
+}
+
+#[test]
+fn a_named_edge_of_adjacent_placeholders_targets_that_control() {
+    let field = INLINE
+        .split_once("<w:sdt>")
+        .unwrap()
+        .1
+        .split_once("</w:sdt>")
+        .unwrap()
+        .0;
+    let body = format!(
+        "<w:p><w:sdt>{field}</w:sdt><w:sdt>{}</w:sdt></w:p>",
+        field
+            .replace("Name", "Surname")
+            .replace(r#"val="9""#, r#"val="10""#)
+    );
+    let mut a = Replica::seed(1, &with_body(&body)).unwrap();
+    let id = control(a.view().unwrap(), "Surname");
+    a.apply(&Command::InsertText {
+        at: Point::Before { before: id },
+        text: "Jones".into(),
+    })
+    .unwrap();
+    let doc = a.view().unwrap();
+    let leaf = text_in(doc, "Surname");
+    assert_eq!(doc.text(leaf).as_deref(), Some("Jones"));
+    a.apply(&Command::InsertText {
+        at: Point::Text {
+            node: leaf,
+            offset: 0,
+        },
+        text: "A".into(),
+    })
+    .unwrap();
+    let doc = a.view().unwrap();
+    assert_eq!(doc.text(paragraph(doc)).as_deref(), Some("Type hereAJones"));
+}
+
+#[test]
+fn removing_a_populated_inline_field_removes_its_hidden_item() {
+    for range in [false, true] {
+        let bytes = with_body(INLINE);
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        type_in(&mut a, "Name", "Ada");
+        let id = control(a.view().unwrap(), "Name");
+        let cmd = if range {
+            Command::ReplaceRange {
+                from: Point::Before { before: id },
+                to: Point::After { after: id },
+                text: String::new(),
+                track: None,
+            }
+        } else {
+            Command::RemoveNode { node: id }
+        };
+        a.apply(&cmd).unwrap();
+        assert!(!part(&a.export().unwrap(), "word/document.xml").contains("<w:sdt>"));
+        a.undo().unwrap();
+        assert!(exported_control(&a.export().unwrap()).contains("Ada"));
+    }
+}
+
+#[test]
+fn a_placeholder_with_a_protected_revision_stays_read_only() {
+    let body = PLACEHOLDER
+        .replace(
+            "<w:sdtContent><w:p><w:r>",
+            r#"<w:sdtContent><w:p><w:ins w:id="4" w:author="Bob"><w:r>"#,
+        )
+        .replace(
+            "</w:r></w:p></w:sdtContent>",
+            "</w:r></w:ins></w:p></w:sdtContent>",
+        );
+    let bytes = with_body(&body);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let p = inside(a.view().unwrap(), "Product");
+    assert!(a
+        .apply(&Command::InsertText {
+            at: Point::End { end: p },
+            text: "New".into()
+        })
+        .is_err());
+    assert!(a.export().unwrap() == bytes);
+}
+
+#[test]
+fn a_single_line_plain_text_field_refuses_a_soft_break() {
+    let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut a, "Name", "Ada");
+    let at = Point::Text {
+        node: text_in(a.view().unwrap(), "Name"),
+        offset: 1,
+    };
+    assert!(a.apply(&Command::InsertBreak { at, to: None }).is_err());
+}
+
+#[test]
+fn a_collapsed_comment_cannot_replace_a_block_placeholder() {
+    let bytes = with_body(PLACEHOLDER);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let at = Point::End {
+        end: inside(a.view().unwrap(), "Product"),
+    };
+    let by = docx_engine::Track {
+        author: "Ada".into(),
+        date: "2026-01-01T00:00:00Z".into(),
+    };
+    assert!(a
+        .apply(&Command::AddComment {
+            from: at,
+            to: at,
+            text: "note".into(),
+            by,
+            initials: None,
+            id: None
+        })
+        .is_err());
+    assert!(a.export().unwrap() == bytes);
+}
+
+#[test]
+fn a_multiline_paste_in_an_empty_formatted_run_uses_its_properties() {
+    let bytes = with_body(
+        "<w:p><w:r><w:t>Before</w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t></w:t></w:r></w:p>",
+    );
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let doc = a.view().unwrap();
+    let leaf = doc
+        .descendants(paragraph(doc))
+        .into_iter()
+        .find(|&n| matches!(&doc.node(n).unwrap().kind, NodeKind::Text{text} if text.is_empty()))
+        .unwrap();
+    let at = Point::Text {
+        node: leaf,
+        offset: 0,
+    };
+    a.apply(&Command::ReplaceRange {
+        from: at,
+        to: at,
+        text: "a\nb".into(),
+        track: None,
+    })
+    .unwrap();
+    let xml = part(&a.export().unwrap(), "word/document.xml");
+    assert_eq!(xml.matches("<w:i/>").count(), 2, "{xml}");
 }
