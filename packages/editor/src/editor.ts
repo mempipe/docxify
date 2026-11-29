@@ -516,6 +516,22 @@ export function hold(selection: Selection, session: Pick<Session, "sticky">): He
 
 const SYNC = "docx-engine-sync";
 
+/** Locate the end of a tracked edit from the unchanged suffix. Typing can
+ * consume placeholder atoms after the range, so count back only over the
+ * adjacent atoms that the redrawn paragraph still holds. */
+function trackedEnd($to: ResolvedPos, doc: PMNode, text: string): number {
+  const atom = schema.nodes.inline_atom;
+  let atoms = 0;
+  while (text && $to.parent.maybeChild($to.index() + atoms)?.type === atom) atoms++;
+  const tail = $to.doc.content.size - $to.pos - atoms;
+  let caret = doc.content.size - tail;
+  while (atoms > 0 && doc.resolve(caret).nodeBefore?.type === atom) {
+    caret--;
+    atoms--;
+  }
+  return caret;
+}
+
 /** A copy with only node types and text: no attributes or marks. */
 function shape(node: PMNode): PMNode {
   if (node.isText) return schema.text(node.text!);
@@ -958,8 +974,6 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const author = session.tracking!;
     const [$from, $to] = [before.resolve(at[0]), before.resolve(at[1])];
     const date = dated(author, [$from.nodeBefore, $to.nodeAfter, $from.nodeAfter, $to.nodeBefore]);
-    // Nothing after the range changes, so its distance from the end holds.
-    const tail = before.content.size - at[1];
     try {
       session.apply([{ command: "replace_range", from, to, text, track: { author, date } }]);
     } catch (e) {
@@ -969,8 +983,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     }
     session.record(editor);
     const { doc } = view.state;
-    const caret = Math.max(0, Math.min(back ? at[0] : doc.content.size - tail, doc.content.size));
-    view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(caret))).scrollIntoView());
+    const caret = back ? at[0] : trackedEnd($to, doc, text);
+    const pos = Math.max(0, Math.min(caret, doc.content.size));
+    view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
   };
 
   /** Replaces `from`..`to` of the view with `text` as a tracked change, if the engine has names for both ends. */

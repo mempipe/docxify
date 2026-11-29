@@ -92,6 +92,20 @@ export async function run(mode, a, b) {
     check(`${mode} this tab shows the placeholder again when the other tab empties the cell`, mine.placeholder && mine.kinds.every((kind) => kind === "inline_atom"), mine);
   }
 
+  await a.ev('document.getElementById("track").click()');
+  for (const alias of ["City", "Notes", "Product"]) {
+    const before = await a.ev(`field("${alias}")`);
+    const start = before.to - before.kinds.length;
+    await a.ev(`select(${start}, ${start})`);
+    for (const text of ["Ada", "!"]) {
+      await a.send("Input.insertText", { text });
+      await a.paint();
+    }
+    const field = await a.ev(`field("${alias}")`);
+    check(`${mode} ${alias}: tracked typing before the placeholder keeps the caret after the insertion`,
+      field.text === "Ada!" && (await a.ev("pm().state.selection.head")) === field.to, field);
+  }
+
   const errors = [...a.errors, ...(b?.errors ?? [])];
   check(`${mode}: no exceptions`, errors.length === 0, errors);
   check(`${mode}: no refusal`, (await notice()) === "", await notice());
