@@ -225,6 +225,19 @@ fn restructure(
             .iter()
             .chain(&after)
             .any(|p| p.paragraph.revision.is_some() || p.paragraph.deletion.is_some());
+    // Adding or removing a paragraph can hide or restore the source placeholder
+    // in an otherwise unchanged paragraph of the same control.
+    let placeholder_may_change = before.len() != after.len()
+        && std::iter::successors(Some(parent), |&id| view.document.n(id).parent).any(|id| {
+            matches!(
+                base.node(id).map(|n| &n.kind),
+                Some(NodeKind::ContentControl {
+                    placeholder: true,
+                    ..
+                })
+            )
+        });
+    let independent = independent && !placeholder_may_change;
     let (prefix, suffix) = if independent {
         (prefix, suffix)
     } else {

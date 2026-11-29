@@ -1833,7 +1833,12 @@ impl Working {
     /// The control whose placeholder shows where the `len` units from `at`
     /// are: an inline control that is that one item, or else the control
     /// around the paragraph.
-    fn placeholder_at(&mut self, at: usize, len: usize) -> Result<Option<NodeId>, SessionError> {
+    fn placeholder_at(
+        &mut self,
+        at: usize,
+        len: usize,
+        single_paragraph: bool,
+    ) -> Result<Option<NodeId>, SessionError> {
         let view = self.built()?;
         let document = &view.document;
         let Some((paragraph, _)) = view.point_at(at) else {
@@ -1854,7 +1859,8 @@ impl Working {
             (view.places.items.get(id))
                 .is_some_and(|(first, count)| *first <= at && at + len <= first + count)
         };
-        let inline = (document.n(paragraph).children.iter()).find(|id| shows(id) && item(id));
+        let inline = (document.n(paragraph).children.iter())
+            .find(|id| single_paragraph && shows(id) && item(id));
         let mut up = Some(paragraph);
         let mut above = std::iter::from_fn(|| {
             up = document.n(up?).parent;
@@ -1866,8 +1872,7 @@ impl Working {
 
     /// Refuses a paragraph started inside an inline control, which stays in
     /// its paragraph, or inside a plain-text control, which holds one, as
-    /// Word does. A control that shows its placeholder holds the one
-    /// paragraph the placeholder is in until something is typed there.
+    /// Word does.
     fn check_split(
         &mut self,
         command: &'static str,
@@ -1889,24 +1894,16 @@ impl Working {
         while let Some(id) = up {
             let node = document.n(id);
             up = node.parent;
-            let NodeKind::ContentControl {
-                control,
-                placeholder,
-                ..
-            } = &node.kind
-            else {
-                continue;
-            };
-            if node.support != Support::Editable {
-                continue;
-            }
-            if matches!(control, crate::Control::Text { .. }) {
+            if node.support == Support::Editable
+                && matches!(
+                    node.kind,
+                    NodeKind::ContentControl {
+                        control: crate::Control::Text { .. },
+                        ..
+                    }
+                )
+            {
                 return refuse("a plain-text content control holds one paragraph");
-            }
-            if *placeholder {
-                return refuse(
-                    "the content control is empty; type in it before starting a paragraph",
-                );
             }
         }
         Ok(())
@@ -1940,9 +1937,10 @@ impl Working {
         // with the control's own run properties. The placeholder is not
         // text, so nothing is replaced: it gives way to the text, and shows
         // again when the text is gone.
-        let placeholder = match lines.len() == 1 && !text.is_empty() {
-            true => self.placeholder_at(at, len)?,
-            false => None,
+        let placeholder = if text.is_empty() {
+            None
+        } else {
+            self.placeholder_at(at, len, lines.len() == 1)?
         };
         let (len, basis_at) = match placeholder {
             Some(control) => {

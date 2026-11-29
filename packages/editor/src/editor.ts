@@ -516,10 +516,10 @@ export function hold(selection: Selection, session: Pick<Session, "sticky">): He
 
 const SYNC = "docx-engine-sync";
 
-/** Locate the end of a tracked edit from the unchanged suffix. Typing can
+/** Locate the end of an edit from the unchanged suffix. Typing can
  * consume placeholder atoms after the range, so count back only over the
  * adjacent atoms that the redrawn paragraph still holds. */
-function trackedEnd($to: ResolvedPos, doc: PMNode, text: string): number {
+function replacementEnd($to: ResolvedPos, doc: PMNode, text: string): number {
   const atom = schema.nodes.inline_atom;
   let atoms = 0;
   while (text && $to.parent.maybeChild($to.index() + atoms)?.type === atom) atoms++;
@@ -781,6 +781,16 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     return true;
   };
 
+  const placeCaret = (at: number) => {
+    const { doc } = view.state;
+    const pos = Math.max(0, Math.min(at, doc.content.size));
+    view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
+  };
+
+  const insert = (command: Command, $to: ResolvedPos, text: string) => {
+    if (untracked() && apply([command])) placeCaret(replacementEnd($to, view.state.doc, text));
+  };
+
   /**
    * Replaces the selection, or `start` to `stop`, with text whose line feeds
    * start paragraphs. Text typed over a selection takes the formatting of its
@@ -792,10 +802,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const from = pointAt($from, start !== stop);
     const to = pointAt($to);
     if (!from || !to) return false;
-    const lines = text.split("\n");
-    // Each line feed closes one paragraph and opens the next.
-    const end = $from.pos + lines.reduce((n, line) => n + line.length, 0) + 2 * (lines.length - 1);
-    run({ command: "replace_range", from, to, text }, end);
+    const command: Command = { command: "replace_range", from, to, text };
+    if (text.includes("\n")) insert(command, $to, text);
+    else run(command, start + text.length);
     return true;
   };
 
@@ -982,10 +991,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return;
     }
     session.record(editor);
-    const { doc } = view.state;
-    const caret = back ? at[0] : trackedEnd($to, doc, text);
-    const pos = Math.max(0, Math.min(caret, doc.content.size));
-    view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
+    placeCaret(back ? at[0] : replacementEnd($to, view.state.doc, text));
   };
 
   /** Replaces `from`..`to` of the view with `text` as a tracked change, if the engine has names for both ends. */
@@ -1117,8 +1123,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       }
       const { $from } = view.state.selection;
       const at = pointAt($from);
-      // A split closes one paragraph and opens another; a break is one atom wide.
-      if (at) run({ command, at }, $from.pos + (command === "split_paragraph" ? 2 : 1));
+      if (at && command === "split_paragraph") insert({ command, at }, $from, "\n");
+      else if (at) run({ command, at }, $from.pos + 1);
       return true;
     };
 

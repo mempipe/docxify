@@ -262,7 +262,7 @@ fn typing_in_an_inline_control_keeps_the_text_in_it() {
 }
 
 #[test]
-fn a_paragraph_does_not_start_in_an_inline_a_plain_text_or_an_empty_control() {
+fn a_paragraph_does_not_start_inside_inline_or_plain_text_controls() {
     let plain = PLACEHOLDER
         .replace("<w:showingPlcHdr/>", "<w:showingPlcHdr/><w:text/>")
         .replace("Product", "Plain");
@@ -278,10 +278,6 @@ fn a_paragraph_does_not_start_in_an_inline_a_plain_text_or_an_empty_control() {
         },
         Point::End {
             end: inside(doc, "Plain"),
-        },
-        // A rich-text control holds only its placeholder's paragraph while it is empty.
-        Point::End {
-            end: inside(doc, "Product"),
         },
     ] {
         let refused = a.apply(&Command::SplitParagraph { at });
@@ -327,7 +323,7 @@ fn a_placeholder_is_not_text_and_shows_again_when_the_control_is_emptied() {
 }
 
 #[test]
-fn an_empty_first_paragraph_does_not_restore_a_controls_placeholder() {
+fn a_placeholder_returns_when_the_break_between_empty_paragraphs_is_deleted() {
     for body in [PLACEHOLDER, WRAPPED_CELL] {
         let mut a = Replica::seed(1, &with_body(body)).unwrap();
         let original = a.export().unwrap();
@@ -348,10 +344,95 @@ fn an_empty_first_paragraph_does_not_restore_a_controls_placeholder() {
             "{sdt}"
         );
 
-        for _ in 0..3 {
+        let doc = a.view().unwrap();
+        let second = doc
+            .node(doc.node(p).unwrap().parent.unwrap())
+            .unwrap()
+            .children[1];
+        a.apply(&Command::ReplaceRange {
+            from: Point::Start { start: p },
+            to: Point::End { end: second },
+            text: String::new(),
+            track: None,
+        })
+        .unwrap();
+        assert!(a.export().unwrap() == original);
+        assert!(
+            a.view().unwrap().export().unwrap() == original,
+            "cached view lost the placeholder"
+        );
+        for _ in 0..4 {
             a.undo().unwrap();
         }
         assert!(a.export().unwrap() == original);
+    }
+}
+
+#[test]
+fn a_remote_split_redraws_the_placeholder_after_a_concurrent_deletion() {
+    for body in [PLACEHOLDER, WRAPPED_CELL] {
+        let bytes = with_body(body);
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        type_in(&mut a, "Product", "one");
+        let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+        let p = inside(a.view().unwrap(), "Product");
+        a.apply(&Command::SplitParagraph {
+            at: Point::End { end: p },
+        })
+        .unwrap();
+        empty(&mut b, "Product");
+        sync(&mut a, &mut b);
+        for replica in [&mut a, &mut b] {
+            let fresh = replica.export().unwrap();
+            assert!(!exported_control(&fresh).contains("PlaceholderText"));
+            assert!(
+                replica.view().unwrap().export().unwrap() == fresh,
+                "cached view kept the placeholder"
+            );
+        }
+    }
+}
+
+#[test]
+fn enter_and_multiline_paste_replace_an_empty_rich_text_controls_placeholder() {
+    for body in [PLACEHOLDER, WRAPPED_CELL] {
+        let bytes = with_body(body);
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        let at = Point::End {
+            end: inside(a.view().unwrap(), "Product"),
+        };
+        for (command, expected) in [
+            (Command::SplitParagraph { at }, "\n"),
+            (
+                Command::ReplaceRange {
+                    from: at,
+                    to: at,
+                    text: "one\ntwo".into(),
+                    track: None,
+                },
+                "one\ntwo",
+            ),
+        ] {
+            a.apply(&command).unwrap();
+            let doc = a.view().unwrap();
+            assert_eq!(doc.text(control(doc, "Product")).as_deref(), Some(expected));
+            let cached = doc.export().unwrap();
+            let out = a.export().unwrap();
+            assert!(cached == out);
+            let xml = exported_control(&out);
+            assert!(
+                !xml.contains("showingPlcHdr") && !xml.contains("PlaceholderText"),
+                "{xml}"
+            );
+            for line in expected.lines().filter(|line| !line.is_empty()) {
+                let formatted = format!(
+                    r#"<w:lang w:val="da-DK"/></w:rPr><w:t xml:space="preserve">{line}</w:t>"#
+                );
+                assert!(xml.contains(&formatted), "{xml}");
+            }
+            a.undo().unwrap();
+            assert!(a.export().unwrap() == bytes);
+        }
     }
 }
 

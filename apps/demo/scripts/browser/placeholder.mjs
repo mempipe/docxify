@@ -92,6 +92,28 @@ export async function run(mode, a, b) {
     check(`${mode} this tab shows the placeholder again when the other tab empties the cell`, mine.placeholder && mine.kinds.every((kind) => kind === "inline_atom"), mine);
   }
 
+  for (const alias of ["Notes", "Product"]) {
+    const before = await a.ev(`field("${alias}")`);
+    const start = before.to - before.kinds.length;
+    for (const action of ["Enter", "paste"]) {
+      await a.ev(`select(${before.to}, ${before.to})`);
+      if (action === "Enter") await a.ev('key("Enter")');
+      else await a.ev(`(() => {
+        const data = new DataTransfer();
+        data.setData("text/plain", "first\\nsecond");
+        pm().dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      })()`);
+      await a.paint();
+      const field = await a.ev(`field("${alias}")`);
+      const caret = await a.ev("pm().state.selection.head");
+      const text = action === "Enter" ? "" : "firstsecond";
+      check(`${mode} ${alias}: ${action} starts a second paragraph and leaves the caret there`,
+        !field.placeholder && field.text === text && caret === start + 2 + text.length, { field, caret });
+      await a.ev('key("z", { metaKey: true })'); await a.paint();
+      check(`${mode} ${alias}: undo ${action} restores the placeholder`, (await a.digest()) === original);
+    }
+  }
+
   await a.ev('document.getElementById("track").click()');
   for (const alias of ["City", "Notes", "Product"]) {
     const before = await a.ev(`field("${alias}")`);
