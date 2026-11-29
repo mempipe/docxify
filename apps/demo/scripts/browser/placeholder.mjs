@@ -131,6 +131,14 @@ export async function run(mode, a, b) {
       await undo(2);
     }
 
+    await a.ev(`select(${before.to}, ${before.to})`);
+    await a.ev(`(async () => { const c = new OffscreenCanvas(4, 4); c.getContext("2d").fillRect(0, 0, 4, 4); docxDemo.surface.picture(await c.convertToBlob({ type: "image/png" })); })()`);
+    await a.wait("the picture in City", `field("City")?.placeholder === false`);
+    await a.paint();
+    await a.send("Input.insertText", { text: "Z" }); await a.paint();
+    const pictured = await a.ev(`field("City")`);
+    check(`${mode} City: typing follows a picture inside the control`, pictured?.kinds.join() === "inline_atom,text" && pictured.text === "Z", pictured);
+    await undo(2);
     check(`${mode} City: undo restores the original`, (await a.digest()) === original);
   }
 

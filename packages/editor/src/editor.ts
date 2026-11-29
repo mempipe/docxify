@@ -797,8 +797,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
   };
 
-  const insert = (command: Command, $to: ResolvedPos) => {
-    if (untracked() && apply([command])) placeCaret(replacementEnd($to, view.state.doc));
+  const insert = (command: Command, $to: ResolvedPos, media?: Uint8Array) => {
+    if (untracked() && apply([command], undefined, media)) placeCaret(replacementEnd($to, view.state.doc));
   };
 
   /**
@@ -968,10 +968,11 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         events.refused(explain(e));
         return true;
       }
-      const insert: Command = { command: "insert_picture", at: from, ...(empty ? {} : { to }), media, width_emu, height_emu };
-      // A picture is one atom wide. A selection that is no longer the range
-      // is where the person works now, so it stays.
-      apply([insert], selection.eq(state.selection) ? $from.pos + 1 : undefined, bytes);
+      const command: Command = { command: "insert_picture", at: from, ...(empty ? {} : { to }), media, width_emu, height_emu };
+      // A selection that is no longer the range is where the person works
+      // now, so it stays.
+      if (selection.eq(state.selection)) insert(command, $to, bytes);
+      else apply([command], undefined, bytes);
       return true;
     };
 
