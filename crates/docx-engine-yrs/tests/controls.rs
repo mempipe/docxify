@@ -895,3 +895,20 @@ fn a_plain_text_control_refuses_a_picture() {
         }
     }
 }
+
+#[test]
+fn a_text_control_nobody_types_in_takes_a_fill_as_an_assignment() {
+    let body = INLINE.replace(
+        r#"<w:id w:val="9"/>"#,
+        r#"<w:id w:val="9"/><w:lock w:val="sdtLocked"/>"#,
+    );
+    let bytes = with_body(&body);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    let id = control(a.view().unwrap(), "Name");
+    fill_text(&mut a, id, "One");
+    fill_text(&mut b, id, "Two");
+    sync(&mut a, &mut b);
+    let sdt = exported_control(&a.export().unwrap());
+    assert!(sdt.contains("One") != sdt.contains("Two"), "{sdt}");
+}

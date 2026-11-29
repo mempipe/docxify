@@ -2613,13 +2613,14 @@ impl Working {
                 if self.base.node(*control).is_none() {
                     return Err(unsupported("the control has no source identity"));
                 }
-                let view = self.built()?;
-                let value = view.document.prepare_control_fill(*control, fill.clone())?;
-                if let (Fill::Text(text), Support::Editable) =
-                    (fill, view.document.n(*control).support)
-                {
+                let document = &self.built()?.document;
+                let typed = (document.node(*control))
+                    .is_some_and(|control| control.support == Support::Editable);
+                if let (Fill::Text(text), true) = (fill, typed) {
+                    document.check_typed_fill(*control, text)?;
                     self.fill_typed(command, *control, text)?;
                 } else {
+                    let value = document.prepare_control_fill(*control, fill.clone())?;
                     self.positions.state.set_fact(
                         format!("{CONTROL}{control}"),
                         serde_json::to_vec(&value).expect("control serializes"),

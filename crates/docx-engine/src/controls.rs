@@ -167,11 +167,8 @@ pub(crate) struct ControlValue {
 }
 
 impl Document {
-    pub(crate) fn prepare_control_fill(
-        &self,
-        id: NodeId,
-        fill: Fill,
-    ) -> Result<ControlValue, EditError> {
+    /// The control and whether it shows its placeholder, if it can be filled.
+    fn fillable(&self, id: NodeId) -> Result<(Control, bool), EditError> {
         let node = self.attached(id)?;
         let NodeKind::ContentControl {
             data_bound,
@@ -203,6 +200,20 @@ impl Document {
         if let Some(reason) = self.content_refusal(id) {
             return refuse(id, reason);
         }
+        Ok((control, placeholder))
+    }
+
+    /// Checks a fill that is written as typing, which builds no value.
+    pub(crate) fn check_typed_fill(&self, id: NodeId, text: &str) -> Result<(), EditError> {
+        check_text_fill(id, &self.fillable(id)?.0, text)
+    }
+
+    pub(crate) fn prepare_control_fill(
+        &self,
+        id: NodeId,
+        fill: Fill,
+    ) -> Result<ControlValue, EditError> {
+        let (control, placeholder) = self.fillable(id)?;
         let current = self.properties(id, "sdtPr")?;
         let scope = self.scope(id);
         let cleared = without(&current, &scope, &["showingPlcHdr"]).map_err(|e| e.on(id))?;
@@ -215,12 +226,8 @@ impl Document {
             )
         };
         let (text, properties) = match (control, fill) {
-            (Control::Text { multi_line }, Fill::Text(text)) => {
-                check_fill_text(id, &text, multi_line)?;
-                (text, cleared)
-            }
-            (Control::RichText, Fill::Text(text)) => {
-                check_fill_text(id, &text, true)?;
+            (control @ (Control::Text { .. } | Control::RichText), Fill::Text(text)) => {
+                check_text_fill(id, &control, &text)?;
                 (text, cleared)
             }
             (
@@ -592,7 +599,12 @@ fn edit_property(
 
 /// Refuses text a control could not hold: none, a tab, a carriage return,
 /// what XML cannot represent, or a line feed where only one line fits.
-fn check_fill_text(id: NodeId, text: &str, multi_line: bool) -> Result<(), EditError> {
+fn check_text_fill(id: NodeId, control: &Control, text: &str) -> Result<(), EditError> {
+    let multi_line = match control {
+        Control::Text { multi_line } => *multi_line,
+        Control::RichText => true,
+        _ => return refuse(id, "the control takes another kind of value"),
+    };
     if text.is_empty() {
         return refuse(id, "a text fill needs text");
     }
