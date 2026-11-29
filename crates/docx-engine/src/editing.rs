@@ -2242,23 +2242,28 @@ impl Working {
         let basis = named_source
             .or_else(|| inline.as_ref().and_then(Inline::basis))
             .or(like);
-        if matches!(kind, NewInline::Break) {
-            let single_line =
-                std::iter::successors(basis, |id| self.base.n(*id).parent).any(|id| {
-                    matches!(
-                        self.base.n(id).kind,
-                        NodeKind::ContentControl {
-                            control: crate::Control::Text { multi_line: false },
-                            ..
-                        }
-                    )
-                });
-            if single_line {
-                return Err(SessionError::Unsupported {
-                    command: "insert_break",
-                    reason: "a single-line text control cannot contain a line break",
-                });
+        let refused = std::iter::successors(basis, |id| self.base.n(*id).parent).find_map(|id| {
+            let NodeKind::ContentControl {
+                control: crate::Control::Text { multi_line },
+                ..
+            } = self.base.n(id).kind
+            else {
+                return None;
+            };
+            match kind {
+                NewInline::Break if !multi_line => Some((
+                    "insert_break",
+                    "a single-line text control cannot contain a line break",
+                )),
+                NewInline::Break => None,
+                NewInline::Picture { .. } => Some((
+                    "insert_picture",
+                    "a plain-text content control holds only text",
+                )),
             }
+        });
+        if let Some((command, reason)) = refused {
+            return Err(SessionError::Unsupported { command, reason });
         }
         let format = if named_source.is_some() {
             Format::default()

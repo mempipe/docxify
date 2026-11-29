@@ -859,3 +859,39 @@ fn a_multiline_paste_over_a_whole_inline_control_removes_it() {
         "{xml}"
     );
 }
+
+#[test]
+fn a_plain_text_control_refuses_a_picture() {
+    let png = entries(&generated("image"))
+        .into_iter()
+        .find(|(n, _)| n == "word/media/image1.png")
+        .unwrap()
+        .1;
+    for (body, plain) in [
+        (INLINE.to_string(), true),
+        (INLINE.replace("<w:text/>", ""), false),
+    ] {
+        for typed in [false, true] {
+            let mut a = Replica::seed(1, &with_body(&body)).unwrap();
+            if typed {
+                type_in(&mut a, "Name", "Ada");
+            }
+            let before = a.export().unwrap();
+            let after = control(a.view().unwrap(), "Name");
+            let command = Command::InsertPicture {
+                at: Point::After { after },
+                to: None,
+                media: a.media_name(&png).unwrap(),
+                width_emu: 914400,
+                height_emu: 457200,
+                description: None,
+                id: None,
+            };
+            let result = a.apply_all_with_media(&[command], &[&png]);
+            assert_eq!(result.is_err(), plain, "plain {plain}, typed {typed}");
+            if plain {
+                assert!(a.export().unwrap() == before);
+            }
+        }
+    }
+}
