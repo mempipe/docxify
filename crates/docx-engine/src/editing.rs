@@ -1764,7 +1764,7 @@ impl Working {
                 // placeholder shows again when the text is gone.
                 if self.base.n(node).kind.showing_placeholder()
                     && (self.built()?.places.runs.get(&node))
-                        .is_some_and(|&text| !takes_control(text, at, len))
+                        .is_some_and(|&text| tracked || !takes_control(text, at, len))
                 {
                     hidden.push(offset);
                     continue;
@@ -1918,26 +1918,30 @@ impl Working {
             .map(|id| (id, at)))
     }
 
-    /// Refuses a paragraph started inside an inline control, which stays in
-    /// its paragraph, or inside a plain-text control, which holds one, as
-    /// Word does. A range that takes an inline control starts none in it.
-    fn check_split(
+    /// The raw position for a paragraph split. An inline control stays in its
+    /// paragraph, and a plain-text control holds one paragraph.
+    fn paragraph_split_at(
         &mut self,
         command: &'static str,
+        units: &Reading,
         at: usize,
         len: usize,
-    ) -> Result<(), SessionError> {
+    ) -> Result<usize, SessionError> {
         let view = self.built()?;
         let document = &view.document;
         let refuse = |reason| Err(SessionError::Unsupported { command, reason });
-        let inline = view.places.runs.iter().any(|(id, &(first, count))| {
-            matches!(document.n(*id).kind, NodeKind::ContentControl { .. })
-                && at < first + count
-                && at + len > first
-                && !takes_control((first, count), at, len)
-        });
-        if inline {
-            return refuse("a paragraph cannot start inside an inline content control");
+        let mut split_at = at;
+        for (&id, &(first, count)) in &view.places.runs {
+            if !matches!(document.n(id).kind, NodeKind::ContentControl { .. }) {
+                continue;
+            }
+            if at < first + count && at + len > first && !takes_control((first, count), at, len) {
+                return refuse("a paragraph cannot start inside an inline content control");
+            }
+            // Splitting at the first character moves the hidden item with the text.
+            if len == 0 && at == first && at > 0 && is_source_item(&units[at - 1], id) {
+                split_at = at - 1;
+            }
         }
         let mut up = view.point_at(at).map(|(paragraph, _)| paragraph);
         while let Some(id) = up {
@@ -1955,7 +1959,7 @@ impl Working {
                 return refuse("a plain-text content control holds one paragraph");
             }
         }
-        Ok(())
+        Ok(split_at)
     }
 
     /// Puts `text` before unit `at` and deletes `len` units after it, as
@@ -1982,9 +1986,11 @@ impl Working {
         let split = lines.len() > 1 && !fill;
         lines.iter().try_for_each(|line| check_text(line))?;
         let units = self.positions.reading()?;
-        if split {
-            self.check_split(command, at, len)?;
-        }
+        let at = if split {
+            self.paragraph_split_at(command, &units, at, len)?
+        } else {
+            at
+        };
         // Text typed where a control shows its placeholder is the control's,
         // with the control's own run properties. The placeholder is not
         // text, so nothing is replaced: it gives way to the text, and shows
@@ -2526,19 +2532,6 @@ impl Working {
                 text,
                 track,
             } => {
-                if let (Point::Before { before }, Point::After { after }) = (from, to) {
-                    if before == after
-                        && text.is_empty()
-                        && track.is_none()
-                        && self.built()?.places.runs.contains_key(before)
-                        && matches!(
-                            self.base.node(*before).map(|n| &n.kind),
-                            Some(NodeKind::ContentControl { .. })
-                        )
-                    {
-                        return self.write(&Command::RemoveNode { node: *before });
-                    }
-                }
                 let (from, to, basis) = if from == to && text == "\n" {
                     let pos = self.split_position(from)?;
                     (pos, pos, None)

@@ -664,7 +664,7 @@ fn a_named_edge_of_adjacent_placeholders_targets_that_control() {
 }
 
 #[test]
-fn removing_a_populated_inline_control_removes_its_hidden_item() {
+fn removing_a_control_and_emptying_its_named_range_are_distinct() {
     for range in [false, true] {
         let bytes = with_body(INLINE);
         let mut a = Replica::seed(1, &bytes).unwrap();
@@ -681,7 +681,12 @@ fn removing_a_populated_inline_control_removes_its_hidden_item() {
             Command::RemoveNode { node: id }
         };
         a.apply(&cmd).unwrap();
-        assert!(!part(&a.export().unwrap(), "word/document.xml").contains("<w:sdt>"));
+        let out = a.export().unwrap();
+        if range {
+            assert!(out == bytes);
+        } else {
+            assert!(!part(&out, "word/document.xml").contains("<w:sdt>"));
+        }
         a.undo().unwrap();
         assert!(exported_control(&a.export().unwrap()).contains("Ada"));
     }
@@ -954,6 +959,65 @@ fn filling_an_inline_control_keeps_the_comment_on_its_label() {
     );
     let xml = part(&out, "word/document.xml");
     assert!(xml.find("w:commentReference").unwrap() < xml.find("<w:sdt>").unwrap());
+}
+
+#[test]
+fn tracked_replacement_over_an_inline_control_preserves_its_anchor() {
+    for text in ["", "one\ntwo"] {
+        let bytes = with_body(INLINE);
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        type_in(&mut a, "Name", "Ada");
+        let before = a.export().unwrap();
+        let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+        let p = paragraph(a.view().unwrap());
+        a.apply(&Command::ReplaceRange {
+            from: Point::Start { start: p },
+            to: Point::End { end: p },
+            text: text.into(),
+            track: Some(docx_engine::Track {
+                author: "Ada".into(),
+                date: "2026-01-01T00:00:00Z".into(),
+            }),
+        })
+        .unwrap();
+        sync(&mut a, &mut b);
+        let sdt = exported_control(&a.export().unwrap());
+        assert!(
+            sdt.contains("<w:del ") && sdt.contains(">Ada</w:delText>"),
+            "{sdt}"
+        );
+        a.undo().unwrap();
+        assert!(a.export().unwrap() == before);
+    }
+}
+
+#[test]
+fn splitting_before_an_inline_controls_text_moves_its_placeholder_with_it() {
+    for paste in [false, true] {
+        let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+        type_in(&mut a, "Name", "Ada");
+        let point = at(text_in(a.view().unwrap(), "Name"), 0);
+        let split = if paste {
+            Command::ReplaceRange {
+                from: point,
+                to: point,
+                text: "one\ntwo".into(),
+                track: None,
+            }
+        } else {
+            Command::SplitParagraph { at: point }
+        };
+        a.apply(&split).unwrap();
+        empty(&mut a, "Name");
+        let out = a.export().unwrap();
+        let reopened = Document::open(&out).unwrap();
+        let id = control(&reopened, "Name");
+        assert_ne!(
+            reopened.node(id).unwrap().parent,
+            Some(paragraph(&reopened))
+        );
+        assert!(exported_control(&out).contains("showingPlcHdr"));
+    }
 }
 
 #[test]

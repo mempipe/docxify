@@ -175,6 +175,10 @@ export async function run(mode, a, b) {
   await a.ev('document.getElementById("track").click()');
   for (const alias of ["Notes", "Product"]) {
     const before = await a.ev(`field("${alias}")`);
+    await a.ev(`select(${before.to}, ${before.to})`);
+    await backspace(a);
+    check(`${mode} ${alias}: tracked Backspace beside the placeholder preserves the document`,
+      (await a.digest()) === original && (await a.ev(`field("${alias}")`)).placeholder);
     await a.ev(`select(${before.to}, ${before.to}); key("Enter")`); await a.paint();
     await backspace(a);
     check(`${mode} ${alias}: tracking cancels the author's Enter and restores the placeholder`,
