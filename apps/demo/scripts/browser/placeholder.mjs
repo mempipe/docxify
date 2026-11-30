@@ -67,6 +67,41 @@ export async function run(mode, a, b) {
       await a.ev("pm().state.selection.head") === empty + delta);
   }
 
+  for (const [alias, offset] of [["City", 0], ["Name", 1]]) {
+    await a.ev(`select(field("${alias}").to - ${offset}, field("${alias}").to - ${offset})`);
+    await a.paint();
+    check(`${mode} a focused caret is painted inside ${alias}`, await a.ev('document.querySelectorAll(".pages .caret.local").length') === 1);
+  }
+
+  await a.ev('select(field("Name").to - 2, field("Name").to - 1); key("b", { metaKey: true })');
+  await a.paint();
+  check(`${mode} bolding one letter of Name formats its whole value`, await a.ev(`(() => {
+    const fieldNode = pm().state.doc.resolve(field("Name").to).parent;
+    return fieldNode.textContent === "Ada" && fieldNode.content.content.every(n => n.marks.find(m => m.type.name === "run")?.attrs.info.effective.bold);
+  })()`));
+  await a.ev('key("z", { metaKey: true })'); await a.paint();
+
+  // Give City ordinary text on both sides, then replace across one edge at a time.
+  await a.ev(`select(${empty + 1}, ${empty + 1})`);
+  await a.send("Input.insertText", { text: " today" }); await a.paint();
+  await a.ev(`select(${empty}, ${empty})`);
+  await a.send("Input.insertText", { text: "Paris" }); await a.paint();
+  const end = await a.ev('field("City").to');
+  const start = end - "Paris".length;
+  for (const [from, to, expected, paragraph] of [
+    [start - 3, start + 2, "ris", "CityX!ris today"],
+    [end - 2, end + 3, "ParX!", "City: ParX!oday"],
+  ]) {
+    await a.ev(`select(${from}, ${to})`);
+    await paste(a, "X"); await a.paint();
+    await a.send("Input.insertText", { text: "!" }); await a.paint();
+    const actual = await a.ev(`({ field: field("City").text, paragraph: pm().state.doc.resolve(field("City").to).node(-1).textContent })`);
+    check(`${mode} typing after a paste across a City edge leaves ${expected} in City`,
+      actual.field === expected && actual.paragraph === paragraph, actual);
+    for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+  }
+  for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+
   // At their shared edge, a click still identifies one particular field.
   const clickLeadingEdge = async (word) => {
     const [x, y] = await a.ev(`(() => {

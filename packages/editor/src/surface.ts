@@ -683,10 +683,18 @@ export class Surface {
    * to be this paragraph's by where it starts.
    */
   private linesAt($pos: ResolvedPos): Placed[] {
-    const $text = $pos.parent.isTextblock ? $pos : (Selection.findFrom($pos, 1, true) ?? Selection.findFrom($pos, -1, true))?.$head;
-    if (!$text) return [];
-    const start = $text.start();
-    return (this.index.get($text.parent) ?? []).filter((p) => p.fragment.paragraph.start === start);
+    const $text = $pos.parent.isInline || $pos.parent.isTextblock
+      ? $pos : (Selection.findFrom($pos, 1, true) ?? Selection.findFrom($pos, -1, true))?.$head;
+    if ($text) {
+      for (let depth = $text.depth; depth > 0; depth--) {
+        const node = $text.node(depth);
+        if (node.isTextblock) {
+          const start = $text.start(depth);
+          return (this.index.get(node) ?? []).filter((p) => p.fragment.paragraph.start === start);
+        }
+      }
+    }
+    return [];
   }
 
   /** The painted line holding a position, preferring the caret's page for a repeated header. */

@@ -820,8 +820,17 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
   };
 
-  const insert = (command: Command, $to: ResolvedPos, media?: Uint8Array) => {
-    if (untracked() && apply([command], undefined, media)) placeCaret(replacementEnd($to, view.state.doc));
+  const insert = (command: Command, $from: ResolvedPos, $to: ResolvedPos, media?: Uint8Array) => {
+    if (!untracked()) return;
+    // A surviving field edge inside the selection changes the size of the suffix.
+    const crossesField = !$from.sameParent($to) &&
+      ($from.parent.type === schema.nodes.field || $to.parent.type === schema.nodes.field);
+    const start = crossesField && pointAt($from, true);
+    const token = start && session.sticky(start);
+    if (!apply([command], undefined, media)) return;
+    const caret = token && session.resolve(token);
+    const pos = caret ? position(caret.paragraph, caret.point) : null;
+    placeCaret(pos ?? replacementEnd($to, view.state.doc));
   };
 
   /**
@@ -834,7 +843,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const [$from, $to] = [state.doc.resolve(start), state.doc.resolve(stop)];
     const [from, to] = rangePoints($from, $to);
     if (!from || !to) return false;
-    insert({ command: "replace_range", from, to, text }, $to);
+    insert({ command: "replace_range", from, to, text }, $from, $to);
     return true;
   };
 
@@ -991,7 +1000,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       const command: Command = { command: "insert_picture", at: from, ...(empty ? {} : { to }), media, width_emu, height_emu };
       // A selection that is no longer the range is where the person works
       // now, so it stays.
-      if (selection.eq(state.selection)) insert(command, $to, bytes);
+      if (selection.eq(state.selection)) insert(command, $from, $to, bytes);
       else apply([command], undefined, bytes);
       return true;
     };
@@ -1179,12 +1188,12 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         const { $from, $to } = state.selection;
         const from = pointAt($from, true);
         const to = pointAt($to);
-        if (from && to) insert({ command: "insert_break", at: from, to }, $to);
+        if (from && to) insert({ command: "insert_break", at: from, to }, $from, $to);
         return true;
       }
       const { $from } = view.state.selection;
       const at = pointAt($from);
-      if (at) insert({ command, at }, $from);
+      if (at) insert({ command, at }, $from, $from);
       return true;
     };
 
