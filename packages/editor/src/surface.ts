@@ -1002,4 +1002,5 @@ export const SURFACE_CSS = `${PAINT_CSS}
 .pages{position:relative}
 .pages .input{position:absolute;left:0;top:0;width:1px;height:1em;overflow:hidden;contain:strict;opacity:0;pointer-events:none;z-index:-1}
 .pages .input .ProseMirror{width:600px;outline:none;white-space:pre-wrap;white-space:break-spaces;caret-color:transparent}
+.pages .input .field:empty{display:inline-block;min-width:1px;height:1em}
 `;
