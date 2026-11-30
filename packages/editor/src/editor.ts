@@ -538,7 +538,17 @@ const SYNC = "docx-engine-sync";
 /** Locate the end of an edit from the suffix it left alone. A placeholder
  * after the edit can give way to it, which shortens that suffix by the
  * placeholder's atoms. */
-function replacementEnd($to: ResolvedPos, doc: PMNode): number {
+function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, doc: PMNode): number {
+  const splitsParagraph = command.command === "split_paragraph" ||
+    (command.command === "replace_range" && command.text.includes("\n"));
+  if (splitsParagraph && $from.pos === $to.pos && $to.parent.type === schema.nodes.field) {
+    // The engine splits outside the field. Its position after redraw tells
+    // which side it chose, even when the value is empty at a paragraph end.
+    const before = $to.before();
+    const stayed = doc.nodeAt(before)?.attrs.id === $to.parent.attrs.id;
+    const outside = stayed ? $to.after() : before;
+    return doc.content.size - ($to.doc.content.size - outside);
+  }
   const suffix = doc.content.size - ($to.doc.content.size - $to.pos);
   const sources = new Set<NodeId>();
   let count = 0;
@@ -830,7 +840,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     if (!apply([command], undefined, media)) return;
     const caret = token && session.resolve(token);
     const pos = caret ? position(caret.paragraph, caret.point) : null;
-    placeCaret(pos ?? replacementEnd($to, view.state.doc));
+    placeCaret(pos ?? replacementEnd(command, $from, $to, view.state.doc));
   };
 
   /**
@@ -1021,15 +1031,16 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const author = session.tracking!;
     const [$from, $to] = [before.resolve(at[0]), before.resolve(at[1])];
     const date = dated(author, [$from.nodeBefore, $to.nodeAfter, $from.nodeAfter, $to.nodeBefore]);
+    const command: Command = { command: "replace_range", from, to, text, track: { author, date } };
     try {
-      session.apply([{ command: "replace_range", from, to, text, track: { author, date } }]);
+      session.apply([command]);
     } catch (e) {
       events.refused(explain(e));
       if (!view.state.doc.eq(synced)) redraw();
       return;
     }
     session.record(editor);
-    const pos = back ? at[0] : replacementEnd($to, view.state.doc);
+    const pos = back ? at[0] : replacementEnd(command, $from, $to, view.state.doc);
     placeCaret(pos);
   };
 

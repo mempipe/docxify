@@ -65,6 +65,24 @@ async function checkFieldComposition(mode, a, tracking) {
   check(`${mode} ${tracking} one undo restores the document after composition`, (await a.digest()) === original);
 }
 
+async function checkFieldSplit(mode, a, tracking) {
+  for (const side of ["start", "end"]) {
+    await a.ev(`{ const p = field("Name").to - ${side === "start" ? 3 : 0}; select(p, p); }`);
+    await paste(a, "one\ntwo"); await a.paint();
+    await a.send("Input.insertText", { text: "!" }); await a.paint();
+    const actual = await a.ev('({ field: field("Name").text, beforeCaret: pm().state.selection.$head.parent.textBetween(0, pm().state.selection.$head.parentOffset) })');
+    check(`${mode} ${tracking} typing follows multiline paste at the ${side} of Name`,
+      actual.field === "Ada" && actual.beforeCaret === "two!", actual);
+    for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+  }
+  await a.ev('select(field("City").to, field("City").to); key("Enter")');
+  await a.paint();
+  await a.send("Input.insertText", { text: "!" }); await a.paint();
+  check(`${mode} ${tracking} typing after Enter at empty City goes in the new paragraph`,
+    await a.ev('field("City").placeholder && pm().state.selection.$head.parent.type.name === "paragraph" && pm().state.selection.$head.parent.textBetween(0, pm().state.selection.$head.parentOffset) === "!"'));
+  for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+}
+
 export async function run(mode, a, b) {
   await a.front(b);
   const original = await a.digest();
@@ -72,6 +90,7 @@ export async function run(mode, a, b) {
   const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom" || kind === "field");
 
   await checkFieldComposition(mode, a, "untracked");
+  await checkFieldSplit(mode, a, "untracked");
   const empty = await a.ev('field("City").to');
   await a.ev(`select(${empty - 1}, ${empty - 1})`);
   for (const [key, delta] of [["ArrowRight", 0], ["ArrowRight", 1], ["ArrowLeft", 0], ["ArrowLeft", -1]]) {
@@ -275,6 +294,7 @@ export async function run(mode, a, b) {
 
   await a.ev('document.getElementById("track").click()');
   await checkFieldComposition(mode, a, "tracked");
+  await checkFieldSplit(mode, a, "tracked");
   for (const alias of ["Notes", "Product"]) {
     const before = await a.ev(`field("${alias}")`);
     await a.ev(`select(${before.to}, ${before.to})`);
