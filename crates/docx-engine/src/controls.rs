@@ -4,7 +4,9 @@
 //! A fill replaces the control's content with one run of the new text, in
 //! a paragraph of its own when the control holds paragraphs, and updates
 //! the `w:sdtPr`: the placeholder flag goes, and a check box's state, a
-//! list's last value or a date picker's date follows the fill.
+//! list's last value or a date picker's date follows the fill. A text fill
+//! of a control people type in is written as typing instead, by the editing
+//! session.
 
 use roxmltree::Node as X;
 

@@ -24,7 +24,8 @@
 //! A command is written to the flow as what it means there. It names nodes
 //! of the view, and the view says where each node's content is in the flow.
 //!
-//! Editable regions cover every story and table cell. Rich inline objects,
+//! Editable regions cover every story and table cell, and each content
+//! control people type in around blocks or a cell. Rich inline objects,
 //! paragraph properties and annotations are shared facts; immutable source
 //! containers preserve the content this editing model does not enter.
 
