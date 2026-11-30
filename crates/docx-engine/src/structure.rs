@@ -270,6 +270,7 @@ impl Document {
     pub(crate) fn invisible(&self, id: NodeId) -> bool {
         match self.n(id).kind {
             NodeKind::Marker { .. } => true,
+            NodeKind::ContentControl { .. } => false,
             _ if self.entered(id) => self.n(id).children.iter().all(|&c| self.invisible(c)),
             _ => false,
         }

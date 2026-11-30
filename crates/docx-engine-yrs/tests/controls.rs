@@ -1418,3 +1418,148 @@ fn concurrent_deletions_keep_a_prefilled_field_available_to_both_people() {
     let doc = a.view().unwrap();
     assert_eq!(doc.text(text_in(doc, "Name")).unwrap(), "ob");
 }
+
+#[test]
+fn a_cleared_commented_field_reopens_editable_with_its_own_formatting() {
+    let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut r, "Name", "Ada");
+    let value = text_in(r.view().unwrap(), "Name");
+    r.apply(&comment(at(value, 0), at(value, 3))).unwrap();
+    let mut saved = Replica::seed(2, &r.export().unwrap()).unwrap();
+    empty(&mut saved, "Name");
+    let bytes = saved.export().unwrap();
+    let mut reopened = Replica::seed(3, &bytes).unwrap();
+    type_in(&mut reopened, "Name", "Bob");
+    let out = reopened.export().unwrap();
+    let field = exported_control(&out);
+    assert!(
+        field.contains("<w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Bob</w:t>"),
+        "{field}"
+    );
+    let xml = part(&out, "word/document.xml");
+    for marker in ["commentRangeStart", "commentRangeEnd", "commentReference"] {
+        assert_eq!(xml.matches(marker).count(), 1, "{xml}");
+    }
+    assert_valid("retyped commented field", &out);
+    reopened.undo().unwrap();
+    assert_eq!(reopened.export().unwrap(), bytes);
+}
+
+#[test]
+fn removing_an_inline_field_concurrently_with_typing_keeps_the_text_outside_it() {
+    for remove_node in [true, false] {
+        let bytes = with_body(
+            &INLINE
+                .replace("<w:showingPlcHdr/>", "")
+                .replace("Type here", "Ada"),
+        );
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+        let doc = a.view().unwrap();
+        let remove = if remove_node {
+            Command::RemoveNode {
+                node: control(doc, "Name"),
+            }
+        } else {
+            Command::ReplaceRange {
+                from: at(text_node(doc, "Name: "), 5),
+                to: at(text_node(doc, " today."), 1),
+                text: String::new(),
+                track: None,
+            }
+        };
+        a.apply(&remove).unwrap();
+        type_in(&mut b, "Name", "X");
+        sync(&mut a, &mut b);
+        let out = a.export().unwrap();
+        let xml = part(&out, "word/document.xml");
+        assert!(
+            xml.contains(">X</w:t>") && !xml.contains("<w:sdt>"),
+            "{xml}"
+        );
+        assert_eq!(
+            Replica::join(3, &bytes, &a.save())
+                .unwrap()
+                .export()
+                .unwrap(),
+            out
+        );
+        let survivor = text_node(b.view().unwrap(), "X");
+        b.apply(&Command::InsertBreak {
+            at: at(survivor, 1),
+            to: None,
+        })
+        .unwrap();
+        assert!(part(&b.export().unwrap(), "word/document.xml").contains("<w:br"));
+        b.undo().unwrap();
+        a.undo().unwrap();
+        sync(&mut a, &mut b);
+        let doc = b.view().unwrap();
+        assert_eq!(
+            doc.text(paragraph(doc)).as_deref(),
+            Some("Name: AdaX today.")
+        );
+        assert!(exported_control(&b.export().unwrap()).contains("AdaX"));
+    }
+}
+
+#[test]
+fn splitting_before_an_empty_field_moves_it_to_the_next_paragraph() {
+    let bytes = with_body(
+        r#"<w:p><w:r><w:t>Label</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:text/></w:sdtPr><w:sdtContent/></w:sdt></w:p>"#,
+    );
+    let mut r = Replica::seed(1, &bytes).unwrap();
+    let id = control(r.view().unwrap(), "Name");
+    r.apply(&Command::SplitParagraph {
+        at: Point::Before { before: id },
+    })
+    .unwrap();
+    let doc = r.view().unwrap();
+    assert_ne!(doc.node(id).unwrap().parent, Some(paragraph(doc)));
+    r.undo().unwrap();
+    assert_eq!(r.export().unwrap(), bytes);
+}
+
+#[test]
+fn deleting_an_empty_formatted_inline_field_removes_the_field_in_one_edit() {
+    let bytes = with_body(
+        r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:rPr><w:i/></w:rPr></w:r></w:sdtContent></w:sdt></w:p>"#,
+    );
+    let mut r = Replica::seed(1, &bytes).unwrap();
+    let id = control(r.view().unwrap(), "Name");
+    r.apply(&Command::ReplaceRange {
+        from: Point::Before { before: id },
+        to: Point::After { after: id },
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    assert!(!part(&r.export().unwrap(), "word/document.xml").contains("<w:sdt>"));
+    r.undo().unwrap();
+    assert_eq!(r.export().unwrap(), bytes);
+}
+
+#[test]
+fn text_at_a_saved_comment_reference_uses_the_fields_formatting() {
+    let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut r, "Name", "Ada");
+    let value = text_in(r.view().unwrap(), "Name");
+    r.apply(&comment(at(value, 0), at(value, 1))).unwrap();
+    let mut saved = Replica::seed(2, &r.export().unwrap()).unwrap();
+    for value in ["A", "da"] {
+        let node = text_node(saved.view().unwrap(), value);
+        saved
+            .apply(&Command::ReplaceText {
+                node,
+                range: None,
+                text: String::new(),
+            })
+            .unwrap();
+    }
+    type_in(&mut saved, "Name", "Bob");
+    let xml = exported_control(&saved.export().unwrap());
+    assert!(
+        xml.contains("<w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Bob</w:t>"),
+        "{xml}"
+    );
+}

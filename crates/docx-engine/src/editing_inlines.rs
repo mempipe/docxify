@@ -31,8 +31,8 @@ pub(super) struct InlineWriter<'a> {
     reused_pictures: HashMap<String, Box<crate::DrawingInfo>>,
     // The paragraph each inline control is written in.
     controls: HashMap<NodeId, NodeId>,
-    // The inline controls that hold text. One that shows its placeholder
-    // is an item of the flow, which gives way to the text.
+    // Only a live source item can wrap its surviving value. Concurrent
+    // typing keeps its formatting even when another author removes the field.
     typed: HashSet<NodeId>,
     edges: Edges,
 }
@@ -76,6 +76,7 @@ impl<'a> InlineWriter<'a> {
             controls: HashMap::new(),
             typed: (located.iter().flat_map(|p| &p.paragraph.text))
                 .filter_map(|inline| control_of(base, inline))
+                .filter(|id| seen.contains(id))
                 .collect(),
             edges: Edges::default(),
         };
@@ -149,7 +150,7 @@ impl<'a> InlineWriter<'a> {
     /// control is written once: text of it that concurrent edits leave in
     /// a later paragraph is written there without it.
     fn control(&mut self, inline: &Inline, paragraph: NodeId) -> Option<NodeId> {
-        let control = control_of(self.base, inline)?;
+        let control = control_of(self.base, inline).filter(|id| self.typed.contains(id))?;
         (*self.controls.entry(control).or_insert(paragraph) == paragraph).then_some(control)
     }
 
@@ -281,9 +282,7 @@ impl<'a> InlineWriter<'a> {
             let (basis, format) = (stretch[0].basis(), stated_format(base, &stretch[0]));
             let link = stated_link(base, &stretch[0]);
             let wrapper = link_of(&stretch[0]);
-            // An inline control that shows its placeholder is seeded as an
-            // item. Text like the control is made from its properties, not
-            // copied from it.
+            // A field can supply run properties, but only a run can be copied whole.
             let run = (basis.and_then(|basis| self.runs.get(&basis)))
                 .filter(|run| matches!(base.n(run.id).kind, NodeKind::Run(_)));
             let own = run.is_some_and(|run| self.owns(unit, run.id));

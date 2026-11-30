@@ -14,7 +14,7 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/13`, a basis names the source run or paragraph, or
+//! In `docx-engine.yrs/14`, a basis names the source run or paragraph, or
 //! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
@@ -935,8 +935,38 @@ impl View {
         Ok(any)
     }
 
-    /// The raw units occupied by a control's text. A visible placeholder is an
-    /// insertion point after its source item.
+    /// The field visible at this position can differ from the one that
+    /// originally supplied a surviving character's formatting.
+    fn field_at(&self, source: Option<NodeId>, at: usize) -> Option<NodeId> {
+        source.filter(|id| {
+            self.places
+                .runs
+                .get(id)
+                .or_else(|| self.places.items.get(id))
+                .is_some_and(|&(first, len)| (first..=first + len).contains(&at))
+        })
+    }
+
+    /// Empty runs and range markers supply formatting and anchors, but give
+    /// an inline field no value to select separately from the field itself.
+    fn empty_inline_field(&self, id: NodeId) -> bool {
+        let doc = &self.document;
+        let Some(node) = doc.node(id) else {
+            return false;
+        };
+        node.support == Support::Editable
+            && matches!(node.kind, NodeKind::ContentControl { .. })
+            && doc.paragraph_of(id).is_some()
+            && (node.kind.showing_placeholder()
+                || doc.descendant_ids(id).all(|id| match &doc.n(id).kind {
+                    NodeKind::Run(_) | NodeKind::Marker { .. } => true,
+                    NodeKind::Text { text } => text.is_empty(),
+                    _ => false,
+                }))
+    }
+
+    /// Raw units replaced by a fill. A field represented by its source item
+    /// takes new text immediately after that item.
     fn content_span(&self, control: NodeId) -> Option<(usize, usize)> {
         if let Some(span) = self.places.runs.get(&control) {
             return Some(*span);
@@ -1759,13 +1789,15 @@ impl Working {
             if let Some(Inline::Source { node, .. }) = inline_of(unit)? {
                 // The hidden item sits before the value. A selection must cross
                 // both edges to remove the control along with its text.
-                if matches!(self.base.n(node).kind, NodeKind::ContentControl { .. })
-                    && (self.built()?.places.runs.get(&node)).is_some_and(|&(first, count)| {
+                if matches!(self.base.n(node).kind, NodeKind::ContentControl { .. }) {
+                    let view = self.built()?;
+                    if view.places.runs.get(&node).is_some_and(|&(first, count)| {
                         tracked || offset == 0 || range.end <= first + count
-                    })
-                {
-                    hidden.push(offset);
-                    continue;
+                    }) && !view.empty_inline_field(node)
+                    {
+                        hidden.push(offset);
+                        continue;
+                    }
                 }
                 let source = self.base.n(node);
                 // Empty editable XML is carried whole for round-trip fidelity.
@@ -1855,8 +1887,8 @@ impl Working {
         self.replace(command, first, len, text, basis, None)
     }
 
-    /// Resolve a source item at a named edge to the run supplying its formatting.
-    /// An imported comment marker can be the field's first or last item.
+    /// An empty run supplies its own formatting. A comment boundary in a
+    /// field takes the field's formatting, including when no run remains.
     fn named_basis(
         &self,
         units: &Reading,
@@ -1871,27 +1903,18 @@ impl Working {
             return Ok(basis);
         };
         let source = self.base.n(node);
-        let run = match &source.kind {
+        let basis_node = match &source.kind {
             NodeKind::Run(_)
                 if source.children.is_empty() && source.support == Support::Editable =>
             {
                 Some(node)
             }
-            NodeKind::Marker { .. } => source.parent.and_then(|parent| {
-                let field = self.base.n(parent);
-                if !matches!(field.kind, NodeKind::ContentControl { .. }) {
-                    return None;
-                }
-                let index = field.children.iter().position(|id| *id == node)?;
-                field.children[index + 1..]
-                    .iter()
-                    .chain(field.children[..index].iter().rev())
-                    .find(|id| matches!(self.base.n(**id).kind, NodeKind::Run(_)))
-                    .copied()
-            }),
+            NodeKind::Marker { .. } if self.base.comment_mark(node).is_some() => source
+                .parent
+                .and_then(|parent| inlines::control_for_source(&self.base, parent)),
             _ => None,
         };
-        Ok(run
+        Ok(basis_node
             .map(|node| InsertionBasis::Source { node, leaf: None })
             .or(basis))
     }
@@ -2024,16 +2047,14 @@ impl Working {
         } else {
             at
         };
-        // Text typed where a control shows its placeholder is the control's,
-        // with the control's own run properties. The placeholder is not
-        // text, so nothing is replaced: it gives way to the text, and shows
-        // again when the text is gone.
-        let placeholder = if text.is_empty() || fill || named_text {
+        // At an empty field the first character follows its identity and
+        // takes its formatting. A named text replacement already has an owner.
+        let empty_control = if text.is_empty() || fill || named_text {
             None
         } else {
             self.empty_control_at(at, len, lines.len() == 1, basis_at)?
         };
-        let (at, len, basis_at) = match placeholder {
+        let (at, len, basis_at) = match empty_control {
             Some((control, at)) => (
                 at,
                 0,
@@ -2045,8 +2066,14 @@ impl Working {
             None => (at, len, basis_at),
         };
         let basis_at = self.named_basis(&units, basis_at)?;
-        let basis_at = basis_at.filter(|basis| !matches!(basis,
-            InsertionBasis::Source { node, .. } if split && inlines::control_for_source(&self.base, *node).is_some()));
+        let basis_at = match basis_at {
+            Some(InsertionBasis::Source { node, .. }) if split => {
+                let field = inlines::control_for_source(&self.base, node);
+                let owner = self.built()?.field_at(field, at);
+                basis_at.filter(|_| owner.is_none())
+            }
+            other => other,
+        };
         let empty_leaf = match basis_at {
             Some(InsertionBasis::Source { leaf, .. }) => leaf,
             _ => None,
@@ -2076,12 +2103,16 @@ impl Working {
         // A paragraph split at a control's edge takes formatting from outside it.
         // Giving the pasted lines the control's basis would move its wrapper.
         let mut char = None;
-        for unit in beside.filter_map(|i| units.get(i)) {
-            if let Some(inline) = inline_of(unit)? {
-                if !split || inlines::control_of(&self.base, &inline).is_none() {
-                    char = Some(inline);
-                    break;
+        for i in beside {
+            if let Some(inline) = units.get(i).map(inline_of).transpose()?.flatten() {
+                if split {
+                    let field = inlines::control_of(&self.base, &inline);
+                    if self.built()?.field_at(field, i).is_some() {
+                        continue;
+                    }
                 }
+                char = Some(inline);
+                break;
             }
         }
         let insert_at = if track.is_some() { at + len } else { at };
@@ -2234,8 +2265,8 @@ impl Working {
         kind: NewInline,
     ) -> Result<(), SessionError> {
         let (start, end, named) = self.replacement_span(at, to.unwrap_or(at), false)?;
-        let placeholder = self.empty_control_at(start, end - start, true, named)?;
-        let (start, end, named) = match placeholder {
+        let empty_control = self.empty_control_at(start, end - start, true, named)?;
+        let (start, end, named) = match empty_control {
             Some((node, at)) => (at, at, Some(InsertionBasis::Source { node, leaf: None })),
             None => (start, end, named),
         };
@@ -2282,26 +2313,32 @@ impl Working {
         let basis = named_source
             .or_else(|| inline.as_ref().and_then(Inline::basis))
             .or(like);
-        let refused = std::iter::successors(basis, |id| self.base.n(*id).parent).find_map(|id| {
-            let NodeKind::ContentControl {
-                control: crate::Control::Text { multi_line },
-                ..
-            } = self.base.n(id).kind
-            else {
-                return None;
-            };
-            match kind {
-                NewInline::Break if !multi_line => Some((
-                    "insert_break",
-                    "a single-line text control cannot contain a line break",
-                )),
-                NewInline::Break => None,
-                NewInline::Picture { .. } => Some((
-                    "insert_picture",
-                    "a plain-text content control holds only text",
-                )),
-            }
-        });
+        let source_field = basis.and_then(|node| inlines::control_for_source(&self.base, node));
+        let view = self.built()?;
+        let owner = view
+            .field_at(source_field, at)
+            .or_else(|| view.point_at(at).map(|(paragraph, _)| paragraph));
+        let refused =
+            std::iter::successors(owner, |id| view.document.n(*id).parent).find_map(|id| {
+                let NodeKind::ContentControl {
+                    control: crate::Control::Text { multi_line },
+                    ..
+                } = view.document.n(id).kind
+                else {
+                    return None;
+                };
+                match kind {
+                    NewInline::Break if !multi_line => Some((
+                        "insert_break",
+                        "a single-line text control cannot contain a line break",
+                    )),
+                    NewInline::Break => None,
+                    NewInline::Picture { .. } => Some((
+                        "insert_picture",
+                        "a plain-text content control holds only text",
+                    )),
+                }
+            });
         if let Some((command, reason)) = refused {
             return Err(SessionError::Unsupported { command, reason });
         }
@@ -2566,6 +2603,19 @@ impl Working {
                 text,
                 track,
             } => {
+                if let (Point::Before { before }, Point::After { after }) = (from, to) {
+                    if before == after
+                        && text.is_empty()
+                        && self.built()?.empty_inline_field(*before)
+                    {
+                        if track.is_some() {
+                            return Err(unsupported(
+                                "cannot track deletion of a preserved source container",
+                            ));
+                        }
+                        return self.write(&Command::RemoveNode { node: *before });
+                    }
+                }
                 let (from, to, basis) = if from == to && text == "\n" {
                     let pos = self.split_position(from)?;
                     (pos, pos, None)
