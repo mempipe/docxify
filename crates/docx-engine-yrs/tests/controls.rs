@@ -1942,3 +1942,38 @@ fn editing_the_label_after_field_removal_redraws_only_its_paragraph() {
     assert!(matches!(r.take_redraw().unwrap(),docx_engine_yrs::Redraw::Splices(s) if s.len()==1));
     assert_eq!(r.view().unwrap().export().unwrap(), r.export().unwrap());
 }
+
+#[test]
+fn a_comment_expires_only_when_its_text_was_selected_within_one_control() {
+    let left = "<w:p><w:r><w:t>Left</w:t></w:r></w:p>";
+    let right = "<w:p><w:r><w:t>Right</w:t></w:r></w:p>";
+    let wrap = |paragraphs: &str| {
+        format!("<w:sdt><w:sdtPr><w:richText/></w:sdtPr><w:sdtContent>{paragraphs}</w:sdtContent></w:sdt>")
+    };
+    for (body, expires) in [
+        (format!("{}{right}", wrap(left)), false),
+        (format!("{}{}", wrap(left), wrap(right)), false),
+        (wrap(&format!("{left}{right}")), true),
+    ] {
+        let mut r = Replica::seed(1, &with_body(&body)).unwrap();
+        let left = text_node(r.view().unwrap(), "Left");
+        let right = text_node(r.view().unwrap(), "Right");
+        r.apply(&comment(at(left, 2), at(right, 2))).unwrap();
+        for selected in ["ft", "Ri"] {
+            let node = text_node(r.view().unwrap(), selected);
+            r.apply(&Command::ReplaceText {
+                node,
+                range: None,
+                text: String::new(),
+            })
+            .unwrap();
+        }
+        let out = r.export().unwrap();
+        assert_eq!(
+            part(&out, "word/document.xml").contains("commentRangeStart"),
+            !expires,
+            "{body}"
+        );
+        assert_eq!(r.view().unwrap().export().unwrap(), out);
+    }
+}

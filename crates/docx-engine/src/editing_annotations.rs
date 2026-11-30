@@ -75,19 +75,22 @@ impl View {
 
     /// A range on a field value expires with its text, as does a range on block control text.
     fn on_control_text(&self, stretches: &[(usize, usize)]) -> bool {
-        stretches.iter().any(|&(from, to)| {
-            from < to
-                && (self
-                    .field_at(from)
-                    .is_some_and(|id| self.field_at(to) == Some(id))
-                    || self.point_at(from).is_some_and(|(paragraph, _)| {
-                        self.document
-                            .ancestor(paragraph, |kind| {
-                                matches!(kind, NodeKind::ContentControl { .. })
-                            })
-                            .is_some()
-                    }))
-        })
+        let owner = |&(from, to): &(usize, usize)| {
+            if from == to {
+                return None;
+            }
+            if let Some(id) = self.field_at(from) {
+                if self.field_at(to) == Some(id) {
+                    return Some(id);
+                }
+            }
+            let (paragraph, _) = self.point_at(from)?;
+            self.document.ancestor(paragraph, |kind| {
+                matches!(kind, NodeKind::ContentControl { .. })
+            })
+        };
+        let mut owners = stretches.iter().map(owner);
+        matches!(owners.next(), Some(Some(id)) if owners.all(|other| other == Some(id)))
     }
 }
 
