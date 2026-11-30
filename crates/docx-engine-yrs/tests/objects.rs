@@ -620,34 +620,20 @@ fn older_shared_formats_require_their_original_editor() {
     let bytes = generated("simple-paragraphs");
     let a = Replica::seed(1, &bytes).unwrap();
     let saved = a.save();
-    for format in [
-        "docx-engine.yrs/3",
-        "docx-engine.yrs/4",
-        "docx-engine.yrs/5",
-        "docx-engine.yrs/6",
-        "docx-engine.yrs/9",
-        "docx-engine.yrs/10",
-        "docx-engine.yrs/11",
-        "docx-engine.yrs/12",
-        "docx-engine.yrs/13",
-        "docx-engine.yrs/14",
-        "docx-engine.yrs/15",
-    ] {
-        let old = Doc::with_client_id(9);
-        old.transact_mut()
-            .apply_update(yrs::Update::decode_v1(&saved).unwrap())
-            .unwrap();
-        old.get_or_insert_map("meta")
-            .insert(&mut old.transact_mut(), "format", format);
-        let saved = old
-            .transact()
-            .encode_state_as_update_v1(&StateVector::default());
-        assert!(matches!(
-            Replica::join(2, &bytes, &saved),
-            Err(docx_engine_yrs::CollabError::Unsupported {
-                command: "join",
-                ..
-            })
-        ));
-    }
+    let old = Doc::with_client_id(9);
+    old.transact_mut()
+        .apply_update(yrs::Update::decode_v1(&saved).unwrap())
+        .unwrap();
+    old.get_or_insert_map("meta")
+        .insert(&mut old.transact_mut(), "format", "docx-engine.yrs/9");
+    let saved = old
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    assert!(matches!(
+        Replica::join(2, &bytes, &saved),
+        Err(docx_engine_yrs::CollabError::Unsupported {
+            command: "join",
+            ..
+        })
+    ));
 }

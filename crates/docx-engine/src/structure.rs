@@ -199,7 +199,7 @@ impl Document {
             NodeKind::ContentControl { .. } => {
                 node.support == Support::Editable && self.paragraph_of(id).is_some()
             }
-            NodeKind::Revision(ref r) => node.support == Support::Editable && r.change == "ins",
+            NodeKind::Revision(_) => self.made_insertion(id),
             _ => false,
         }
     }
