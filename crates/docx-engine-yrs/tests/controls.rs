@@ -715,6 +715,27 @@ fn a_placeholder_with_a_protected_revision_stays_read_only() {
     assert!(a.export().unwrap() == bytes);
 }
 
+/// A text box that holds a content control locked against deletion.
+const LOCKED_BOX: &str = r#"<w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="914400" cy="457200"/><wp:docPr id="1" name="Box"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr/><wps:txbx><w:txbxContent><w:sdt><w:sdtPr><w:lock w:val="sdtLocked"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Locked</w:t></w:r></w:p></w:sdtContent></w:sdt></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing>"#;
+
+#[test]
+fn a_placeholder_that_holds_protected_content_stays_read_only() {
+    let body = PLACEHOLDER.replace(
+        "<w:t>Click here</w:t>",
+        &format!("<w:t>Click here</w:t>{LOCKED_BOX}"),
+    );
+    let bytes = with_body(&body);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let p = inside(a.view().unwrap(), "Product");
+    assert!(a
+        .apply(&Command::InsertText {
+            at: Point::End { end: p },
+            text: "New".into()
+        })
+        .is_err());
+    assert!(a.export().unwrap() == bytes);
+}
+
 #[test]
 fn a_single_line_plain_text_control_refuses_a_soft_break() {
     let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();

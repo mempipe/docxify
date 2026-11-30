@@ -601,10 +601,11 @@ impl<'a> Importer<'a> {
         // The control was read last, so the remaining nodes are its subtree.
         let protected = (control.index() + 1..self.nodes.len()).any(|index| {
             let n = &self.nodes[index];
-            let ordinary_leaf = matches!(
-                n.kind,
-                NodeKind::Tab | NodeKind::Break { .. } | NodeKind::Drawing(_)
-            ) && n.support == Support::ReadOnly(NO_EDIT);
+            let ordinary_leaf = match &n.kind {
+                NodeKind::Tab | NodeKind::Break { .. } => true,
+                NodeKind::Drawing(info) => info.holds.is_none(),
+                _ => false,
+            } && n.support == Support::ReadOnly(NO_EDIT);
             (!ordinary_leaf && n.support != Support::Editable)
                 || matches!(&n.kind, NodeKind::Run(r) if r.format_revision)
         });
