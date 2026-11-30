@@ -61,6 +61,8 @@ export async function run(mode, a, b) {
   };
   const ids = await a.ev(`ids`);
   const original = await a.ev(`exported()`);
+  const history = [{ edit: "original form", hash: original.hash }];
+  const remember = async (edit) => history.push({ edit, hash: await a.ev("exported().hash") });
   const paintedBefore = await a.ev(`paintedAll()`);
   check(`${mode} opened: every control a form fills is painted as one, and the citation is not`,
     ["Name", "Agree", "Size", "Colour", "Start date", "Address", "Notes", "Reference", "Company", "Signature"].every((k) => paintedBefore[k] !== "") && paintedBefore.Source === "", paintedBefore);
@@ -72,6 +74,7 @@ export async function run(mode, a, b) {
   let now = await controls();
   check(`${mode} typing replaces the placeholder`, now.Name.text === "Ada Lovelace" && !now.Name.placeholder && (await a.ev(`painted("Name")`)) === "Ada Lovelace", [now.Name, await a.ev(`painted("Name")`)]);
 
+  await remember("name");
   // Text typed at the end of a control's text stays in it, beside its tab and line break.
   let [, end] = await a.ev(`span("Notes")`);
   await a.ev(`select(${end}, ${end})`);
@@ -93,6 +96,7 @@ export async function run(mode, a, b) {
   check(`${mode} the box shows the ticked symbol`, (await a.ev(`painted("Agree")`)) !== paintedBefore.Agree && (await a.ev(`painted("Agree")`)) === now.Agree.text.replace(/¶/g, ""), [await a.ev(`painted("Agree")`), now.Agree]);
   check(`${mode} the editor keeps the focus`, await a.ev(`focused()`), null);
 
+  await remember("check box");
   // A list's box closes when someone clicks away.
   await click(a, await field(a, "Size")); await a.paint();
   await click(a, ".pages .line > span:not([data-control])"); await a.paint();
@@ -107,6 +111,7 @@ export async function run(mode, a, b) {
   now = await controls();
   const sizeShown = now.Size.text.replace(/¶/g, "");
   check(`${mode} Fill chooses the item`, now.Size.last === "M" && !now.Size.placeholder && (await a.ev(`painted("Size")`)) === sizeShown && sizeShown !== "", [now.Size, await a.ev(`painted("Size")`)]);
+  await remember("drop-down");
   await click(a, await field(a, "Colour")); await a.paint();
   box = await a.ev(`box()`);
   check(`${mode} a combo box opens on its last value`, box.open && box.tag === "SELECT" && box.value === "Red", box);
@@ -119,6 +124,7 @@ export async function run(mode, a, b) {
   check(`${mode} the combo box opens on the item chosen last`, box.open && box.value === "Green", box);
   await escape(a); await settle();
 
+  await remember("combo box");
   // A date control shows the date through its picture.
   await click(a, await field(a, "Start date")); await a.paint();
   box = await a.ev(`box()`);
@@ -128,11 +134,14 @@ export async function run(mode, a, b) {
   now = await controls();
   check(`${mode} the date is shown through the picture`, now["Start date"].date === "2026-11-16T00:00:00Z" && (await a.ev(`painted("Start date")`)) === "Monday, November 16, 2026", [now["Start date"], await a.ev(`painted("Start date")`)]);
 
+  await remember("date");
   // A multi-line text control takes Shift+Enter as a line break, and refuses a new paragraph.
   let [from, to] = await a.ev(`span("Address")`);
   await a.ev(`select(${from}, ${to})`);
   await a.send("Input.insertText", { text: "1 Main St" }); await settle();
+  await remember("address first line");
   await enter(a, 8); await settle();
+  await remember("address line break");
   await a.send("Input.insertText", { text: "Springfield" }); await settle();
   now = await controls();
   check(`${mode} the address has two lines`, now.Address.text === "1 Main St\nSpringfield¶" && (await a.ev(`painted("Address")`)) === "1 Main StSpringfield", [now.Address, await a.ev(`painted("Address")`)]);
@@ -141,12 +150,14 @@ export async function run(mode, a, b) {
   check(`${mode} Enter in a plain-text control is refused`, (await notice()).includes("plain-text") && (await controls()).Address.text === now.Address.text, await notice());
   await clearNotice();
 
+  await remember("address second line");
   // A text control inside another people type in takes typing too.
   [, end] = await a.ev(`span("Signature")`);
   await a.ev(`select(${end}, ${end})`);
   await a.send("Input.insertText", { text: " by Ada" }); await settle();
   check(`${mode} typing in a nested text control`, (await controls()).Signature.text === "unsigned by Ada", (await controls()).Signature);
 
+  await remember("signature");
   const copied = await a.ev(`key("a", { metaKey: true });
     (() => { const dt = new DataTransfer(); pm().dom.dispatchEvent(new ClipboardEvent("copy", { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData("text/plain"); })()`);
   check(`${mode} copied form includes filled inline and multiline control values`, copied.includes("Ada Lovelace") && copied.includes("1 Main St\nSpringfield"), copied);
@@ -198,17 +209,18 @@ export async function run(mode, a, b) {
   check(`${mode} typing beside the fields keeps them`, same((await controls()), filled.controls) && typed.Name === "Ada Lovelace" && typed.Colour === "Sea green" && typed.Address === "1 Main StSpringfield", typed);
   await other("typed beside");
 
+  await remember("outside text");
   // Undo takes every edit back, typing and fills alike, and redo brings them back.
-  const undoUntil = async (want, redo) => {
-    for (let i = 0; i < 40 && !same((await controls()), want); i++) {
-      await a.ev(`key("z", { metaKey: true${redo ? ", shiftKey: true" : ""} })`); await settle();
-    }
+  const step = async (redo, expected) => {
+    await a.ev(`key("z", { metaKey: true, shiftKey: ${redo} })`); await settle();
+    const actual = await a.ev("exported().hash");
+    check(`${mode} one ${redo ? "redo" : "undo"} returns to ${expected.edit}`, actual === expected.hash, [actual, expected.hash]);
   };
-  await undoUntil(original.controls, false);
+  for (const expected of history.slice(0, -1).reverse()) await step(false, expected);
   const undone = await a.ev(`exported()`);
   check(`${mode} undo: every fill is gone`, same(undone.controls, original.controls) && same(await a.ev(`paintedAll()`), paintedBefore), [undone.controls, await a.ev(`paintedAll()`)]);
   await other("undone");
-  await undoUntil(filled.controls, true);
+  for (const expected of history.slice(1, -1)) await step(true, expected);
   const redone = await a.ev(`exported()`);
   check(`${mode} redo: every fill is back`, redone.valid && same(redone.controls, filled.controls), [redone.controls, filled.controls]);
   await other("redone");
