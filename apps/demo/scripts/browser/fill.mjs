@@ -31,7 +31,7 @@ export const helpers = `(() => {
     pm().state.doc.descendants((n, at) => {
       if (n.type.name === "control" && n.attrs.id === id) { out = [at + 2, at + 1 + n.firstChild.nodeSize - 1]; return false; }
       if (n.type.name === "inline_atom" && n.attrs.id === id) out = [at, at + 1];
-      if (n.isInline && n.marks.some((m) => m.type.name === "in_control" && m.attrs.id === id)) out = [out?.[0] ?? at, at + n.nodeSize];
+      if (n.type.name === "field" && n.attrs.id === id) out = [at + 1, at + n.nodeSize - 1];
     });
     return out; };
   window.center = (selector) => { const e = document.querySelector(selector); e.scrollIntoView({ block: "center", inline: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };

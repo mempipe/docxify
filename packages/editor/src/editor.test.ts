@@ -156,8 +156,10 @@ test("a control people type in holds text to edit, its placeholder is not text, 
   assert.equal(story(control("n1", false, [paragraph("n2", [])], "read_only")).firstChild!.type, schema.nodes.block_atom);
 
   const inline = (placeholder: boolean) => story(paragraph("n1", [control("n2", placeholder, [run("n3", "Ada")])])).firstChild!.firstChild!;
-  assert.deepEqual(inline(false).marks.map((m) => [m.type.name, m.attrs.id]).filter(([name]) => name === "in_control"), [["in_control", "n2"]]);
-  assert.equal(inline(true).type, schema.nodes.inline_atom);
+  assert.equal(inline(false).type.name, "field");
+  assert.equal(inline(false).firstChild?.text, "Ada");
+  assert.equal(inline(true).type.name, "field");
+  assert.equal(inline(true).content.size, 0);
   assert.equal(inline(true).attrs.id, "n2");
 
   const cell = (id: string) => node("cell", id, { grid_span: 1 }, [paragraph(`${id}p`, [])]);

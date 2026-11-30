@@ -484,10 +484,25 @@ impl Document {
         made
     }
 
+    fn removed_thread_ids(&self) -> impl Iterator<Item = &str> {
+        self.nodes
+            .iter()
+            .filter(|node| {
+                node.parent.is_none()
+                    && node.made.is_none()
+                    && matches!(node.kind, NodeKind::Comment { .. })
+            })
+            .filter_map(|node| self.last_para_id(node.id))
+    }
+
     /// The `commentsExtended` part export writes, and whether it adds it.
     pub(crate) fn threads_part(&self) -> Option<(String, bool)> {
         if self.made_comments().is_empty() {
-            return None;
+            return self
+                .comments_extended
+                .as_ref()
+                .filter(|_| self.removed_thread_ids().next().is_some())
+                .map(|part| (part.clone(), false));
         }
         if let Some(part) = &self.comments_extended {
             return Some((part.clone(), false));
@@ -533,12 +548,23 @@ impl Document {
             );
             out.added.push((part, text));
         } else {
-            let text = self.edit_root(&part, |root, _, close| {
+            let removed: std::collections::HashSet<_> = self.removed_thread_ids().collect();
+            let text = self.edit_root_ranges(&part, |root, _, close| {
                 let markup = match prefix(root, W15).as_str() {
                     "" => entries("w15:", &format!(" xmlns:w15=\"{W15}\"")),
                     p => entries(p, ""),
                 };
-                vec![(close, markup)]
+                let mut edits: Vec<_> = root
+                    .children()
+                    .filter(|n| {
+                        xml::is(*n, W15, "commentEx")
+                            && n.attribute((W15, "paraId"))
+                                .is_some_and(|id| removed.contains(id))
+                    })
+                    .map(|n| (n.range(), String::new()))
+                    .collect();
+                edits.push((close..close, markup));
+                edits
             })?;
             out.replaced.insert(part.to_ascii_lowercase(), text);
         }

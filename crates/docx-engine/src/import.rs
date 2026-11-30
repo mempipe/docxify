@@ -264,13 +264,34 @@ impl<'a> Importer<'a> {
                     date: w_attr(el, "date").map(str::to_string),
                     move_name,
                 };
+                let in_field = matches!(
+                    self.nodes[parent.index()].kind,
+                    NodeKind::ContentControl {
+                        placeholder: false,
+                        ..
+                    }
+                ) && self.nodes[parent.index()]
+                    .parent
+                    .is_some_and(|p| matches!(self.nodes[p.index()].kind, NodeKind::Paragraph(_)));
+                let editable = ro.is_none()
+                    && in_field
+                    && info.insertion_track().is_some()
+                    && el.attributes().all(|attr| {
+                        attr.namespace() == Some(W)
+                            && matches!(attr.name(), "id" | "author" | "date")
+                    })
+                    && el.children().all(|n| {
+                        n.is_element()
+                            || n.is_text() && n.text().is_some_and(|t| t.trim().is_empty())
+                    });
+                let inside = (!editable).then_some(IN_REVISION);
                 let id = self.push(
                     Some(parent),
                     NodeKind::Revision(info),
-                    Support::ReadOnly(IN_REVISION),
+                    Self::content(inside),
                     el,
                 );
-                self.inlines(id, el, Some(IN_REVISION));
+                self.inlines(id, el, inside);
                 self.close(id, el);
             }
             "fldSimple" => {
@@ -586,6 +607,29 @@ impl<'a> Importer<'a> {
                 }
             }
         }
+        if !block
+            && self.nodes[id.index()].support == Support::Editable
+            && self.nodes[id.index()].children.iter().any(|&child| {
+                match &self.nodes[child.index()].kind {
+                    NodeKind::Run(_) | NodeKind::Hyperlink(_) | NodeKind::Revision(_) => false,
+                    NodeKind::Marker { element, .. }
+                        if matches!(
+                            element.rsplit(':').next(),
+                            Some("commentRangeStart" | "commentRangeEnd")
+                        ) =>
+                    {
+                        false
+                    }
+                    _ => true,
+                }
+            })
+        {
+            for index in id.index()..self.nodes.len() {
+                if self.nodes[index].support == Support::Editable {
+                    self.nodes[index].support = Support::ReadOnly(IN_CONTENT_CONTROL);
+                }
+            }
+        }
         self.placeholder(id);
         self.close(id, content.unwrap_or(el));
     }
@@ -638,14 +682,10 @@ impl<'a> Importer<'a> {
         let props = child(el, W, "sdtPr");
         let (control, placeholder, data_bound, lock) = crate::controls::read_control(el);
         let content = child(el, W, "sdtContent");
-        // Clearing a commented value can leave just a range marker in the field.
-        // Deletion-locked inline controls still use the form-fill path.
-        let held =
-            |e: X| is(e, W, "r") || is(e, W, "commentRangeStart") || is(e, W, "commentRangeEnd");
         let inline_typed = || {
             matches!(self.nodes[parent.index()].kind, NodeKind::Paragraph(_))
                 && !crate::controls::deletion_locked(lock.as_deref())
-                && content.is_some_and(|c| elements(c).all(held))
+                && content.is_some()
         };
         // A placeholder is one paragraph. A block control that shows
         // anything else in its place stays a whole too.

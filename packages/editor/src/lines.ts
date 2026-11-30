@@ -254,7 +254,7 @@ export class LineBreaker {
     this.paragraph.inlines.forEach((inline, i) => {
       const source = inline.source;
       const style = styleOf(inline, this.paragraph.mark);
-      const whole = { from: source.at, to: source.at + (source.atom || inline.kind !== "text" ? 1 : inline.text.length), text: false };
+      const whole = { from: source.at, to: source.at + (source.emptyField ? 0 : source.atom || inline.kind !== "text" ? 1 : inline.text.length), text: false };
       // Removed content leaves an anchor for its balloon, which joins the
       // word around it, as the hidden text would, so no line breaks there.
       if (inline.kind === "anchor") {

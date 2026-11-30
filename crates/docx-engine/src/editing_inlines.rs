@@ -29,11 +29,6 @@ pub(super) struct InlineWriter<'a> {
     shown_objects: HashSet<String>,
     used_drawing_ids: BTreeSet<u32>,
     reused_pictures: HashMap<String, Box<crate::DrawingInfo>>,
-    // The paragraph each inline control is written in.
-    controls: HashMap<NodeId, NodeId>,
-    // Only a live source item can wrap its surviving value. Concurrent
-    // typing keeps its formatting even when another author removes the field.
-    typed: HashSet<NodeId>,
     edges: Edges,
 }
 
@@ -73,11 +68,6 @@ impl<'a> InlineWriter<'a> {
             shown_objects: HashSet::new(),
             used_drawing_ids: BTreeSet::new(),
             reused_pictures: HashMap::new(),
-            controls: HashMap::new(),
-            typed: (located.iter().flat_map(|p| &p.paragraph.text))
-                .filter_map(|inline| control_of(base, inline))
-                .filter(|id| seen.contains(id))
-                .collect(),
             edges: Edges::default(),
         };
         writer.used = located
@@ -146,14 +136,6 @@ impl<'a> InlineWriter<'a> {
             && !self.has_repeat(&p.text)
     }
 
-    /// The inline control that holds `inline` where it is written. A
-    /// control is written once: text of it that concurrent edits leave in
-    /// a later paragraph is written there without it.
-    fn control(&mut self, inline: &Inline, paragraph: NodeId) -> Option<NodeId> {
-        let control = control_of(self.base, inline).filter(|id| self.typed.contains(id))?;
-        (*self.controls.entry(control).or_insert(paragraph) == paragraph).then_some(control)
-    }
-
     /// Whether the text at `unit` is in the strand of the source paragraph
     /// that holds `run`.
     fn owns(&self, unit: usize, run: NodeId) -> bool {
@@ -187,11 +169,7 @@ impl<'a> InlineWriter<'a> {
         let mut unit = located.first;
         let plain = Format::default();
         let unchanged = self.unchanged(paragraph)
-            && comments
-                .edges
-                .range(unit..=unit + paragraph.text.len())
-                .next()
-                .is_none();
+            && comments.keep_file_marks(self.base, places, node, unit, paragraph.text.len());
         // One run for each stretch of text that reads alike. A run of the
         // file is kept where it holds what it held, and copied otherwise.
         let mut children: Vec<BuiltRun> = Vec::new();
@@ -222,21 +200,49 @@ impl<'a> InlineWriter<'a> {
                 && stated_link(base, a) == stated_link(base, b)
         };
         let first = unit;
+        let mut field = None;
         let indices: Vec<_> = (0..paragraph.text.len()).collect();
         for group in indices.chunk_by(|a, b| {
-            alike(&paragraph.text[*a], &paragraph.text[*b])
+            !matches!(paragraph.text[*a], Inline::FieldEdge { .. })
+                && !matches!(paragraph.text[*b], Inline::FieldEdge { .. })
+                && alike(&paragraph.text[*a], &paragraph.text[*b])
                 && !comments.edges.contains_key(&(first + *b))
         }) {
             let stretch = &paragraph.text[group[0]..=group[group.len() - 1]];
+            if let Inline::FieldEdge { id, end } = stretch[0] {
+                if !base.node(id).is_some_and(|node| {
+                    matches!(node.kind, NodeKind::ContentControl { .. })
+                        && node.support == Support::Editable
+                }) {
+                    return Err(corrupt("invalid inline field identity".into()));
+                }
+                if end {
+                    if let Some((control, open)) = field.take() {
+                        if control != id {
+                            return Err(unbuilt("crossed inline field edges"));
+                        }
+                        places.fields.insert(id, (open, unit + 1 - open));
+                    }
+                } else {
+                    field = Some((id, unit));
+                }
+                children.push(BuiltRun {
+                    node: id,
+                    insertion: None,
+                    deletion: None,
+                    link: None,
+                    control: Some(id),
+                    first: unit,
+                    len: 1,
+                });
+                unit += 1;
+                continue;
+            }
             if matches!(stretch[0], Inline::HiddenBoundary) {
                 unit += stretch.len();
                 continue;
             }
             if let Some(source) = stretch[0].paragraph_child(base) {
-                if self.typed.contains(&source) {
-                    unit += 1;
-                    continue;
-                }
                 if self.shown_sources.insert(source) {
                     let wrapper = self
                         .base
@@ -249,17 +255,6 @@ impl<'a> InlineWriter<'a> {
                     }
                     places.items.insert(source, (unit, 1));
                     let original = self.base.n(source);
-                    if original.support == Support::Editable
-                        && matches!(
-                            original.kind,
-                            NodeKind::ContentControl {
-                                placeholder: false,
-                                ..
-                            }
-                        )
-                    {
-                        document.arrange(source, &[]).map_err(unbuilt)?;
-                    }
                     if matches!(original.kind, NodeKind::Run(_))
                         && original.children.is_empty()
                         && original.support == Support::Editable
@@ -268,10 +263,10 @@ impl<'a> InlineWriter<'a> {
                     }
                     children.push(BuiltRun {
                         node: source,
-                        insertion: None,
+                        insertion: stretch[0].revision().cloned(),
                         deletion: None,
                         link: wrapper,
-                        control: self.control(&stretch[0], node),
+                        control: field.map(|(id, _)| id),
                         first: unit,
                         len: 1,
                     });
@@ -320,7 +315,7 @@ impl<'a> InlineWriter<'a> {
                     insertion: stretch[0].revision().cloned(),
                     deletion: None,
                     link: wrapper,
-                    control: self.control(&stretch[0], node),
+                    control: field.map(|(id, _)| id),
                     first: unit,
                     len: stretch.len(),
                 });
@@ -353,6 +348,16 @@ impl<'a> InlineWriter<'a> {
                         (document.empty_run(basis, Some(basis)))
                             .or_else(|_| document.empty_run(basis, None))
                     }
+                    // A saved deletion supplies formatting at its edge. Its runs
+                    // stay in the original revision and are never placed as live text.
+                    (None, Some(basis))
+                        if matches!(
+                            self.base.node(basis).map(|n| &n.kind),
+                            Some(NodeKind::Run(_))
+                        ) =>
+                    {
+                        document.empty_run(node, Some(basis))
+                    }
                     (None, None) => document.empty_run(node, None),
                     _ => return Err(unbuilt(format!("{basis:?} is not a run of the file"))),
                 };
@@ -366,7 +371,7 @@ impl<'a> InlineWriter<'a> {
                     stretch.chunk_by(|a, b| matches!((a, b), (Inline::Char(x), Inline::Char(y)) if x.source_text == y.source_text))
                 {
                     match &pieces[0] {
-                        Inline::HiddenBoundary => {
+                        Inline::HiddenBoundary | Inline::FieldEdge {..} => {
                             unreachable!("hidden boundaries are skipped above")
                         }
                         Inline::Char(first_char) => {
@@ -490,18 +495,12 @@ impl<'a> InlineWriter<'a> {
                     insertion: stretch[0].revision().cloned(),
                     deletion: stretch[0].deletion().cloned(),
                     link: wrapper,
-                    control: self.control(&stretch[0], node),
+                    control: field.map(|(id, _)| id),
                     first: unit,
                     len: stretch.len(),
                 });
             }
             unit += stretch.len();
-        }
-        for chunk in children.chunk_by(|a, b| a.control == b.control) {
-            if let Some(control) = chunk[0].control {
-                let len = chunk.iter().map(|c| c.len).sum();
-                places.runs.entry(control).or_insert((chunk[0].first, len));
-            }
         }
         if !unchanged {
             let end = first + paragraph.text.len();
@@ -641,14 +640,24 @@ fn attach_runs(
     let (document, places, comments) =
         (&mut *target.document, &mut *target.places, target.comments);
     let mut placed = Vec::new();
-    let mut controls = HashSet::new();
+
     let mut at = paragraph.start;
     for chunk in children.chunk_by(|a, b| a.control == b.control) {
         // A hidden item still has two sides where a comment can begin or end.
         placed.extend(comments.marks(document, places, node, at..chunk[0].first));
         at = chunk[0].first;
+        let control = chunk[0].control;
         let mut wrappers = Vec::new();
-        for group in chunk.chunk_by(|a, b| {
+        let mut references = Vec::new();
+        // Each structural half occupies one position but contributes no run.
+        let content = if control.is_some() {
+            placed.extend(comments.marks(document, places, node, at..at + 1));
+            at += 1;
+            &chunk[1..chunk.len() - 1]
+        } else {
+            chunk
+        };
+        for group in content.chunk_by(|a, b| {
             a.insertion == b.insertion
                 && a.deletion == b.deletion
                 && a.link == b.link
@@ -698,28 +707,38 @@ fn attach_runs(
                 wrappers.extend(runs);
             }
         }
-        // Text of a control that concurrent edits leave apart from the rest of
-        // it is written without the control.
-        match chunk[0].control.filter(|control| controls.insert(*control)) {
-            Some(control) => {
-                document.arrange(control, &wrappers).map_err(unbuilt)?;
-                placed.push(control);
+        if let Some(control) = control {
+            let last = chunk.last().unwrap();
+            wrappers.extend(comments.marks(document, places, node, at..last.first + 1));
+            at = last.first + 1;
+            if matches!(
+                document.n(control).kind,
+                NodeKind::ContentControl {
+                    control: crate::Control::Text { .. },
+                    ..
+                }
+            ) {
+                wrappers.retain(|id| {
+                    let reference = matches!(document.n(*id).children.as_slice(), [child]
+                        if matches!(document.comment_mark(*child),Some((crate::comments::Mark::Reference,_))));
+                    if reference {
+                        references.push(*id);
+                    }
+                    !reference
+                });
             }
-            None => placed.extend(wrappers),
+            if !wrappers.is_empty() || !document.n(control).kind.showing_placeholder() {
+                document.arrange(control, &wrappers).map_err(unbuilt)?;
+            }
+            placed.push(control);
+            placed.extend(references);
+        } else {
+            placed.extend(wrappers);
         }
     }
     placed.extend(comments.marks(document, places, node, at..paragraph.end + 1));
     document.arrange(node, &placed).map_err(unbuilt)?;
     Ok(())
-}
-
-/// The inline control people type in that holds the source of `inline`.
-pub(super) fn control_of(base: &Document, inline: &Inline) -> Option<NodeId> {
-    let source = match inline.paragraph_child(base) {
-        Some(node) => base.node(node)?.parent?,
-        None => inline.basis()?,
-    };
-    control_for_source(base, source)
 }
 
 pub(super) fn control_for_source(base: &Document, source: NodeId) -> Option<NodeId> {

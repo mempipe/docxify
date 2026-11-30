@@ -77,6 +77,7 @@ export interface Image {
 export interface Source {
   at: number;
   atom: boolean;
+  emptyField?: boolean;
 }
 
 export type Inline =
@@ -407,29 +408,33 @@ export class Blocks {
   private pmParagraph(node: PMNode): Omit<Paragraph, "start"> {
     const info = node.attrs.info as Info<"paragraph">;
     const inlines: Inline[] = [];
-    node.forEach((child, offset) => {
+    const draw = (child: PMNode, offset: number, control?: NodeId) => {
+      if (child.type === schema.nodes.field && child.childCount) {
+        child.forEach((value, at) => draw(value, offset + 1 + at, child.attrs.id));
+        return;
+      }
       const run = runOf(child.marks);
       const effective = run?.effective ?? info.mark;
       // A whole field or revision can contain runs with their own visibility.
       if ((run || child.isText) && effective.hidden) return;
       const link = child.marks.find((m) => m.type === schema.marks.link)?.attrs.target ?? undefined;
-      const control = child.marks.find((m) => m.type === schema.marks.in_control)?.attrs.id;
       const inserted = insertionOf(child);
       const revision = inserted && { change: "ins", author: inserted.author ?? undefined, date: inserted.date ?? undefined };
       const style = this.style(effective, { link, revision, control, ...(run && marked(run)) });
       if (child.isText) {
         inlines.push({ kind: "text", text: child.text!, style, source: { at: offset, atom: false } });
       } else {
-        const atom = child.attrs.node as InspectNode;
-        const source = { at: offset, atom: true };
-        if (typedIn(atom) && !atom.placeholder) {
+        const atom = (child.attrs.prompt ?? child.attrs.node) as InspectNode;
+        const source = { at: offset + Number(child.type === schema.nodes.field), atom: true, emptyField: child.type === schema.nodes.field };
+        if (child.type === schema.nodes.field && (!atom || !typedIn(atom) || !atom.placeholder)) {
           // Give an empty field a hit area without putting spaces in its value.
-          inlines.push({ kind: "text", text: "\u00a0".repeat(5), style: { ...style, control: atom.id }, source });
+          inlines.push({ kind: "text", text: "\u00a0".repeat(5), style: { ...style, control: child.attrs.id }, source });
         } else {
           this.inline(atom, style, source, inlines);
         }
       }
-    });
+    };
+    node.forEach((child, offset) => draw(child, offset));
     return this.paragraph(node, info, node.attrs.marker, inlines, node.content.size);
   }
 

@@ -19,8 +19,9 @@ pub(super) const LINK: &str = "link";
 pub(super) const UNLINKED: &str = "";
 
 /// Shared editing state understood by the reader and writer.
-pub const FORMAT: &str = "docx-engine.yrs/14";
+pub const FORMAT: &str = "docx-engine.yrs/15";
 pub(super) const MEDIA: &str = "media/";
+pub(super) const REMOVED_FIELD: &str = "sdt-removed/";
 pub(super) const CONTROL: &str = "control/";
 pub(super) const FIELD: &str = "field/";
 pub(super) const UPDATE_FIELDS: &str = "settings/updateFields";

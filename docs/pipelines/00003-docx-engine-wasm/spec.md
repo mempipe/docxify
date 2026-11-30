@@ -22,7 +22,7 @@ Proposed: awaiting operator approval.
 - **Text offsets are Unicode scalar values,** as in the Rust API. They are not JavaScript's UTF-16 units. A host converts at its edge.
 - **Two classes.** `DocxDocument` opens a DOCX and reads it. All editing goes through `DocxReplica`, including when one person edits alone. It wraps the replica in 00002 and exposes its updates, undo and redo, carets that follow content, and export.
 - **A refusal is a JavaScript error** carrying the engine's reason. A refused command changes nothing, as 00001 D2 says.
-- **Free functions** validate a package, format a note number in one of Word's formats, and name the replica's shared format, `docx-engine.yrs/14`.
+- **Free functions** validate a package, format a note number in one of Word's formats, and name the replica's shared format, `docx-engine.yrs/15`.
 
 ## The move
 

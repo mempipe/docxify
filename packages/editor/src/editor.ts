@@ -39,7 +39,7 @@ import {
   type Transaction,
 } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, removedRevision, schema, typedIn } from "./model.ts";
+import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, removedRevision, schema } from "./model.ts";
 import type { Resolution, Command, EffectiveRun, Fill, InspectNode, NodeId, Pages, Point, Settings, Splice, Style, Track } from "./types.ts";
 
 const STRUCTURE =
@@ -47,6 +47,7 @@ const STRUCTURE =
 const ORDER = "That edit would move text or items between places, which the engine cannot express yet.";
 const TABLE = "A table is next to this paragraph. No command joins a paragraph with a table yet.";
 const CONTROL = "A content control is next to this paragraph. Text is not joined across its edge.";
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const UNSELECTED = "Select the text to format first. Formatting the text you type next is not built yet.";
 export const UNLINKED = "Select the text to link first.";
 const UNTABLED = "Put the caret in a table cell first.";
@@ -114,7 +115,7 @@ const linkOf = (node: PMNode | null | undefined) => (node ? schema.marks.link.is
  * where they are one position, the link on either side of it.
  */
 export function linkAround($from: ResolvedPos, $to: ResolvedPos = $from): Link | null {
-  if (!$from.sameParent($to) || $from.parent.type !== schema.nodes.paragraph) return null;
+  if (!$from.sameParent($to) || !$from.parent.inlineContent) return null;
   const mark = $from.pos === $to.pos ? (linkOf($from.nodeAfter) ?? linkOf($from.nodeBefore)) : linkOf($from.nodeAfter);
   if (!mark) return null;
   // A link's content is the paragraph's children that carry its mark, side by side.
@@ -272,11 +273,13 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
     if (!$pos.nodeBefore && $pos.nodeAfter) return { before: $pos.nodeAfter.attrs.id };
     if (!$pos.nodeAfter && $pos.nodeBefore) return { after: $pos.nodeBefore.attrs.id };
   }
-  if (paragraph.type !== schema.nodes.paragraph) return null;
+  if (paragraph.type === schema.nodes.field) {
+    if (!$pos.nodeBefore) return { field: paragraph.attrs.id, edge: "start" };
+    if (!$pos.nodeAfter) return { field: paragraph.attrs.id, edge: "end" };
+  } else if (paragraph.type !== schema.nodes.paragraph) return null;
+  if ($pos.nodeAfter?.type === schema.nodes.field) return { field: $pos.nodeAfter.attrs.id, edge: "before" };
+  if ($pos.nodeBefore?.type === schema.nodes.field) return { field: $pos.nodeBefore.attrs.id, edge: "after" };
   const [first, second] = after ? [$pos.nodeAfter, $pos.nodeBefore] : [$pos.nodeBefore, $pos.nodeAfter];
-  if (first?.type === schema.nodes.inline_atom && typedIn(first.attrs.node)) {
-    return after ? { before: first.attrs.id } : { after: first.attrs.id };
-  }
   const leaf = leafOf(first) ?? leafOf(second);
   if (leaf) {
     let offset = 0;
@@ -296,21 +299,9 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
   return { after: nodeBefore.attrs.id };
 }
 
-/** At a shared edge ProseMirror keeps the clicked field’s marks for the next insertion. */
-function caretPoint($pos: ResolvedPos, field?: NodeId): Point | null {
-  const next = $pos.nodeAfter;
-  const useNext = !!field && !!next && schema.marks.in_control.isInSet(next.marks)?.attrs.id === field;
-  return pointAt($pos, useNext);
-}
-
-function rangePoints($from: ResolvedPos, $to: ResolvedPos, field?: NodeId): [Point | null, Point | null] {
-  if ($from.pos !== $to.pos) return [pointAt($from, true), pointAt($to)];
-  const point = caretPoint($from, field);
-  return [point, point];
-}
-
-function fieldAtCaret(state: EditorState): NodeId | undefined {
-  return schema.marks.in_control.isInSet(state.storedMarks ?? [])?.attrs.id;
+function rangePoints($from: ResolvedPos, $to: ResolvedPos): [Point | null, Point | null] {
+  const from = pointAt($from, $from.pos !== $to.pos);
+  return [from, $from.pos === $to.pos ? from : pointAt($to)];
 }
 
 /** Build the slice shared by the plain-text and HTML clipboard writers. */
@@ -370,18 +361,18 @@ function dated(author: string, nodes: (PMNode | null | undefined)[]): string {
  * of one paragraph. Null if nothing changed, and why not if it is not one.
  * `caret` is where the caret is in `after`.
  */
-export function textChange(before: PMNode, after: PMNode, caret: number, field?: NodeId): (Span & { text: string }) | string | null {
+export function textChange(before: PMNode, after: PMNode, caret: number): (Span & { text: string }) | string | null {
   const range = changedRange(before, after, caret);
   if (range == null) return null;
   const { start, endA, endB } = range;
   const [$from, $to] = [before.resolve(start), before.resolve(endA)];
   const [$start, $end] = [after.resolve(start), after.resolve(endB)];
-  if (!$from.sameParent($to) || !$start.sameParent($end) || $from.parent.type !== schema.nodes.paragraph) return STRUCTURE;
+  if (!$from.sameParent($to) || !$start.sameParent($end) || !$from.parent.inlineContent) return STRUCTURE;
   const added = $start.parent.content.cut($start.parentOffset, $end.parentOffset);
   let text = true;
   added.forEach((node) => void (text &&= node.isText));
   if (!text) return ORDER;
-  const [from, to] = rangePoints($from, $to, field);
+  const [from, to] = rangePoints($from, $to);
   if (!from || !to) return STRUCTURE;
   return { from, to, at: [start, endA], text: added.textBetween(0, added.size) };
 }
@@ -548,7 +539,7 @@ function replacementEnd($to: ResolvedPos, doc: PMNode): number {
     count++;
     // Only imported controls and the pieces of a read-only run can be
     // placeholder atoms. Authored breaks can get fresh IDs on redraw.
-    if (child.attrs.node.type === "content_control" || schema.marks.run.isInSet(child.marks)?.attrs.info.support === "read_only") {
+    if (schema.marks.run.isInSet(child.marks)?.attrs.info.support === "read_only") {
       sources.add(child.attrs.id);
     }
   }
@@ -585,7 +576,7 @@ function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start:
       a += overlap;
       b += overlap;
     }
-    tr.replaceWith(start + from, start + a, fresh.content.cut(from, b));
+    tr.replace(start + from, start + a, fresh.slice(from, b));
     return;
   }
   const same = (i: number, j: number) => now.child(i).eq(want.child(j));
@@ -675,9 +666,11 @@ export function inParagraph(paragraph: PMNode, start: number, point: Point, sess
   if ("end" in point) return start + paragraph.content.size;
   let at: number | null = null;
   let left = "node" in point ? point.offset : 0;
-  paragraph.forEach((child, offset) => {
+  paragraph.descendants((child, offset) => {
     if (at !== null) return;
-    if ("node" in point) {
+    if ("field" in point && child.type === schema.nodes.field && child.attrs.id === point.field) {
+      at = start + offset + ({before: 0, start: 1, end: child.nodeSize - 1, after: child.nodeSize})[point.edge];
+    } else if ("node" in point) {
       if (leafOf(child) !== point.node) return;
       const chars = [...child.text!];
       if (left <= chars.length) at = start + offset + chars.slice(0, left).join("").length;
@@ -688,13 +681,13 @@ export function inParagraph(paragraph: PMNode, start: number, point: Point, sess
       at = start + offset;
     }
   });
-  if (at !== null || ("node" in point && point.offset !== 0)) return at;
+  if ("field" in point || at !== null || ("node" in point && point.offset !== 0)) return at;
 
   // An empty text leaf, field delimiter or bookmark can sit at a visible edge.
   // Walk the source in order, counting only children the paragraph actually drew.
   const target = "node" in point ? point.node : "after" in point ? point.after : point.before;
   const ends = new Map<NodeId, number>();
-  paragraph.forEach((child, offset) => ends.set(leafOf(child) ?? child.attrs.id, start + offset + child.nodeSize));
+  paragraph.descendants((child, offset) => { if (child.isLeaf) ends.set(leafOf(child) ?? child.attrs.id, start + offset + child.nodeSize); });
   let edge = start;
   const find = (node: InspectNode): boolean => {
     if (node.id === target) {
@@ -816,16 +809,6 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
   };
 
-  // Deleting the last character can put a field atom at the old caret.
-  // Its trailing edge keeps the next keystroke in that same field.
-  const deletionCaret = ($to: ResolvedPos, at: number): number => {
-    const { doc } = view.state;
-    const pos = Math.max(0, Math.min(at, doc.content.size));
-    const next = doc.resolve(pos).nodeAfter;
-    const field = schema.marks.in_control.isInSet($to.nodeBefore?.marks ?? []);
-    return field && next?.type === schema.nodes.inline_atom && next.attrs.id === field.attrs.id ? pos + 1 : pos;
-  };
-
   const insert = (command: Command, $to: ResolvedPos, media?: Uint8Array) => {
     if (untracked() && apply([command], undefined, media)) placeCaret(replacementEnd($to, view.state.doc));
   };
@@ -838,7 +821,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
    */
   const replace = (state: EditorState, text: string, start = state.selection.from, stop = state.selection.to): boolean => {
     const [$from, $to] = [state.doc.resolve(start), state.doc.resolve(stop)];
-    const [from, to] = rangePoints($from, $to, fieldAtCaret(state));
+    const [from, to] = rangePoints($from, $to);
     if (!from || !to) return false;
     insert({ command: "replace_range", from, to, text }, $to);
     return true;
@@ -935,7 +918,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     (text: string, by: Track): PMCommand =>
     (state) => {
       const { $from, $to } = state.selection;
-      const [from, to] = rangePoints($from, $to, fieldAtCaret(state));
+      const [from, to] = rangePoints($from, $to);
       if (from && to) return apply([{ command: "add_comment", from, to, text, by }]);
       events.refused(UNPLACED);
       return false;
@@ -982,7 +965,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (!untracked()) return true;
       const selection = TextSelection.create(state.doc, range.anchor, range.head);
       const { $from, $to, empty } = selection;
-      const [from, to] = rangePoints($from, $to, fieldAtCaret(state));
+      const [from, to] = rangePoints($from, $to);
       if (!from || !to) {
         events.refused(UNPLACED);
         return true;
@@ -1027,13 +1010,13 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     }
     session.record(editor);
     const pos = back ? at[0] : replacementEnd($to, view.state.doc);
-    placeCaret(text ? pos : deletionCaret($to, pos));
+    placeCaret(pos);
   };
 
   /** Replaces `from`..`to` of the view with `text` as a tracked change, if the engine has names for both ends. */
   const typed = (from: number, to: number, text: string, back = false): boolean => {
     const { doc } = view.state;
-    const [start, end] = rangePoints(doc.resolve(from), doc.resolve(to), fieldAtCaret(view.state));
+    const [start, end] = rangePoints(doc.resolve(from), doc.resolve(to));
     if (!start || !end) return false;
     track(doc, { from: start, to: end, at: [from, to] }, text, back);
     return true;
@@ -1099,13 +1082,44 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return erase(forward)(state, dispatch, view);
     };
 
+  const fieldArrow = (step: -1 | 1, extend = false): PMCommand => (state) => {
+    const { $head, empty, anchor } = state.selection;
+    if (!empty && !extend) return false;
+    const next = step < 0 ? $head.nodeBefore : $head.nodeAfter;
+    if (next?.type !== schema.nodes.field && !(next === null && $head.parent.type === schema.nodes.field)) return false;
+    const pos = $head.pos + step;
+    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, extend ? anchor : pos, pos)).scrollIntoView());
+    return true;
+  };
+  const deleteField = (forward: boolean): PMCommand => (state) => {
+    const { $head, empty } = state.selection;
+    if (!empty) return false;
+    const inside = $head.parent.type === schema.nodes.field;
+    const adjacent = forward ? $head.nodeAfter : $head.nodeBefore;
+    if (inside && adjacent?.isText) {
+      const value = $head.parent.textBetween(0, $head.parent.content.size, undefined, "￼");
+      const cluster = graphemes.segment(value).containing($head.parentOffset - (forward ? 0 : 1))!;
+      const edge = $head.start() + cluster.index + (forward ? cluster.segment.length : 0);
+      const from = Math.min(edge, $head.pos), to = Math.max(edge, $head.pos);
+      return session.tracking ? typed(from, to, "", !forward) : replace(state, "", from, to);
+    }
+    if (inside && adjacent !== null) return false;
+    if (inside && $head.parent.content.size) return fieldArrow(forward ? 1 : -1)(state);
+    if (!inside && adjacent?.type !== schema.nodes.field) return false;
+    if (!inside && adjacent!.content.size) return fieldArrow(forward ? 1 : -1)(state);
+    const start = inside ? $head.before() : forward ? $head.pos : $head.pos - adjacent!.nodeSize;
+    const field = inside ? $head.parent : adjacent!;
+    if (session.tracking) return typed(start, start + field.nodeSize, "", !forward);
+    return replace(state, "", start, start + field.nodeSize);
+  };
+
   /** The keys below, while Track Changes is on. */
   const whileTracking = (command: PMCommand): PMCommand => (state, dispatch, view) =>
     !!session.tracking && command(state, dispatch, view);
 
   /** A change the browser made, such as an IME's, as one tracked change. */
   const settleTracked = (next: EditorState) => {
-    const change = textChange(synced, next.doc, next.selection.head, fieldAtCaret(view.state));
+    const change = textChange(synced, next.doc, next.selection.head);
     if (change === null) return view.updateState(next);
     if (typeof change === "string") {
       events.refused(change);
@@ -1120,7 +1134,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   const settle = (next: EditorState) => {
     if (session.tracking) return settleTracked(next);
-    const change = textChange(synced, next.doc, next.selection.head, fieldAtCaret(view.state));
+    const change = textChange(synced, next.doc, next.selection.head);
     try {
       if (typeof change === "string") throw new Error(change);
       if (change) session.apply([{ command: "replace_range", from: change.from, to: change.to, text: change.text }]);
@@ -1129,18 +1143,13 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (!view.state.doc.eq(synced)) redraw();
       return;
     }
-    const deletedTo = change && !change.text ? synced.resolve(change.at[1]) : null;
     view.updateState(next);
     synced = next.doc;
     session.record(editor);
     // The engine answers a change by drawing what it changed. Where it drew
     // nothing, it changed nothing, and the view goes back to what it holds.
     if (change && view.state === next) redraw();
-    if (deletedTo) {
-      const head = view.state.selection.head;
-      const pos = deletionCaret(deletedTo, head);
-      if (pos !== head) placeCaret(pos);
-    }
+
   };
 
   /** Enter and Shift+Enter: split the paragraph, or break the line, at the caret. */
@@ -1163,7 +1172,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         return true;
       }
       const { $from } = view.state.selection;
-      const at = caretPoint($from, fieldAtCaret(state));
+      const at = pointAt($from);
       if (at) insert({ command, at }, $from);
       return true;
     };
@@ -1205,6 +1214,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     state: EditorState.create({
       doc: synced,
       plugins: [
+        keymap({ ArrowLeft: fieldArrow(-1), ArrowRight: fieldArrow(1),
+          "Shift-ArrowLeft": fieldArrow(-1, true), "Shift-ArrowRight": fieldArrow(1, true),
+          Backspace: deleteField(false), Delete: deleteField(true) }),
         keymap(
           Object.fromEntries(
             Object.entries({
@@ -1308,7 +1320,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         if (deleting) {
           if (!session.tracking) return false;
         } else {
-          if (empty || (inputType !== "insertText" && inputType !== "insertReplacementText")) return false;
+          if ((empty && !("field" in (pointAt(view.state.selection.$head) ?? {}))) || (inputType !== "insertText" && inputType !== "insertReplacementText")) return false;
           const data = event.data ?? event.dataTransfer?.getData("text/plain");
           if (!data) return false;
           text = data;

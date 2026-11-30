@@ -21,8 +21,13 @@ export const helpers = `(() => {
     let to = null;
     const add = (n, at) => { kinds.push(n.type.name); to = at + n.nodeSize; };
     pm().state.doc.descendants((n, at) => {
-      if (n.isInline && (n.attrs.id === held || n.marks.some((m) => m.type.name === "in_control" && m.attrs.id === held))) add(n, at);
-      else if (n.attrs.id === held) n.descendants((c, inner) => void (c.isInline && add(c, at + 1 + inner)));
+      if (n.attrs.id !== held) return;
+      if (n.type.name === "field") {
+        to = at + n.nodeSize - 1;
+        if (!n.childCount) kinds.push("field");
+        else n.forEach(c => kinds.push(c.type.name));
+      } else n.descendants((c, inner) => void (c.isInline && add(c, at + 1 + inner)));
+      return false;
     });
     return { placeholder: !!node.placeholder, text: text(node), kinds, to };
   };
@@ -51,7 +56,16 @@ export async function run(mode, a, b) {
   await a.front(b);
   const original = await a.digest();
   const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom");
+  const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom" || kind === "field");
+
+  const empty = await a.ev('field("City").to');
+  await a.ev(`select(${empty - 1}, ${empty - 1})`);
+  for (const [key, delta] of [["ArrowRight", 0], ["ArrowRight", 1], ["ArrowLeft", 0], ["ArrowLeft", -1]]) {
+    const code = key === "ArrowRight" ? 39 : 37;
+    for (const type of ["keyDown", "keyUp"]) await a.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });
+    check(`${mode} ${key} reaches the ${delta === 0 ? "inside" : delta < 0 ? "left outside" : "right outside"} caret of an empty City`,
+      await a.ev("pm().state.selection.head") === empty + delta);
+  }
 
   // At their shared edge, a click still identifies one particular field.
   const clickLeadingEdge = async (word) => {
@@ -75,7 +89,7 @@ export async function run(mode, a, b) {
   await a.ev('select(field("Name").to, field("Name").to)');
   for (let i = 0; i < 3; i++) await backspace(a);
   const cleared = await a.ev('field("Name")');
-  check(`${mode} clearing a prefilled field keeps it addressable`, cleared?.text === "" && cleared.kinds.join() === "inline_atom", cleared);
+  check(`${mode} clearing a prefilled field keeps it addressable`, cleared?.text === "" && cleared.kinds.join() === "field", cleared);
   const caret = () => a.ev('({pos:pm().state.selection.head, name:field("Name"), country:field("Country")})');
   check(`${mode} clearing leaves the caret inside Name`, (await a.ev('pm().state.selection.head')) === cleared?.to, await caret());
   await backspace(a);
@@ -134,7 +148,7 @@ export async function run(mode, a, b) {
     for (let i = 0; i < 3; i++) await backspace(b);
     await a.front(b);
     const mine = await a.ev(`field("Product")`);
-    check(`${mode} this tab shows the placeholder again when the other tab empties the cell`, mine.placeholder && mine.kinds.every((kind) => kind === "inline_atom"), mine);
+    check(`${mode} this tab shows the placeholder again when the other tab empties the cell`, mine.placeholder && mine.kinds.every((kind) => kind === "inline_atom" || kind === "field"), mine);
   }
 
   for (const alias of ["City", "Notes", "Product"]) {
@@ -160,11 +174,12 @@ export async function run(mode, a, b) {
     check(`${mode} City: emptied after a deletion that began before it, the control shows its placeholder`, rest?.text === "lo" && !!emptied?.placeholder, [rest, emptied]);
     await undo(3);
 
-    for (const pos of [before.to - before.kinds.length, before.to]) {
+    {
+      const pos = before.to;
       await a.ev(`select(${pos}, ${pos}); key("Enter", { shiftKey: true })`); await a.paint();
       await a.send("Input.insertText", { text: "z" }); await a.paint();
       const after = await a.ev(`field("City")`);
-      check(`${mode} City: typing follows Shift+Enter at either edge of the placeholder inside the control`, after?.kinds.join() === "inline_atom,text" && after.text === "z", after);
+      check(`${mode} City: typing follows Shift+Enter inside the empty field`, after?.kinds.join() === "inline_atom,text" && after.text === "z", after);
       await undo(2);
     }
 
@@ -224,7 +239,7 @@ export async function run(mode, a, b) {
 
   for (const alias of ["City", "Notes", "Product"]) {
     const before = await a.ev(`field("${alias}")`);
-    const start = before.to - before.kinds.length;
+    const start = alias === "City" ? before.to : before.to - before.kinds.length;
     await a.ev(`select(${start}, ${start})`);
     for (const text of ["Ada", "!"]) {
       await a.send("Input.insertText", { text });

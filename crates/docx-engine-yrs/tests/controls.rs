@@ -1346,12 +1346,9 @@ fn a_named_field_edge_keeps_its_owner_after_reopening_a_comment() {
         "{field}"
     );
     let before = b.export().unwrap();
-    assert!(b
-        .apply(&Command::FillContentControl {
-            control: id,
-            fill: docx_engine::Fill::Text("New".into())
-        })
-        .is_err());
+    fill_text(&mut b, id, "New");
+    assert!(exported_control(&b.export().unwrap()).contains("New"));
+    b.undo().unwrap();
     assert_eq!(before, b.export().unwrap());
 }
 
@@ -1438,7 +1435,7 @@ fn a_cleared_commented_field_reopens_editable_with_its_own_formatting() {
     );
     let xml = part(&out, "word/document.xml");
     for marker in ["commentRangeStart", "commentRangeEnd", "commentReference"] {
-        assert_eq!(xml.matches(marker).count(), 1, "{xml}");
+        assert_eq!(xml.matches(marker).count(), 0, "{xml}");
     }
     assert_valid("retyped commented field", &out);
     reopened.undo().unwrap();
@@ -1562,4 +1559,231 @@ fn text_at_a_saved_comment_reference_uses_the_fields_formatting() {
         xml.contains("<w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Bob</w:t>"),
         "{xml}"
     );
+}
+
+#[test]
+fn an_empty_inline_field_has_an_inside_and_two_outside_positions() {
+    for (edge, expected) in [
+        ("before", false),
+        ("start", true),
+        ("end", true),
+        ("after", false),
+    ] {
+        let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
+        let id = control(r.view().unwrap(), "Name");
+        let at: Point =
+            serde_json::from_value(serde_json::json!({"field": id, "edge": edge})).unwrap();
+        let sticky = r.sticky(&at).unwrap().unwrap();
+        let resolved = r.resolve(&sticky.0, &sticky.1).unwrap().unwrap().1;
+        assert_eq!(r.sticky(&resolved).unwrap().unwrap(), sticky);
+        r.apply(&Command::InsertText {
+            at,
+            text: "X".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            exported_control(&r.export().unwrap()).contains(">X</w:t>"),
+            expected,
+            "{edge}"
+        );
+    }
+}
+
+#[test]
+fn undoing_one_of_two_field_removals_leaves_the_other_removal_in_effect() {
+    let bytes = with_body(INLINE);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    for r in [&mut a, &mut b] {
+        let node = control(r.view().unwrap(), "Name");
+        r.apply(&Command::RemoveNode { node }).unwrap();
+    }
+    sync(&mut a, &mut b);
+    a.undo().unwrap();
+    sync(&mut a, &mut b);
+    assert!(!part(&a.export().unwrap(), "word/document.xml").contains("<w:sdt>"));
+    b.undo().unwrap();
+    sync(&mut a, &mut b);
+    assert_eq!(a.export().unwrap(), bytes);
+}
+
+#[test]
+fn tracked_field_text_remains_editable_and_cancelable_after_reopening() {
+    let mut writer = Replica::seed(1, &with_body(INLINE)).unwrap();
+    let id = control(writer.view().unwrap(), "Name");
+    let point = Point::Before { before: id };
+    let by = docx_engine::Track {
+        author: "Ada".into(),
+        date: "2026-01-01T00:00:00Z".into(),
+    };
+    writer
+        .apply(&Command::ReplaceRange {
+            from: point,
+            to: point,
+            text: "Hello".into(),
+            track: Some(by.clone()),
+        })
+        .unwrap();
+    let saved = writer.export().unwrap();
+    let mut reopened = Replica::seed(2, &saved).unwrap();
+    assert_eq!(reopened.export().unwrap(), saved);
+    for r in [&mut writer, &mut reopened] {
+        let leaf = text_in(r.view().unwrap(), "Name");
+        r.apply(&Command::ReplaceRange {
+            from: at(leaf, 1),
+            to: at(leaf, 4),
+            text: "i".into(),
+            track: Some(by.clone()),
+        })
+        .unwrap();
+        let out = exported_control(&r.export().unwrap());
+        assert!(out.contains("Hio") && !out.contains("<w:del "), "{out}");
+    }
+}
+
+#[test]
+fn undo_restores_one_field_when_its_surviving_text_was_split_while_outside() {
+    let bytes = with_body(INLINE);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    let id = control(a.view().unwrap(), "Name");
+    a.apply(&Command::RemoveNode { node: id }).unwrap();
+    type_in(&mut b, "Name", "XY");
+    sync(&mut a, &mut b);
+    let leaf = text_node(b.view().unwrap(), "XY");
+    b.apply(&Command::SplitParagraph { at: at(leaf, 1) })
+        .unwrap();
+    sync(&mut a, &mut b);
+    let split = b.export().unwrap();
+    a.undo().unwrap();
+    sync(&mut a, &mut b);
+    let restored = a.export().unwrap();
+    assert_eq!(
+        part(&restored, "word/document.xml")
+            .matches("<w:sdt>")
+            .count(),
+        1
+    );
+    let xml = exported_control(&restored);
+    assert!(
+        xml.contains(">X</w:t>") && xml.contains(">Y</w:t>"),
+        "{xml}"
+    );
+    assert_eq!(
+        Replica::join(3, &bytes, &b.save())
+            .unwrap()
+            .export()
+            .unwrap(),
+        restored
+    );
+    a.redo().unwrap();
+    sync(&mut a, &mut b);
+    assert_eq!(a.export().unwrap(), split);
+}
+
+#[test]
+fn an_imported_field_comment_keeps_its_xml_and_thread_until_the_text_is_removed() {
+    let mut writer = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut writer, "Name", "Ada");
+    let leaf = text_in(writer.view().unwrap(), "Name");
+    writer.apply(&comment(at(leaf, 0), at(leaf, 3))).unwrap();
+    writer
+        .apply(&Command::ReplyToComment {
+            comment: "0".into(),
+            text: "Acknowledged".into(),
+            by: docx_engine::Track {
+                author: "Lin".into(),
+                date: "2026-01-01T00:00:00Z".into(),
+            },
+            initials: None,
+            id: Some(2),
+        })
+        .unwrap();
+    let bytes = writer.export().unwrap();
+    let main = part(&bytes, "word/document.xml");
+    let reference = r#"<w:r><w:commentReference w:id="0"/></w:r>"#;
+    assert!(main.contains(reference), "{main}");
+    let main = main
+        .replace(reference, "")
+        .replacen("</w:p>", &format!("{reference}</w:p>"), 1);
+    let saved = rewrite(&bytes, "word/document.xml", Some(main.as_bytes()));
+    let mut r = Replica::seed(2, &saved).unwrap();
+    let untouched = r.export().unwrap();
+    assert_eq!(part(&untouched, "word/document.xml"), main);
+    empty(&mut r, "Name");
+    let cleared = r.export().unwrap();
+    assert!(!part(&cleared, "word/document.xml").contains("commentReference"));
+    assert!(!part(&cleared, "word/comments.xml").contains("Acknowledged"));
+    assert!(!part(&cleared, "word/commentsExtended.xml").contains("paraId="));
+    assert_eq!(r.view().unwrap().export().unwrap(), cleared);
+    r.undo().unwrap();
+    assert_eq!(r.export().unwrap(), saved);
+}
+
+#[test]
+fn a_linked_field_reopens_and_accepts_the_same_edit() {
+    let mut writer =
+        Replica::seed(1, &with_body(&INLINE.replace("<w:text/>", "<w:richText/>"))).unwrap();
+    type_in(&mut writer, "Name", "Ada");
+    let leaf = text_in(writer.view().unwrap(), "Name");
+    writer
+        .apply(&Command::SetLink {
+            from: at(leaf, 0),
+            to: at(leaf, 3),
+            target: Some("https://example.org".into()),
+        })
+        .unwrap();
+    let saved = writer.export().unwrap();
+    let mut reopened = Replica::seed(2, &saved).unwrap();
+    for r in [&mut writer, &mut reopened] {
+        let leaf = text_in(r.view().unwrap(), "Name");
+        r.apply(&Command::InsertText {
+            at: at(leaf, 1),
+            text: "X".into(),
+        })
+        .unwrap();
+        let bytes = r.export().unwrap();
+        let field = exported_control(&bytes);
+        assert!(
+            field.contains("<w:hyperlink") && field.contains("AXda"),
+            "{field}"
+        );
+        assert_eq!(r.view().unwrap().export().unwrap(), bytes);
+    }
+}
+
+#[test]
+fn retyping_beside_a_tracked_field_deletion_preserves_formatting_after_reopen() {
+    let mut writer = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut writer, "Name", "Ada");
+    let leaf = text_in(writer.view().unwrap(), "Name");
+    writer
+        .apply(&Command::ReplaceRange {
+            from: at(leaf, 0),
+            to: at(leaf, 3),
+            text: String::new(),
+            track: Some(docx_engine::Track {
+                author: "Bob".into(),
+                date: "2026-01-01T00:00:00Z".into(),
+            }),
+        })
+        .unwrap();
+    let bytes = writer.export().unwrap();
+    let mut reopened = Replica::seed(2, &bytes).unwrap();
+    for r in [&mut writer, &mut reopened] {
+        let field = control(r.view().unwrap(), "Name");
+        r.apply(&Command::InsertText {
+            at: Point::Field {
+                field,
+                edge: docx_engine::FieldEdge::End,
+            },
+            text: "X".into(),
+        })
+        .unwrap();
+        let xml = exported_control(&r.export().unwrap());
+        assert!(
+            xml.contains(r#"<w:rPr><w:b/></w:rPr><w:t xml:space="preserve">X</w:t>"#),
+            "{xml}"
+        );
+    }
 }

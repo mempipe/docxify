@@ -199,7 +199,8 @@ impl Document {
             NodeKind::ContentControl { .. } => {
                 node.support == Support::Editable && self.paragraph_of(id).is_some()
             }
-            _ => self.made_insertion(id),
+            NodeKind::Revision(ref r) => node.support == Support::Editable && r.change == "ins",
+            _ => false,
         }
     }
 
@@ -215,6 +216,29 @@ impl Document {
 
     pub(crate) fn locate(&self, at: Point) -> Result<Loc, EditError> {
         match at {
+            Point::Field { field, edge } => {
+                use crate::FieldEdge::*;
+                if !matches!(self.attached(field)?.kind, NodeKind::ContentControl { .. })
+                    || self.paragraph_of(field).is_none()
+                {
+                    return Err(EditError::Refused {
+                        node: field,
+                        reason: "needs an inline content control",
+                    });
+                }
+                match edge {
+                    Before => self.locate(Point::Before { before: field }),
+                    After => self.locate(Point::After { after: field }),
+                    Start | End => Ok(Loc::Child(
+                        field,
+                        if edge == End {
+                            self.n(field).children.len()
+                        } else {
+                            0
+                        },
+                    )),
+                }
+            }
             Point::Text { node, offset } => {
                 self.attached(node)?;
                 let len = self.text_len(node)?;

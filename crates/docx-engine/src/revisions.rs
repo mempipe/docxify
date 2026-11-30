@@ -42,20 +42,21 @@ pub(crate) fn check_track(track: &Track) -> Result<(), EditError> {
     Ok(())
 }
 
-impl Document {
-    /// The tracked change a command made, if `id` is one.
-    pub(crate) fn made_revision(&self, id: NodeId) -> Option<&RevisionInfo> {
-        let node = self.n(id);
-        match &node.kind {
-            NodeKind::Revision(info) if node.made.is_some() => Some(info),
-            _ => None,
+impl RevisionInfo {
+    pub(crate) fn insertion_track(&self) -> Option<Track> {
+        if self.change != "ins" {
+            return None;
         }
+        let track = Track {
+            author: self.author.clone()?,
+            date: self.date.clone()?,
+        };
+        check_track(&track).ok()?;
+        Some(track)
     }
+}
 
-    pub(crate) fn made_insertion(&self, id: NodeId) -> bool {
-        self.made_revision(id).is_some_and(|r| r.change == "ins")
-    }
-
+impl Document {
     /// Whether a paragraph's mark records a change a command made.
     pub(crate) fn made_mark(&self, id: NodeId) -> bool {
         matches!(&self.n(id).kind, NodeKind::Paragraph(p) if p.mark_revision.is_some())

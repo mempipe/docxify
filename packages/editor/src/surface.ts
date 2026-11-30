@@ -30,7 +30,7 @@ import { FontResolver, installed } from "./fonts.ts";
 import { caretX, extent, type Line, offsetAt } from "./lines.ts";
 import { ARROW_WIDTH, type Balloon, BALLOON_FONT, markup, MARKUP_WIDTH, NO_MARKUP } from "./markup.ts";
 import { CanvasMeasurer } from "./measure.ts";
-import { schema, typedIn } from "./model.ts";
+import { typedIn } from "./model.ts";
 import { formatNumber } from "./numbering.ts";
 import { type Fragment, type Page, Paginator } from "./paginate.ts";
 import { type Caret, PAINT_CSS, Painter, type Rect } from "./paint.ts";
@@ -801,16 +801,12 @@ export class Surface {
     return { story: this.story(fragment.story!), pos: fragment.paragraph.start! + offset, bias };
   }
 
-  private select(story: Edited, anchor: number, head: number, bias: Bias = 1, field?: string) {
+  private select(story: Edited, anchor: number, head: number, bias: Bias = 1) {
     const { view } = story;
     const { doc } = view.state;
     const selection = TextSelection.create(doc, Math.min(anchor, doc.content.size), Math.min(head, doc.content.size));
     this.bias = bias;
     const tr = view.state.tr.setSelection(selection);
-    const next = selection.$head.nodeAfter;
-    if (field && selection.empty && next && schema.marks.in_control.isInSet(next.marks)?.attrs.id === field) {
-      tr.setStoredMarks(next.marks);
-    }
     view.dispatch(tr.scrollIntoView());
   }
 
@@ -854,13 +850,9 @@ export class Surface {
       const $pos = doc.resolve(target.pos);
       this.select(story, $pos.start(), $pos.end());
     } else {
-      // A placeholder occupies one position. Its trailing edge names the
-      // clicked field even where two fields share a caret.
-      const next = doc.resolve(target.pos).nodeAfter;
-      const pos = !event.shiftKey && clicked && next?.type.name === "inline_atom"
-        && next.attrs.id === clicked.dataset.control && typedIn(next.attrs.node) ? target.pos + 1 : target.pos;
+      const pos = target.pos;
       const anchor = event.shiftKey ? story.view.state.selection.anchor : pos;
-      this.select(story, anchor, pos, target.bias, clicked?.dataset.control);
+      this.select(story, anchor, pos, target.bias);
     }
 
     const anchor = story.view.state.selection.anchor;
@@ -927,7 +919,10 @@ export class Surface {
   private word(doc: PMNode, pos: number): [number, number] {
     const $pos = doc.resolve(pos);
     const start = $pos.start();
-    const text = doc.textBetween(start, $pos.end(), undefined, "￼");
+    let text = "";
+    $pos.parent.forEach((child) => {
+      text += child.isText ? child.text : " ".repeat(child.nodeSize);
+    });
     for (const { index, segment } of words.segment(text)) {
       if (start + index <= pos && pos <= start + index + segment.length && segment.trim()) {
         return [start + index, start + index + segment.length];

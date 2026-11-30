@@ -90,6 +90,12 @@ export const schema = new Schema({
       attrs: { id: {} },
       toDOM: (node) => ["div", { "data-node": node.attrs.id }, 0],
     },
+    field: {
+      group: "inline", inline: true, content: "(text | inline_atom)*", selectable: false,
+      attrs: { id: {}, prompt: { default: null } },
+      toDOM: (node) => ["span", { class: "field", "data-node": node.attrs.id }, 0],
+      parseDOM: [{ tag: "span.field[data-node]", getAttrs: (dom) => ({ id: dom.dataset.node }) }],
+    },
     block_atom: { group: "block", atom: true, selectable: false, attrs: { id: {}, node: {} }, toDOM: atomDOM("div") },
     inline_atom: {
       group: "inline",
@@ -105,12 +111,6 @@ export const schema = new Schema({
   // typing. Without them such text would lose its leaf and could be credited
   // to a neighbouring text node.
   marks: {
-    // Text of a content control people type in, inside a paragraph.
-    in_control: {
-      attrs: { id: {} },
-      toDOM: (mark) => ["span", { "data-node": mark.attrs.id, class: "control" }, 0],
-      parseDOM: [{ tag: "span.control[data-node]", getAttrs: (dom) => ({ id: dom.dataset.node }) }],
-    },
     link: {
       attrs: { id: {}, target: { default: null } },
       toDOM: (mark) => ["a", { "data-node": mark.attrs.id, title: mark.attrs.target ?? "" }, 0],
@@ -179,13 +179,12 @@ export function blocks() {
   const inline = (node: InspectNode, outer: readonly Mark[], out: PMNode[]) => {
     const kids = (m: readonly Mark[]) => node.children?.forEach((c) => inline(c, m, out));
     switch (node.type) {
-      // An empty field occupies one caret position, including when it shows a prompt.
       case "content_control": {
-        if (!typedIn(node) || node.placeholder) break;
-        const start = out.length;
-        kids(marks.in_control.create({ id: node.id }).addToSet(outer));
-        if (out.length > start) return;
-        break;
+        if (!typedIn(node)) break;
+        const value: PMNode[] = [];
+        if (!node.placeholder) node.children?.forEach((child) => inline(child, outer, value));
+        out.push(nodes.field.create({ id: node.id, prompt: value.length ? null : node }, value));
+        return;
       }
       case "run":
         return kids(marks.run.create({ info: info(node) }).addToSet(outer));

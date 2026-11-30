@@ -96,6 +96,9 @@ fn restructure(
         if let Some(owner) = owner {
             let mut runs = Vec::new();
             collect(base, owner, owner, &mut runs);
+            if !view.comments.prepare_paragraph(base, owner, &mut runs) {
+                return Ok(false);
+            }
             seeded.insert(owner, runs);
         } else if shape.cells.contains_key(&strand.key) {
             cells.insert(strand.key.as_str());
@@ -108,7 +111,10 @@ fn restructure(
     let reading = |strands: &[Strand]| Reading::from_strands(strands.iter().map(|s| (s, None)));
     let (old_units, new_units) = (reading(old)?, reading(new)?);
     let end = start + old_units.len();
-    let (before, after) = (group(&old_units)?, group(&new_units)?);
+    let (before, after) = (
+        group(&old_units, &previous.state)?,
+        group(&new_units, &view.state)?,
+    );
     let within = |id| {
         seeded.contains_key(&id)
             || base
@@ -137,6 +143,7 @@ fn restructure(
                 Inline::Char(c) => c.basis.is_none_or(based) && c.source_text.is_none_or(within),
                 Inline::Source { node, basis, .. } => within(*node) && within(*basis),
                 Inline::Object { basis, .. } => basis.is_none_or(based),
+                Inline::FieldEdge { id, .. } => within(*id),
                 Inline::HiddenBoundary => false,
             })
     };
@@ -257,6 +264,7 @@ fn restructure(
     let delta = new_units.len() as isize - old_units.len() as isize;
     for map in [
         &mut view.places.texts,
+        &mut view.places.fields,
         &mut view.places.runs,
         &mut view.places.items,
         &mut view.places.paragraphs,

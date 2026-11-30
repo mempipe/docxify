@@ -332,7 +332,7 @@ impl Document {
                 | NodeKind::Break { .. } => continue,
                 NodeKind::Marker { element, .. }
                     if self.n(id).support == Support::Editable
-                        && self.n(inside).made.is_some()
+                        && (self.n(inside).made.is_some() || self.paragraph_of(id).is_some())
                         && matches!(
                             local(element),
                             "commentRangeStart" | "commentRangeEnd" | "commentReference"
