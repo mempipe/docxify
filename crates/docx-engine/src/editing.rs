@@ -1963,7 +1963,8 @@ impl Working {
         let range = at..at + len;
         let mut crosses_mark = false;
         for unit in units.range(range.clone()) {
-            if let Some(Inline::FieldEdge { id, end }) = inline_of(unit)? {
+            let inline = inline_of(unit)?;
+            if let Some(Inline::FieldEdge { id, end }) = inline {
                 if !self.built()?.places.fields.contains_key(&id) {
                     continue;
                 }
@@ -1988,7 +1989,7 @@ impl Working {
                     self.base.check_source_mark(like)?;
                 }
             }
-            if let Some(Inline::Source { node, .. }) = inline_of(unit)? {
+            if let Some(Inline::Source { node, .. }) = inline {
                 let source = self.base.n(node);
                 // Empty editable XML is carried whole for round-trip fidelity.
                 // It contains no protected text to validate when replacing a range.
