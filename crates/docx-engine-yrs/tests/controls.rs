@@ -1944,6 +1944,37 @@ fn editing_the_label_after_field_removal_redraws_only_its_paragraph() {
 }
 
 #[test]
+fn a_tracked_replacement_entering_plain_text_uses_the_destination_run() {
+    let source = INLINE
+        .replace("<w:showingPlcHdr/>", "")
+        .replace(r#"<w:rStyle w:val="PlaceholderText"/>"#, "<w:i/>")
+        .replace("Type here", "Paris");
+    let mut r = Replica::seed(1, &with_body(&source)).unwrap();
+    let label = text_node(r.view().unwrap(), "Name: ");
+    let value = text_node(r.view().unwrap(), "Paris");
+    r.apply(&Command::ReplaceRange {
+        from: at(label, 4),
+        to: at(value, 2),
+        text: "X".into(),
+        track: Some(docx_engine::Track {
+            author: "Lin".into(),
+            date: "2026-01-01T00:00:00Z".into(),
+        }),
+    })
+    .unwrap();
+    let out = r.export().unwrap();
+    let field = exported_control(&out);
+    for value in ["X", "ris"] {
+        let before = field.split_once(&format!(">{value}</w:t>")).unwrap().0;
+        assert!(
+            before.rsplit_once("<w:r>").unwrap().1.contains("<w:i/>"),
+            "{field}"
+        );
+    }
+    assert_eq!(r.view().unwrap().export().unwrap(), out);
+}
+
+#[test]
 fn a_comment_expires_only_when_its_text_was_selected_within_one_control() {
     let left = "<w:p><w:r><w:t>Left</w:t></w:r></w:p>";
     let right = "<w:p><w:r><w:t>Right</w:t></w:r></w:p>";

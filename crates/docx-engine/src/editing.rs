@@ -2602,12 +2602,24 @@ impl Working {
         if a > b {
             return Err(unsupported("names a range that ends before it starts"));
         }
-        if !self
-            .positions
-            .reading()?
+        let units = self.positions.reading()?;
+        if !units
             .range(a..b)
-            .any(|u| matches!(&u.content,Content::Item{kind,..} if kind==SCOPE))
+            .any(|u| matches!(&u.content, Content::Item {kind, ..} if kind == SCOPE))
         {
+            // Tracked text lands at the end of a replacement. When it crosses into
+            // a plain-text field, that field supplies the run properties.
+            let view = self.built()?;
+            let basis = if tracked
+                && view.field_at(b).is_some_and(|id| {
+                    view.document.n(id).kind.plain_text_multiline().is_some()
+                        && view.field_at(a) != Some(id)
+                }) {
+                let (_, destination) = self.insertion(to).map_err(unsupported)?;
+                self.named_basis(&units, b, destination)?
+            } else {
+                basis
+            };
             return Ok((a, b, basis));
         }
         if tracked {
