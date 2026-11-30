@@ -1870,6 +1870,37 @@ fn a_link_cannot_be_added_to_plain_control_text() {
 }
 
 #[test]
+fn a_link_cannot_span_the_typing_position_of_an_empty_plain_text_field() {
+    let bytes = with_body(INLINE);
+    let mut r = Replica::seed(1, &bytes).unwrap();
+    let doc = r.view().unwrap();
+    let label = text_node(doc, "Name: ");
+    let after = text_node(doc, " today.");
+    let field = control(doc, "Name");
+    let link = |from, to| Command::SetLink {
+        from,
+        to,
+        target: Some("https://example.org".into()),
+    };
+    for (from, to) in [
+        (at(label, 2), at(after, 2)),
+        (at(label, 2), Point::Start { start: field }),
+        (Point::End { end: field }, at(after, 2)),
+    ] {
+        let error = r.apply(&link(from, to)).unwrap_err();
+        assert!(
+            error.to_string().contains("cannot contain a hyperlink"),
+            "{error}"
+        );
+        assert_eq!(r.export().unwrap(), bytes);
+    }
+    r.apply(&link(at(label, 2), Point::Before { before: field }))
+        .unwrap();
+    r.apply(&link(Point::After { after: field }, at(after, 2)))
+        .unwrap();
+}
+
+#[test]
 fn editing_the_label_after_field_removal_redraws_only_its_paragraph() {
     let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
     let id = control(r.view().unwrap(), "Name");

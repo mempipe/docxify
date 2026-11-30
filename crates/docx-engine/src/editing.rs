@@ -1049,6 +1049,7 @@ impl View {
         &self,
         ranges: &[std::ops::Range<usize>],
         paragraphs: &[NodeId],
+        include_field_edges: bool,
     ) -> (Vec<std::ops::Range<usize>>, Vec<usize>) {
         let mut ordinary = Vec::new();
         let mut marks = Vec::new();
@@ -1075,17 +1076,23 @@ impl View {
                 if self.document.n(id).kind.plain_text_multiline().is_none() {
                     continue;
                 }
-                let Some((at, size)) = self.places.field_value(&id) else {
+                let Some(&(open, len)) = self.places.fields.get(&id) else {
                     continue;
                 };
-                if size == 0 || at >= range.end || at + size <= start {
+                // A link across either edge can cover a concurrent insertion there.
+                let (at, end) = if include_field_edges {
+                    (open, open + len)
+                } else {
+                    (open + 1, open + len - 1)
+                };
+                if at == end || at >= range.end || end <= start {
                     continue;
                 }
                 if start < at {
                     ordinary.push(start..at);
                 }
-                marks.push(at - 1);
-                start = (at + size).min(range.end);
+                marks.push(open);
+                start = end.min(range.end);
             }
             if start < range.end {
                 ordinary.push(start..range.end);
@@ -2959,7 +2966,12 @@ impl Working {
                 if ranges.is_empty() {
                     return Err(unsupported("the range is empty or ends before it starts"));
                 }
-                if target.is_some() && !view.formatting_targets(&ranges, &paragraphs).1.is_empty() {
+                if target.is_some()
+                    && !view
+                        .formatting_targets(&ranges, &paragraphs, true)
+                        .1
+                        .is_empty()
+                {
                     return Err(unsupported(
                         "a plain-text content control cannot contain a hyperlink",
                     ));
@@ -3158,7 +3170,7 @@ impl Working {
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
                 let ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
-                let (ordinary, plain) = view.formatting_targets(&ranges, &paragraphs);
+                let (ordinary, plain) = view.formatting_targets(&ranges, &paragraphs, false);
                 let mut writes = Vec::new();
                 for (key, plain_key, wanted) in [
                     (BOLD, PLAIN_BOLD, format.bold),
