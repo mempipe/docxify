@@ -196,7 +196,9 @@ impl Document {
         if matches!(lock.as_deref(), Some("contentLocked" | "sdtContentLocked")) {
             return refuse(id, "it is locked against editing");
         }
-        if self.n(id).children.is_empty() {
+        if self.n(id).children.is_empty()
+            && !(node.support == Support::Editable && self.paragraph_of(id).is_some())
+        {
             return refuse(id, "it holds no content to replace");
         }
         if let Some(reason) = self.content_refusal(id) {
@@ -328,6 +330,16 @@ impl Document {
                 | NodeKind::Text { .. }
                 | NodeKind::Tab
                 | NodeKind::Break { .. } => continue,
+                NodeKind::Marker { element, .. }
+                    if self.n(id).support == Support::Editable
+                        && self.n(inside).made.is_some()
+                        && matches!(
+                            local(element),
+                            "commentRangeStart" | "commentRangeEnd" | "commentReference"
+                        ) =>
+                {
+                    continue
+                }
                 NodeKind::Marker { element, .. }
                     if matches!(local(element), "proofErr" | "lastRenderedPageBreak") =>
                 {

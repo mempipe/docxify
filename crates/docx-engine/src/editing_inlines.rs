@@ -248,6 +248,17 @@ impl<'a> InlineWriter<'a> {
                     }
                     places.items.insert(source, (unit, 1));
                     let original = self.base.n(source);
+                    if original.support == Support::Editable
+                        && matches!(
+                            original.kind,
+                            NodeKind::ContentControl {
+                                placeholder: false,
+                                ..
+                            }
+                        )
+                    {
+                        document.arrange(source, &[]).map_err(unbuilt)?;
+                    }
                     if matches!(original.kind, NodeKind::Run(_))
                         && original.children.is_empty()
                         && original.support == Support::Editable

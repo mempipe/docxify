@@ -441,6 +441,7 @@ fn control_placeholders() -> String {
             cell(&p("Product")),
             sdt("Product", 203, &cell(&format!("<w:p>{pieces}</w:p>"))),
         ),
+        format!(r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:tag w:val="name"/><w:id w:val="204"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt>{}</w:p>"#, sdt("Country", 205, &placeholder("Enter a country."))),
         p("After the form."),
     ]
     .concat()

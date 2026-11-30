@@ -53,6 +53,43 @@ export async function run(mode, a, b) {
   const notice = () => a.ev(`document.getElementById("notice").textContent`);
   const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom");
 
+  // At their shared edge, a click still identifies one particular field.
+  const clickLeadingEdge = async (word) => {
+    const [x, y] = await a.ev(`(() => {
+      const e = [...document.querySelectorAll(".pages .line > span")].find(s => s.textContent.includes(${JSON.stringify(word)}));
+      e.scrollIntoView({ block: "center" });
+      const r = e.getBoundingClientRect();
+      return [r.left + 1, r.top + r.height / 2];
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  };
+  await clickLeadingEdge("country");
+  await a.send("Input.insertText", { text: "UK" }); await a.paint();
+  check(`${mode} clicking Country fills Country and preserves Name`, (await a.ev('field("Country")')).text === "UK" && (await a.ev('field("Name")')).text === "Ada");
+  await clickLeadingEdge("UK");
+  await a.send("Input.insertText", { text: "X" }); await a.paint();
+  check(`${mode} the leading edge of a filled Country still belongs to Country`, (await a.ev('field("Country")')).text === "XUK" && (await a.ev('field("Name")')).text === "Ada");
+  await a.ev('key("z", { metaKey: true })'); await a.paint();
+  await a.ev('key("z", { metaKey: true })'); await a.paint();
+
+  await a.ev('select(field("Name").to, field("Name").to)');
+  for (let i = 0; i < 3; i++) await backspace(a);
+  const cleared = await a.ev('field("Name")');
+  check(`${mode} clearing a prefilled field keeps it addressable`, cleared?.text === "" && cleared.kinds.join() === "inline_atom", cleared);
+  const caret = () => a.ev('({pos:pm().state.selection.head, name:field("Name"), country:field("Country")})');
+  check(`${mode} clearing leaves the caret inside Name`, (await a.ev('pm().state.selection.head')) === cleared?.to, await caret());
+  await backspace(a);
+  check(`${mode} Backspace in the empty field removes the field`, (await a.ev('field("Name")')) === null, await caret());
+  for (let i = 0; i < 4; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+
+  await a.ev('select(field("Name").to - 3, field("Name").to)');
+  for (const type of ["keyDown", "keyUp"]) await a.send("Input.dispatchKeyEvent", { type, key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 });
+  await a.paint();
+  check(`${mode} deleting exactly the value keeps the field`, (await a.ev('field("Name")'))?.text === "");
+  await a.send("Input.insertText", { text: "Bob" }); await a.paint();
+  check(`${mode} retyping fills the same Name field`, (await a.ev('field("Name")'))?.text === "Bob", await caret());
+  for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
+
   for (const [alias, word] of [["City", "city"], ["Notes", "notes"], ["Product", "product"]]) {
     const before = await a.ev(`field("${alias}")`);
     check(`${mode} ${alias}: the placeholder is drawn, and is not text to edit`, before.placeholder && atoms(before), before);

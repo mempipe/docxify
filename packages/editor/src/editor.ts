@@ -39,7 +39,7 @@ import {
   type Transaction,
 } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, removedRevision, schema } from "./model.ts";
+import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, removedRevision, schema, typedIn } from "./model.ts";
 import type { Resolution, Command, EffectiveRun, Fill, InspectNode, NodeId, Pages, Point, Settings, Splice, Style, Track } from "./types.ts";
 
 const STRUCTURE =
@@ -274,6 +274,9 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
   }
   if (paragraph.type !== schema.nodes.paragraph) return null;
   const [first, second] = after ? [$pos.nodeAfter, $pos.nodeBefore] : [$pos.nodeBefore, $pos.nodeAfter];
+  if (first?.type === schema.nodes.inline_atom && typedIn(first.attrs.node)) {
+    return after ? { before: first.attrs.id } : { after: first.attrs.id };
+  }
   const leaf = leafOf(first) ?? leafOf(second);
   if (leaf) {
     let offset = 0;
@@ -291,6 +294,23 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
   // Text without a leaf is mid-composition and not in the engine yet.
   if (nodeBefore.isText) return null;
   return { after: nodeBefore.attrs.id };
+}
+
+/** At a shared edge ProseMirror keeps the clicked field’s marks for the next insertion. */
+function caretPoint($pos: ResolvedPos, field?: NodeId): Point | null {
+  const next = $pos.nodeAfter;
+  const useNext = !!field && !!next && schema.marks.in_control.isInSet(next.marks)?.attrs.id === field;
+  return pointAt($pos, useNext);
+}
+
+function rangePoints($from: ResolvedPos, $to: ResolvedPos, field?: NodeId): [Point | null, Point | null] {
+  if ($from.pos !== $to.pos) return [pointAt($from, true), pointAt($to)];
+  const point = caretPoint($from, field);
+  return [point, point];
+}
+
+function fieldAtCaret(state: EditorState): NodeId | undefined {
+  return schema.marks.in_control.isInSet(state.storedMarks ?? [])?.attrs.id;
 }
 
 /** Build the slice shared by the plain-text and HTML clipboard writers. */
@@ -350,7 +370,7 @@ function dated(author: string, nodes: (PMNode | null | undefined)[]): string {
  * of one paragraph. Null if nothing changed, and why not if it is not one.
  * `caret` is where the caret is in `after`.
  */
-export function textChange(before: PMNode, after: PMNode, caret: number): (Span & { text: string }) | string | null {
+export function textChange(before: PMNode, after: PMNode, caret: number, field?: NodeId): (Span & { text: string }) | string | null {
   const range = changedRange(before, after, caret);
   if (range == null) return null;
   const { start, endA, endB } = range;
@@ -361,8 +381,7 @@ export function textChange(before: PMNode, after: PMNode, caret: number): (Span 
   let text = true;
   added.forEach((node) => void (text &&= node.isText));
   if (!text) return ORDER;
-  const from = pointAt($from, endA > start);
-  const to = pointAt($to);
+  const [from, to] = rangePoints($from, $to, field);
   if (!from || !to) return STRUCTURE;
   return { from, to, at: [start, endA], text: added.textBetween(0, added.size) };
 }
@@ -809,8 +828,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
    */
   const replace = (state: EditorState, text: string, start = state.selection.from, stop = state.selection.to): boolean => {
     const [$from, $to] = [state.doc.resolve(start), state.doc.resolve(stop)];
-    const from = pointAt($from, start !== stop);
-    const to = pointAt($to);
+    const [from, to] = rangePoints($from, $to, fieldAtCaret(state));
     if (!from || !to) return false;
     insert({ command: "replace_range", from, to, text }, $to);
     return true;
@@ -906,9 +924,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   const comment =
     (text: string, by: Track): PMCommand =>
     (state) => {
-      const { $from, $to, empty } = state.selection;
-      const from = pointAt($from, !empty);
-      const to = pointAt($to);
+      const { $from, $to } = state.selection;
+      const [from, to] = rangePoints($from, $to, fieldAtCaret(state));
       if (from && to) return apply([{ command: "add_comment", from, to, text, by }]);
       events.refused(UNPLACED);
       return false;
@@ -955,8 +972,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (!untracked()) return true;
       const selection = TextSelection.create(state.doc, range.anchor, range.head);
       const { $from, $to, empty } = selection;
-      const from = pointAt($from, !empty);
-      const to = pointAt($to);
+      const [from, to] = rangePoints($from, $to, fieldAtCaret(state));
       if (!from || !to) {
         events.refused(UNPLACED);
         return true;
@@ -1006,8 +1022,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   /** Replaces `from`..`to` of the view with `text` as a tracked change, if the engine has names for both ends. */
   const typed = (from: number, to: number, text: string, back = false): boolean => {
     const { doc } = view.state;
-    const start = pointAt(doc.resolve(from), from !== to);
-    const end = pointAt(doc.resolve(to));
+    const [start, end] = rangePoints(doc.resolve(from), doc.resolve(to), fieldAtCaret(view.state));
     if (!start || !end) return false;
     track(doc, { from: start, to: end, at: [from, to] }, text, back);
     return true;
@@ -1079,7 +1094,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   /** A change the browser made, such as an IME's, as one tracked change. */
   const settleTracked = (next: EditorState) => {
-    const change = textChange(synced, next.doc, next.selection.head);
+    const change = textChange(synced, next.doc, next.selection.head, fieldAtCaret(view.state));
     if (change === null) return view.updateState(next);
     if (typeof change === "string") {
       events.refused(change);
@@ -1094,7 +1109,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   const settle = (next: EditorState) => {
     if (session.tracking) return settleTracked(next);
-    const change = textChange(synced, next.doc, next.selection.head);
+    const change = textChange(synced, next.doc, next.selection.head, fieldAtCaret(view.state));
     try {
       if (typeof change === "string") throw new Error(change);
       if (change) session.apply([{ command: "replace_range", from: change.from, to: change.to, text: change.text }]);
@@ -1103,12 +1118,19 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (!view.state.doc.eq(synced)) redraw();
       return;
     }
+    const field = change && !change.text && schema.marks.in_control.isInSet(synced.resolve(change.at[1]).nodeBefore?.marks ?? []);
     view.updateState(next);
     synced = next.doc;
     session.record(editor);
     // The engine answers a change by drawing what it changed. Where it drew
     // nothing, it changed nothing, and the view goes back to what it holds.
     if (change && view.state === next) redraw();
+    if (field) {
+      const { $head } = view.state.selection;
+      if ($head.nodeAfter?.type === schema.nodes.inline_atom && $head.nodeAfter.attrs.id === field.attrs.id) {
+        placeCaret($head.pos + 1);
+      }
+    }
   };
 
   /** Enter and Shift+Enter: split the paragraph, or break the line, at the caret. */
@@ -1131,7 +1153,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         return true;
       }
       const { $from } = view.state.selection;
-      const at = pointAt($from);
+      const at = caretPoint($from, fieldAtCaret(state));
       if (at) insert({ command, at }, $from);
       return true;
     };

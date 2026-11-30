@@ -179,10 +179,14 @@ export function blocks() {
   const inline = (node: InspectNode, outer: readonly Mark[], out: PMNode[]) => {
     const kids = (m: readonly Mark[]) => node.children?.forEach((c) => inline(c, m, out));
     switch (node.type) {
-      // A control that shows its placeholder is one item, as it is to the engine.
-      case "content_control":
+      // An empty field occupies one caret position, including when it shows a prompt.
+      case "content_control": {
         if (!typedIn(node) || node.placeholder) break;
-        return kids(marks.in_control.create({ id: node.id }).addToSet(outer));
+        const start = out.length;
+        kids(marks.in_control.create({ id: node.id }).addToSet(outer));
+        if (out.length > start) return;
+        break;
+      }
       case "run":
         return kids(marks.run.create({ info: info(node) }).addToSet(outer));
       case "hyperlink":

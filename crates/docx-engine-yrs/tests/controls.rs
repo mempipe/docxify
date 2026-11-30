@@ -1281,3 +1281,140 @@ fn a_comment_on_control_text_goes_with_its_text_in_a_row_of_the_file_and_in_a_ne
         assert!(a.export().unwrap() == commented, "inserted row: {inserted}");
     }
 }
+
+#[test]
+fn clearing_and_retyping_a_saved_inline_value_keeps_its_field() {
+    for kind in ["<w:text/>", "<w:richText/>"] {
+        let source = INLINE.replace("<w:text/>", &format!(r#"<w:tag w:val="name"/>{kind}"#));
+        let mut a = Replica::seed(1, &with_body(&source)).unwrap();
+        type_in(&mut a, "Name", "Ada");
+        let saved = a.export().unwrap();
+        let mut b = Replica::seed(2, &saved).unwrap();
+        empty(&mut b, "Name");
+        let cleared = b.export().unwrap();
+        let field = exported_control(&cleared);
+        assert!(
+            field.contains(r#"<w:tag w:val="name"/>"#) && field.contains(r#"<w:id w:val="9"/>"#)
+        );
+        assert!(!field.contains("Ada") && !field.contains("showingPlcHdr"));
+        let mut reopened = Replica::seed(3, &cleared).unwrap();
+        for r in [&mut b, &mut reopened] {
+            type_in(r, "Name", "Bob");
+            assert_valid("retyped saved field", &r.export().unwrap());
+            assert!(exported_control(&r.export().unwrap()).contains(">Bob</w:t>"));
+            r.undo().unwrap();
+            let id = control(r.view().unwrap(), "Name");
+            r.apply(&Command::RemoveNode { node: id }).unwrap();
+            assert!(!part(&r.export().unwrap(), "word/document.xml").contains("<w:sdt>"));
+        }
+    }
+}
+
+#[test]
+fn replacing_at_a_named_labels_end_leaves_the_adjacent_prompt_alone() {
+    let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+    let node = text_node(a.view().unwrap(), "Name: ");
+    a.apply(&Command::ReplaceText {
+        node,
+        range: Some(docx_engine::TextRange { start: 6, end: 6 }),
+        text: "X".into(),
+    })
+    .unwrap();
+    let out = a.export().unwrap();
+    assert!(part(&out, "word/document.xml").contains("Name: X</w:t>"));
+    assert!(exported_control(&out).contains("showingPlcHdr"));
+}
+
+#[test]
+fn a_named_field_edge_keeps_its_owner_after_reopening_a_comment() {
+    let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut a, "Name", "Hello");
+    let node = text_in(a.view().unwrap(), "Name");
+    a.apply(&comment(at(node, 0), at(node, 5))).unwrap();
+    let mut b = Replica::seed(2, &a.export().unwrap()).unwrap();
+    let id = control(b.view().unwrap(), "Name");
+    b.apply(&Command::InsertText {
+        at: Point::Before { before: id },
+        text: "X".into(),
+    })
+    .unwrap();
+    let field = exported_control(&b.export().unwrap());
+    assert!(
+        field
+            .find(">X</w:t>")
+            .is_some_and(|x| x < field.find("commentRangeStart").unwrap()),
+        "{field}"
+    );
+    let before = b.export().unwrap();
+    assert!(b
+        .apply(&Command::FillContentControl {
+            control: id,
+            fill: docx_engine::Fill::Text("New".into())
+        })
+        .is_err());
+    assert_eq!(before, b.export().unwrap());
+}
+
+#[test]
+fn a_text_fill_can_replace_a_value_with_a_session_comment() {
+    let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut a, "Name", "Hello");
+    let node = text_in(a.view().unwrap(), "Name");
+    a.apply(&comment(at(node, 0), at(node, 5))).unwrap();
+    let before = a.export().unwrap();
+    let id = control(a.view().unwrap(), "Name");
+    fill_text(&mut a, id, "New");
+    assert!(exported_control(&a.export().unwrap()).contains("New"));
+    a.undo().unwrap();
+    assert_eq!(before, a.export().unwrap());
+}
+
+#[test]
+fn a_self_closing_word_field_reopens_with_the_new_value_inside_its_content() {
+    let bytes = with_body(
+        r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:text/></w:sdtPr><w:sdtEndPr/><w:sdtContent/></w:sdt></w:p>"#,
+    );
+    let mut r = Replica::seed(1, &bytes).unwrap();
+    type_in(&mut r, "Name", "Bob");
+    let out = r.export().unwrap();
+    let reopened = Document::open(&out).unwrap();
+    assert_eq!(
+        reopened.text(text_in(&reopened, "Name")).unwrap(),
+        "Bob",
+        "{}",
+        exported_control(&out)
+    );
+}
+
+#[test]
+fn concurrent_deletions_keep_a_prefilled_field_available_to_both_people() {
+    let mut template = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut template, "Name", "Ada");
+    let bytes = template.export().unwrap();
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    for (replica, start, end) in [(&mut a, 0, 2), (&mut b, 2, 3)] {
+        let node = text_in(replica.view().unwrap(), "Name");
+        replica
+            .apply(&Command::ReplaceRange {
+                from: at(node, start),
+                to: at(node, end),
+                text: String::new(),
+                track: None,
+            })
+            .unwrap();
+    }
+    sync(&mut a, &mut b);
+    let cleared = a.export().unwrap();
+    assert!(!exported_control(&cleared).contains("Ada"));
+    for (replica, text) in [(&mut a, "B"), (&mut b, "ob")] {
+        type_in(replica, "Name", text);
+    }
+    sync(&mut a, &mut b);
+    let xml = exported_control(&a.export().unwrap());
+    assert!(xml.contains("B") && xml.contains("ob"), "{xml}");
+    a.undo().unwrap();
+    sync(&mut a, &mut b);
+    let doc = a.view().unwrap();
+    assert_eq!(doc.text(text_in(doc, "Name")).unwrap(), "ob");
+}

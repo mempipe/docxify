@@ -640,15 +640,17 @@ impl<'a> Importer<'a> {
         let content = child(el, W, "sdtContent");
         // Text typed in an inline control is kept in it through the runs it
         // holds, so one that holds anything else stays a whole. The ends of
-        // a comment on its text are written in it, and are read back. Emptying
-        // an inline control removes it, which a lock against deletion forbids.
+        // a comment on its text are written in it, and are read back. A
+        // deletion-locked inline control still uses the form-fill path.
         let held =
             |e: X| is(e, W, "r") || is(e, W, "commentRangeStart") || is(e, W, "commentRangeEnd");
         let inline_typed = || {
             matches!(self.nodes[parent.index()].kind, NodeKind::Paragraph(_))
                 && !crate::controls::deletion_locked(lock.as_deref())
-                && content
-                    .is_some_and(|c| elements(c).any(|r| is(r, W, "r")) && elements(c).all(held))
+                && content.is_some_and(|c| {
+                    elements(c).all(held)
+                        && (elements(c).next().is_none() || elements(c).any(|r| is(r, W, "r")))
+                })
         };
         // A placeholder is one paragraph. A block control that shows
         // anything else in its place stays a whole too.

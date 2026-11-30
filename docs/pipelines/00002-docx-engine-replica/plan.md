@@ -33,6 +33,10 @@ Asserted, not verified here:
 - Linux, Windows and a machine with none of the tools installed are untested.
 - The cost of editing was not measured. The crate's `edit_cost` example measures it.
 
+## Inline form fields
+
+The replica seeds the identity of a prefilled inline control separately from its value. The control tests cover deleting, retyping, undo, export and reopen, Word’s empty content wrapper, and two replicas clearing opposite ends of a value. Run `cargo test -p docx-engine-yrs --test controls`. The demo’s `placeholder` and `fill` browser checks exercise caret placement and undo through the UI.
+
 ## Next
 
 The WebAssembly bindings moved in pipeline 00003, and the browser editor in pipeline 00004.

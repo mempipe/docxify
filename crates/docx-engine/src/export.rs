@@ -456,6 +456,22 @@ impl Document {
         node: &'t Node,
     ) -> (Cow<'t, str>, Cow<'t, str>) {
         let range = &node.range;
+        // The control and its content wrapper share a tree node. Open the
+        // inner tag when Word saved an empty field as <w:sdtContent/>.
+        if let NodeKind::ContentControl {
+            content_start: Some(start),
+            ..
+        } = node.kind
+        {
+            let end = node.inner.start;
+            if node.inner.is_empty() && text[start..end].ends_with("/>") {
+                let name = qname(text, &(start..end));
+                return (
+                    Cow::Owned(format!("{}>", &text[range.start..end - 2])),
+                    Cow::Owned(format!("</{name}>{}", &text[end..range.end])),
+                );
+            }
+        }
         if self.self_closing(text, node) {
             let open = text[range.start..range.end - 2].trim_end();
             let name = qname(text, range);

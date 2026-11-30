@@ -11,7 +11,7 @@
 
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import type { Font } from "./measure.ts";
-import { blocks, buildDoc, hrefOf, type Info, insertionOf, removedRevision, schema } from "./model.ts";
+import { blocks, buildDoc, hrefOf, typedIn, type Info, insertionOf, removedRevision, schema } from "./model.ts";
 import type {
   Border,
   Edges,
@@ -420,7 +420,14 @@ export class Blocks {
       if (child.isText) {
         inlines.push({ kind: "text", text: child.text!, style, source: { at: offset, atom: false } });
       } else {
-        this.inline(child.attrs.node, style, { at: offset, atom: true }, inlines);
+        const atom = child.attrs.node as InspectNode;
+        const source = { at: offset, atom: true };
+        if (typedIn(atom) && !atom.placeholder) {
+          // Give an empty field a hit area without putting spaces in its value.
+          inlines.push({ kind: "text", text: "\u00a0".repeat(5), style: { ...style, control: atom.id }, source });
+        } else {
+          this.inline(atom, style, source, inlines);
+        }
       }
     });
     return this.paragraph(node, info, node.attrs.marker, inlines, node.content.size);
