@@ -1074,3 +1074,64 @@ fn deleting_across_a_populated_inline_control_depends_on_the_two_selection_edges
         assert!(a.export().unwrap() == before);
     }
 }
+
+#[test]
+fn deleting_the_commented_value_of_a_block_control_restores_its_placeholder() {
+    let bytes = with_body(PLACEHOLDER);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    type_in(&mut a, "Product", "Hello");
+    let node = text_in(a.view().unwrap(), "Product");
+    a.apply(&comment(at(node, 0), at(node, 5))).unwrap();
+    let commented = a.export().unwrap();
+    assert!(exported_control(&commented).contains("commentRangeStart"));
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    let node = text_in(a.view().unwrap(), "Product");
+    a.apply(&Command::ReplaceRange {
+        from: at(node, 0),
+        to: at(node, 5),
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    sync(&mut a, &mut b);
+    assert!(
+        a.export().unwrap() == bytes,
+        "the placeholder and comment parts differ from the original"
+    );
+    type_in(&mut a, "Product", "Again");
+    assert!(!exported_control(&a.export().unwrap()).contains("comment"));
+    a.undo().unwrap();
+    a.undo().unwrap();
+    sync(&mut a, &mut b);
+    assert!(a.export().unwrap() == commented);
+}
+
+#[test]
+fn two_people_deleting_opposite_halves_of_a_commented_value_restore_the_placeholder() {
+    let bytes = with_body(PLACEHOLDER);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    type_in(&mut a, "Product", "Hello");
+    let node = text_in(a.view().unwrap(), "Product");
+    a.apply(&comment(at(node, 0), at(node, 5))).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    for (replica, from, to) in [(&mut a, 0, 2), (&mut b, 2, 5)] {
+        let node = text_in(replica.view().unwrap(), "Product");
+        replica
+            .apply(&Command::ReplaceRange {
+                from: at(node, from),
+                to: at(node, to),
+                text: String::new(),
+                track: None,
+            })
+            .unwrap();
+        assert!(exported_control(&replica.export().unwrap()).contains("commentRangeStart"));
+    }
+    sync(&mut a, &mut b);
+    assert!(a.export().unwrap() == bytes);
+    let doc = b.view().unwrap();
+    assert_eq!(doc.text(inside(doc, "Product")).unwrap(), "Click here");
+    a.undo().unwrap();
+    sync(&mut a, &mut b);
+    let restored = exported_control(&a.export().unwrap());
+    assert!(restored.contains("commentRangeStart") && restored.contains(">He</w:t>"));
+}

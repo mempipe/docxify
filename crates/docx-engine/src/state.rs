@@ -409,7 +409,7 @@ impl State {
         let (i, local) = self.locate(layout, at)?;
         self.mutate(i, |flow| flow.insert_at(local, content, stated, fresh_key))
     }
-    fn covered(
+    pub(crate) fn covered(
         &self,
         layout: &dyn Layout,
         at: usize,

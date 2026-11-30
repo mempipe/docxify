@@ -4,6 +4,8 @@
 use super::*;
 use crate::flow::Slot;
 use crate::ids;
+use std::collections::BTreeSet;
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Value {
     text: String,
@@ -122,6 +124,7 @@ impl Comments {
             || old_pairs.iter().any(|(id, parts)| {
                 let next = &new_pairs[id];
                 parts.len() != next.len()
+                    || parts.iter().all(|(a, b)| a == b) != next.iter().all(|(a, b)| a == b)
                     || [(parts, before), (next, after)]
                         .into_iter()
                         .any(|(ranges, ps)| {
@@ -222,6 +225,13 @@ impl Comments {
         // no shown anchor is inactive, as one in a hidden strand is.
         let mut ranges = BTreeMap::new();
         for (id, parts) in &stretches {
+            if parts.iter().all(|(a, b)| a == b)
+                && store
+                    .facts()
+                    .contains_key(&format!("{COMMENT_ON_CONTROL_TEXT}{id}"))
+            {
+                continue;
+            }
             let from = parts.iter().filter_map(|(from, _)| caret(*from)).min();
             let to = parts.iter().filter_map(|(_, to)| caret(*to)).max();
             if let (Some(from), Some(to)) = (from, to) {
@@ -326,6 +336,47 @@ impl Comments {
     }
 }
 impl Working {
+    fn block_control_strand(&self, key: &str) -> bool {
+        key.parse()
+            .ok()
+            .and_then(|id| self.base.node(id))
+            .is_some_and(|node| {
+                self.base
+                    .ancestor(node.id, |kind| {
+                        matches!(kind, NodeKind::ContentControl { .. })
+                    })
+                    .is_some()
+            })
+    }
+
+    // Earlier format-11 comments record their pairs but not what the user
+    // selected. A deletion can still observe which comments cover actual text.
+    pub(super) fn bind_deleted_comment_text(&mut self, at: usize, len: usize) -> Flowed<()> {
+        if len == 0 || self.positions.facts().is_empty() {
+            return Ok(());
+        }
+        for (index, from, count) in self.positions.covered(&*self.positions.shape, at, len)? {
+            let strand = &self.positions.strands()[index];
+            if self.block_control_strand(&strand.key) {
+                let units = strand.flow.read_shared()?;
+                let comments: BTreeSet<_> = units[from..from + count]
+                    .iter()
+                    .flat_map(|unit| unit.all(COMMENT))
+                    .collect();
+                for id in comments {
+                    self.note_comment_on_control_text(id)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn note_comment_on_control_text(&mut self, id: &str) -> Flowed<()> {
+        self.positions
+            .state
+            .set_fact(format!("{COMMENT_ON_CONTROL_TEXT}{id}"), Vec::new(), true)
+    }
+
     fn add_annotation(
         &mut self,
         stretches: &[(usize, usize)],
@@ -341,6 +392,9 @@ impl Working {
             true,
         )?;
         for (from, to) in stretches {
+            if from < to && self.block_control_strand(&self.positions.anchor(*from)?.0) {
+                self.note_comment_on_control_text(&id)?;
+            }
             self.positions
                 .range(*from, to - from, (COMMENT, Some(&id)))?;
         }

@@ -793,17 +793,6 @@ impl PositionState {
         self.state
             .insert_at(&*self.shape, at, Insert::Item { kind, name }, stated, BIRTH)
     }
-    fn delete(&mut self, at: usize, len: usize) -> Flowed<()> {
-        self.state.delete(&*self.shape, at, len)
-    }
-    fn delete_except(&mut self, at: usize, len: usize, keep: &[usize]) -> Flowed<()> {
-        let mut end = len;
-        for &offset in keep.iter().rev() {
-            self.delete(at + offset + 1, end - offset - 1)?;
-            end = offset;
-        }
-        self.delete(at, end)
-    }
     fn range(&mut self, at: usize, len: usize, stated: Stated) -> Flowed<()> {
         self.state.range(&*self.shape, at, len, stated)
     }
@@ -1590,6 +1579,18 @@ fn value(set: Option<bool>) -> Option<&'static str> {
 }
 
 impl Working {
+    fn delete(&mut self, at: usize, len: usize) -> Flowed<()> {
+        self.bind_deleted_comment_text(at, len)?;
+        self.positions.state.delete(&*self.positions.shape, at, len)
+    }
+    fn delete_except(&mut self, at: usize, len: usize, keep: &[usize]) -> Flowed<()> {
+        let mut end = len;
+        for &offset in keep.iter().rev() {
+            self.delete(at + offset + 1, end - offset - 1)?;
+            end = offset;
+        }
+        self.delete(at, end)
+    }
     fn built(&mut self) -> Result<&View, SessionError> {
         if self.view.is_none() {
             let view = rebuild(&self.base, &self.positions, self.previous.as_ref())?;
@@ -2141,7 +2142,7 @@ impl Working {
             }
             next -= cancel.iter().map(|(_, len)| len).sum::<usize>();
             for (at, len) in cancel.into_iter().rev() {
-                self.positions.delete(at, len)?;
+                self.delete(at, len)?;
             }
         }
         let (client, clock) = self.positions.next_identity();
@@ -2183,7 +2184,7 @@ impl Working {
             }
         }
         if track.is_none() {
-            self.positions.delete_except(next, len, &hidden)?;
+            self.delete_except(next, len, &hidden)?;
         }
         Ok(())
     }
@@ -2208,8 +2209,7 @@ impl Working {
             false,
         )?;
         self.insert_object_at(start, named, kind)?;
-        self.positions
-            .delete_except(start + 1, end - start, &hidden)?;
+        self.delete_except(start + 1, end - start, &hidden)?;
         Ok(())
     }
 
@@ -2594,7 +2594,7 @@ impl Working {
                 spans.sort_unstable();
                 spans.dedup();
                 for (at, len) in spans.into_iter().rev() {
-                    self.positions.delete(at, len)?;
+                    self.delete(at, len)?;
                 }
             }
             Command::FillContentControl { control, fill } => {
@@ -2721,7 +2721,7 @@ impl Working {
                 if let Some(like) = mark_of(&units[mark])?.and_then(|m| m.like()) {
                     self.base.check_source_mark(like)?;
                 }
-                self.positions.delete(mark, 1)?;
+                self.delete(mark, 1)?;
             }
             Command::SetLink { from, to, target } => {
                 let view = self.built()?;

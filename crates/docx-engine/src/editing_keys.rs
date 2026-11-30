@@ -29,6 +29,7 @@ pub(super) const CELL_BASIS: &str = "cell_basis/";
 pub(super) const STRUCTURE_PAYLOAD: &str = "structure/payload/";
 pub(super) const STRUCTURE_ACTIVE: &str = "structure/active/";
 pub(super) const COMMENT_PAYLOAD: &str = "comment/";
+pub(super) const COMMENT_ON_CONTROL_TEXT: &str = "comment-on-control-text/";
 pub(super) const COMMENT: &str = "comment";
 
 /// Explicitly no source properties; distinct from an absent basis value.
