@@ -912,3 +912,68 @@ fn a_text_control_nobody_types_in_takes_a_fill_as_an_assignment() {
     let sdt = exported_control(&a.export().unwrap());
     assert!(sdt.contains("One") != sdt.contains("Two"), "{sdt}");
 }
+
+fn comment(from: Point, to: Point) -> Command {
+    Command::AddComment {
+        from,
+        to,
+        text: "Review this".into(),
+        by: docx_engine::Track {
+            author: "Ada".into(),
+            date: "2026-01-01T00:00:00Z".into(),
+        },
+        initials: None,
+        id: Some(0),
+    }
+}
+
+#[test]
+fn filling_an_inline_control_keeps_the_comment_on_its_label() {
+    let bytes = with_body(INLINE);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let label = text_node(a.view().unwrap(), "Name: ");
+    a.apply(&comment(at(label, 0), at(label, 6))).unwrap();
+    type_in(&mut a, "Name", "Ada");
+    let out = a.export().unwrap();
+    let reopened = Document::open(&out).unwrap();
+    let markers: Vec<_> = reopened
+        .descendants(paragraph(&reopened))
+        .into_iter()
+        .filter_map(|id| match &reopened.node(id)?.kind {
+            NodeKind::Marker { element, .. } => Some(element.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        markers,
+        [
+            "w:commentRangeStart",
+            "w:commentRangeEnd",
+            "w:commentReference"
+        ]
+    );
+    let xml = part(&out, "word/document.xml");
+    assert!(xml.find("w:commentReference").unwrap() < xml.find("<w:sdt>").unwrap());
+}
+
+#[test]
+fn a_comment_cannot_displace_two_block_placeholders() {
+    let (before, control) = PLACEHOLDER.split_once("<w:sdt>").unwrap();
+    let (control, after) = control.split_once("</w:sdt>").unwrap();
+    let other = control
+        .replace("Product", "Order")
+        .replace(r#"w:id w:val="7""#, r#"w:id w:val="8""#);
+    let bytes = with_body(&format!(
+        "{before}<w:sdt>{control}</w:sdt><w:sdt>{other}</w:sdt>{after}"
+    ));
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let doc = a.view().unwrap();
+    let from = Point::Start {
+        start: inside(doc, "Product"),
+    };
+    let to = Point::End {
+        end: inside(doc, "Order"),
+    };
+    assert!(a.apply(&comment(from, to)).is_err());
+    assert!(a.export().unwrap() == bytes);
+}

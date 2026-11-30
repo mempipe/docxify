@@ -495,7 +495,7 @@ impl<'a> InlineWriter<'a> {
         }
         if !unchanged {
             let end = first + paragraph.text.len();
-            attach_runs(target, node, &children, end, carry, &mut self.edges)?;
+            attach_runs(target, node, &children, first..end, carry, &mut self.edges)?;
         }
         // Run styles inherit from their paragraph and any enclosing hyperlink.
         let document = &mut *target.document;
@@ -624,7 +624,7 @@ fn attach_runs(
     target: &mut Target,
     node: NodeId,
     children: &[BuiltRun],
-    end: usize,
+    paragraph: std::ops::Range<usize>,
     carry: impl Fn(&mut Document, NodeId, NodeId),
     edges: &mut Edges,
 ) -> Result<(), SessionError> {
@@ -632,15 +632,25 @@ fn attach_runs(
         (&mut *target.document, &mut *target.places, target.comments);
     let mut placed = Vec::new();
     let mut controls = HashSet::new();
+    let mut at = paragraph.start;
     for chunk in children.chunk_by(|a, b| a.control == b.control) {
+        // A hidden item still has two sides where a comment can begin or end.
+        placed.extend(comments.marks(document, places, node, at..chunk[0].first));
+        at = chunk[0].first;
         let mut wrappers = Vec::new();
         for group in chunk.chunk_by(|a, b| {
             a.insertion == b.insertion
                 && a.deletion == b.deletion
                 && a.link == b.link
-                && !comments.edges.contains_key(&b.first)
+                && comments
+                    .edges
+                    .range(a.first + a.len..=b.first)
+                    .next()
+                    .is_none()
         }) {
-            wrappers.extend(comments.marks(document, places, node, group[0].first));
+            wrappers.extend(comments.marks(document, places, node, at..group[0].first + 1));
+            let last = group.last().unwrap();
+            at = last.first + last.len;
             let mut runs: Vec<_> = group.iter().map(|c| c.node).collect();
             if let Some(link) = &group[0].link {
                 let link = match link {
@@ -688,7 +698,7 @@ fn attach_runs(
             None => placed.extend(wrappers),
         }
     }
-    placed.extend(comments.marks(document, places, node, end));
+    placed.extend(comments.marks(document, places, node, at..paragraph.end + 1));
     document.arrange(node, &placed).map_err(unbuilt)?;
     Ok(())
 }

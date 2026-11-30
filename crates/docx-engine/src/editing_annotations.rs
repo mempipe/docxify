@@ -307,10 +307,10 @@ impl Comments {
         document: &mut Document,
         places: &mut Places,
         paragraph: NodeId,
-        at: usize,
+        range: std::ops::Range<usize>,
     ) -> Vec<NodeId> {
         let mut out = Vec::new();
-        if let Some(edges) = self.edges.get(&at) {
+        for (&at, edges) in self.edges.range(range) {
             for &(id, end) in edges {
                 let nodes = document.loose_comment_marks(paragraph, id, end);
                 for &node in &nodes {
@@ -361,7 +361,7 @@ impl Working {
                 view.document.mark_place(*from)?;
                 view.document.mark_place(*to)?;
                 let stretches = view.comment_stretches(from, to, &paragraphs, command.name())?;
-                if matches!(stretches.as_slice(), [(start, end)] if start == end)
+                if stretches.iter().all(|(start, end)| start == end)
                     && paragraphs.iter().any(|p| {
                         view.document
                             .ancestor(*p, NodeKind::showing_placeholder)
