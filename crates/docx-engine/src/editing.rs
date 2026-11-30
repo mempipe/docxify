@@ -210,15 +210,10 @@ impl Inline {
     }
 
     fn plain_text(&mut self, uniform: Format) {
-        let (format, link) = match self {
-            Self::Char(c) => (&mut c.format, &mut c.link),
-            Self::Object { format, link, .. } | Self::Source { format, link, .. } => (format, link),
-            _ => return,
-        };
-        *format = uniform;
-        // Text can have been linked while a removed field was ordinary paragraph text.
-        if link.as_deref() != Some(UNLINKED) {
-            *link = None;
+        match self {
+            Self::Char(c) => c.format = uniform,
+            Self::Object { format, .. } | Self::Source { format, .. } => *format = uniform,
+            _ => {}
         }
     }
 
@@ -688,17 +683,14 @@ fn plain_format(unit: &Unit) -> Format {
 }
 
 fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
-    let removed: HashSet<NodeId> = state
-        .facts()
-        .keys()
-        .filter_map(|key| {
-            key.strip_prefix(REMOVED_FIELD)?
-                .split_once('/')?
-                .0
-                .parse()
-                .ok()
-        })
-        .collect();
+    let removed = |id| {
+        let prefix = format!("{REMOVED_FIELD}{id}/");
+        state
+            .facts()
+            .range(prefix.clone()..)
+            .next()
+            .is_some_and(|(key, _)| key.starts_with(&prefix))
+    };
     let mut field = None;
     let mut plain_field = None;
     let mut paragraph_format = Format::default();
@@ -763,7 +755,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
             });
         } else if let Some(mut inline) = inline_of(unit)? {
             if let Inline::FieldEdge { id, end } = inline {
-                if removed.contains(&id) {
+                if removed(id) {
                     inline = Inline::HiddenBoundary { owner: Some(id) };
                 } else if end {
                     plain_field = None;
@@ -776,15 +768,10 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                     plain_field = base
                         .node(id)
                         .and_then(|node| node.kind.plain_text_multiline())
-                        .map(|multiline| (id, multiline, plain_format(unit)));
+                        .map(|_| plain_format(unit));
                 }
-            } else if let Some((id, multiline, format)) = plain_field {
-                if matches!(&inline, Inline::Object {object, ..} if !matches!(object.kind, NewInline::Break) || !multiline)
-                {
-                    inline = Inline::HiddenBoundary { owner: Some(id) };
-                } else {
-                    inline.plain_text(format);
-                }
+            } else if let Some(format) = plain_field {
+                inline.plain_text(format);
             } else if paragraph_format != Format::default() {
                 inline.plain_text(paragraph_format);
             }

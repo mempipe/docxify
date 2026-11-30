@@ -1870,64 +1870,6 @@ fn a_link_cannot_be_added_to_plain_control_text() {
 }
 
 #[test]
-fn restoring_a_plain_control_hides_incompatible_objects_until_removed_again() {
-    let png = entries(&generated("image"))
-        .into_iter()
-        .find(|(n, _)| n == "word/media/image1.png")
-        .unwrap()
-        .1;
-    for (picture, multiline) in [(false, false), (false, true), (true, false), (true, true)] {
-        let bytes = with_body(&INLINE.replace(
-            "<w:text/>",
-            if multiline {
-                r#"<w:text w:multiLine="1"/>"#
-            } else {
-                "<w:text/>"
-            },
-        ));
-        let mut a = Replica::seed(1, &bytes).unwrap();
-        let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
-        let id = control(a.view().unwrap(), "Name");
-        a.apply(&Command::RemoveNode { node: id }).unwrap();
-        type_in(&mut b, "Name", "XY");
-        sync(&mut a, &mut b);
-        let caret = at(text_node(b.view().unwrap(), "XY"), 1);
-        if picture {
-            let command = Command::InsertPicture {
-                at: caret,
-                to: None,
-                media: b.media_name(&png).unwrap(),
-                width_emu: 914400,
-                height_emu: 457200,
-                description: None,
-                id: None,
-            };
-            b.apply_all_with_media(&[command], &[&png]).unwrap();
-        } else {
-            b.apply(&Command::InsertBreak {
-                at: caret,
-                to: None,
-            })
-            .unwrap();
-        }
-        sync(&mut a, &mut b);
-        let outside = b.export().unwrap();
-        a.undo().unwrap();
-        sync(&mut a, &mut b);
-        assert_eq!(b.view().unwrap().export().unwrap(), b.export().unwrap());
-        let xml = exported_control(&b.export().unwrap());
-        assert_eq!(
-            xml.contains(if picture { "<w:drawing>" } else { "<w:br/>" }),
-            !picture && multiline,
-            "{xml}"
-        );
-        a.redo().unwrap();
-        sync(&mut a, &mut b);
-        assert_eq!(b.export().unwrap(), outside);
-    }
-}
-
-#[test]
 fn editing_the_label_after_field_removal_redraws_only_its_paragraph() {
     let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
     let id = control(r.view().unwrap(), "Name");
