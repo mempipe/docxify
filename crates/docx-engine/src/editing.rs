@@ -562,13 +562,6 @@ fn insertion_of(unit: &Unit) -> Result<Option<Track>, SessionError> {
         .transpose()
 }
 
-/// Whether `len` units from `at` hold all of a control's text, the `count`
-/// units from `first`, and more. Such a range takes the control with its
-/// text. Any other edits the text and leaves the control.
-fn takes_control((first, count): (usize, usize), at: usize, len: usize) -> bool {
-    at <= first && first + count <= at + len && len > count
-}
-
 fn is_source_item(unit: &Unit, id: NodeId) -> bool {
     matches!(&unit.content, Content::Item { kind, name } if kind == INLINE &&
         name.split_once('/').is_some_and(|(source, _)| source.parse::<NodeId>() == Ok(id)))
@@ -1760,11 +1753,12 @@ impl Working {
                 }
             }
             if let Some(Inline::Source { node, .. }) = inline_of(unit)? {
-                // A control that holds text keeps its placeholder item, so the
-                // placeholder shows again when the text is gone.
+                // The hidden item sits before the value. A selection must cross
+                // both edges to remove the control along with its text.
                 if self.base.n(node).kind.showing_placeholder()
-                    && (self.built()?.places.runs.get(&node))
-                        .is_some_and(|&text| tracked || !takes_control(text, at, len))
+                    && (self.built()?.places.runs.get(&node)).is_some_and(|&(first, count)| {
+                        tracked || offset == 0 || range.end <= first + count
+                    })
                 {
                     hidden.push(offset);
                     continue;
@@ -1935,7 +1929,8 @@ impl Working {
             if !matches!(document.n(id).kind, NodeKind::ContentControl { .. }) {
                 continue;
             }
-            if at < first + count && at + len > first && !takes_control((first, count), at, len) {
+            let covers_value_and_more = at <= first && first + count <= at + len && len > count;
+            if at < first + count && at + len > first && !covers_value_and_more {
                 return refuse("a paragraph cannot start inside an inline content control");
             }
             // Splitting at the first character moves the hidden item with the text.

@@ -1041,3 +1041,36 @@ fn a_comment_cannot_displace_two_block_placeholders() {
     assert!(a.apply(&comment(from, to)).is_err());
     assert!(a.export().unwrap() == bytes);
 }
+
+#[test]
+fn deleting_across_a_populated_inline_control_depends_on_the_two_selection_edges() {
+    for (start, i, end, j, expected, placeholder) in [
+        ("Ada", 0, " today.", 2, "Name: Type hereoday.", true),
+        ("Name: ", 6, " today.", 2, "Name: Type hereoday.", true),
+        ("Name: ", 4, "Ada", 3, "NameType here today.", true),
+        ("Name: ", 4, " today.", 2, "Nameoday.", false),
+    ] {
+        let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+        type_in(&mut a, "Name", "Ada");
+        let before = a.export().unwrap();
+        let doc = a.view().unwrap();
+        let from = at(text_node(doc, start), i);
+        let to = at(text_node(doc, end), j);
+        a.apply(&Command::ReplaceRange {
+            from,
+            to,
+            text: String::new(),
+            track: None,
+        })
+        .unwrap();
+        let out = a.export().unwrap();
+        assert_valid("deleted across a control", &out);
+        let reopened = Document::open(&out).unwrap();
+        assert_eq!(reopened.text(paragraph(&reopened)).unwrap(), expected);
+        let xml = part(&out, "word/document.xml");
+        assert_eq!(xml.contains("<w:sdt>"), placeholder);
+        assert_eq!(xml.contains("showingPlcHdr"), placeholder);
+        a.undo().unwrap();
+        assert!(a.export().unwrap() == before);
+    }
+}
