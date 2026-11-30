@@ -806,8 +806,7 @@ export class Surface {
     const { doc } = view.state;
     const selection = TextSelection.create(doc, Math.min(anchor, doc.content.size), Math.min(head, doc.content.size));
     this.bias = bias;
-    const tr = view.state.tr.setSelection(selection);
-    view.dispatch(tr.scrollIntoView());
+    view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
   }
 
   /** Switches editing to another story, as a double-click on a header does in Word. */
@@ -850,9 +849,8 @@ export class Surface {
       const $pos = doc.resolve(target.pos);
       this.select(story, $pos.start(), $pos.end());
     } else {
-      const pos = target.pos;
-      const anchor = event.shiftKey ? story.view.state.selection.anchor : pos;
-      this.select(story, anchor, pos, target.bias);
+      const anchor = event.shiftKey ? story.view.state.selection.anchor : target.pos;
+      this.select(story, anchor, target.pos, target.bias);
     }
 
     const anchor = story.view.state.selection.anchor;

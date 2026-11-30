@@ -190,8 +190,7 @@ export function blocks() {
         return kids(marks.run.create({ info: info(node) }).addToSet(outer));
       case "hyperlink":
         return kids(marks.link.create({ id: node.id, target: hrefOf(node) }).addToSet(outer));
-      // An insertion an edit made holds text to edit; a deletion, or one the
-      // document came with, is kept whole.
+      // A session insertion holds editable text. Imported revisions stay whole.
       case "revision":
         if (node.support !== "editable" || node.change !== "ins") break;
         return kids(marks.revision.create({ id: node.id, author: node.author ?? null, date: node.date ?? null }).addToSet(outer));

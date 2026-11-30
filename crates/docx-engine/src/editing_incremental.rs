@@ -96,9 +96,6 @@ fn restructure(
         if let Some(owner) = owner {
             let mut runs = Vec::new();
             collect(base, owner, owner, &mut runs);
-            if !view.comments.prepare_paragraph(base, owner, &mut runs) {
-                return Ok(false);
-            }
             seeded.insert(owner, runs);
         } else if shape.cells.contains_key(&strand.key) {
             cells.insert(strand.key.as_str());
@@ -112,8 +109,8 @@ fn restructure(
     let (old_units, new_units) = (reading(old)?, reading(new)?);
     let end = start + old_units.len();
     let (before, after) = (
-        group(&old_units, &previous.state)?,
-        group(&new_units, &view.state)?,
+        group(base, &old_units, &previous.state)?,
+        group(base, &new_units, &view.state)?,
     );
     let within = |id| {
         seeded.contains_key(&id)
@@ -144,7 +141,7 @@ fn restructure(
                 Inline::Source { node, basis, .. } => within(*node) && within(*basis),
                 Inline::Object { basis, .. } => basis.is_none_or(based),
                 Inline::FieldEdge { id, .. } => within(*id),
-                Inline::HiddenBoundary => false,
+                Inline::HiddenBoundary { owner } => owner.is_some_and(within),
             })
     };
     if before.is_empty() || !before.iter().chain(&after).all(own) {

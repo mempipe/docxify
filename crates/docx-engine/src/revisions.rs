@@ -42,20 +42,6 @@ pub(crate) fn check_track(track: &Track) -> Result<(), EditError> {
     Ok(())
 }
 
-impl RevisionInfo {
-    pub(crate) fn insertion_track(&self) -> Option<Track> {
-        if self.change != "ins" {
-            return None;
-        }
-        let track = Track {
-            author: self.author.clone()?,
-            date: self.date.clone()?,
-        };
-        check_track(&track).ok()?;
-        Some(track)
-    }
-}
-
 impl Document {
     /// Whether a paragraph's mark records a change a command made.
     pub(crate) fn made_mark(&self, id: NodeId) -> bool {

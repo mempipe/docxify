@@ -264,34 +264,13 @@ impl<'a> Importer<'a> {
                     date: w_attr(el, "date").map(str::to_string),
                     move_name,
                 };
-                let in_field = matches!(
-                    self.nodes[parent.index()].kind,
-                    NodeKind::ContentControl {
-                        placeholder: false,
-                        ..
-                    }
-                ) && self.nodes[parent.index()]
-                    .parent
-                    .is_some_and(|p| matches!(self.nodes[p.index()].kind, NodeKind::Paragraph(_)));
-                let editable = ro.is_none()
-                    && in_field
-                    && info.insertion_track().is_some()
-                    && el.attributes().all(|attr| {
-                        attr.namespace() == Some(W)
-                            && matches!(attr.name(), "id" | "author" | "date")
-                    })
-                    && el.children().all(|n| {
-                        n.is_element()
-                            || n.is_text() && n.text().is_some_and(|t| t.trim().is_empty())
-                    });
-                let inside = (!editable).then_some(IN_REVISION);
                 let id = self.push(
                     Some(parent),
                     NodeKind::Revision(info),
-                    Self::content(inside),
+                    Support::ReadOnly(IN_REVISION),
                     el,
                 );
-                self.inlines(id, el, inside);
+                self.inlines(id, el, Some(IN_REVISION));
                 self.close(id, el);
             }
             "fldSimple" => {

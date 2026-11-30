@@ -266,6 +266,18 @@ export function storySelection(all: AllSelection): Selection {
   return TextSelection.create(doc, Selection.atStart(doc).from, Selection.atEnd(doc).to);
 }
 
+/** Names the inside or outside of a field edge, including an empty field's typing position. */
+function fieldPoint($pos: ResolvedPos): Point | null {
+  const { field } = schema.nodes;
+  if ($pos.parent.type === field) {
+    if (!$pos.nodeBefore) return { start: $pos.parent.attrs.id };
+    if (!$pos.nodeAfter) return { end: $pos.parent.attrs.id };
+  }
+  if ($pos.nodeAfter?.type === field) return { before: $pos.nodeAfter.attrs.id };
+  if ($pos.nodeBefore?.type === field) return { after: $pos.nodeBefore.attrs.id };
+  return null;
+}
+
 /** The engine's name for a paragraph caret or the boundary of a whole story. */
 export function pointAt($pos: ResolvedPos, after = false): Point | null {
   const paragraph = $pos.parent;
@@ -273,12 +285,9 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
     if (!$pos.nodeBefore && $pos.nodeAfter) return { before: $pos.nodeAfter.attrs.id };
     if (!$pos.nodeAfter && $pos.nodeBefore) return { after: $pos.nodeBefore.attrs.id };
   }
-  if (paragraph.type === schema.nodes.field) {
-    if (!$pos.nodeBefore) return { field: paragraph.attrs.id, edge: "start" };
-    if (!$pos.nodeAfter) return { field: paragraph.attrs.id, edge: "end" };
-  } else if (paragraph.type !== schema.nodes.paragraph) return null;
-  if ($pos.nodeAfter?.type === schema.nodes.field) return { field: $pos.nodeAfter.attrs.id, edge: "before" };
-  if ($pos.nodeBefore?.type === schema.nodes.field) return { field: $pos.nodeBefore.attrs.id, edge: "after" };
+  if (paragraph.type !== schema.nodes.paragraph && paragraph.type !== schema.nodes.field) return null;
+  const sided = fieldPoint($pos);
+  if (sided) return sided;
   const [first, second] = after ? [$pos.nodeAfter, $pos.nodeBefore] : [$pos.nodeBefore, $pos.nodeAfter];
   const leaf = leafOf(first) ?? leafOf(second);
   if (leaf) {
@@ -662,14 +671,16 @@ function container(doc: PMNode, story: NodeId, flow: NodeId): Located | null {
 
 /** Where `point` is in `paragraph`, whose content starts at `start`. */
 export function inParagraph(paragraph: PMNode, start: number, point: Point, session: Pick<Session, "inspectNode">): number | null {
-  if ("start" in point) return start;
-  if ("end" in point) return start + paragraph.content.size;
+  if ("start" in point && point.start === paragraph.attrs.id) return start;
+  if ("end" in point && point.end === paragraph.attrs.id) return start + paragraph.content.size;
   let at: number | null = null;
   let left = "node" in point ? point.offset : 0;
   paragraph.descendants((child, offset) => {
     if (at !== null) return;
-    if ("field" in point && child.type === schema.nodes.field && child.attrs.id === point.field) {
-      at = start + offset + ({before: 0, start: 1, end: child.nodeSize - 1, after: child.nodeSize})[point.edge];
+    if ("start" in point && child.attrs.id === point.start) {
+      at = start + offset + 1;
+    } else if ("end" in point && child.attrs.id === point.end) {
+      at = start + offset + child.nodeSize - 1;
     } else if ("node" in point) {
       if (leafOf(child) !== point.node) return;
       const chars = [...child.text!];
@@ -681,7 +692,7 @@ export function inParagraph(paragraph: PMNode, start: number, point: Point, sess
       at = start + offset;
     }
   });
-  if ("field" in point || at !== null || ("node" in point && point.offset !== 0)) return at;
+  if ("start" in point || "end" in point || at !== null || ("node" in point && point.offset !== 0)) return at;
 
   // An empty text leaf, field delimiter or bookmark can sit at a visible edge.
   // Walk the source in order, counting only children the paragraph actually drew.
@@ -1320,7 +1331,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         if (deleting) {
           if (!session.tracking) return false;
         } else {
-          if ((empty && !("field" in (pointAt(view.state.selection.$head) ?? {}))) || (inputType !== "insertText" && inputType !== "insertReplacementText")) return false;
+          if (empty && !fieldPoint(view.state.selection.$head)) return false;
+          if (inputType !== "insertText" && inputType !== "insertReplacementText") return false;
           const data = event.data ?? event.dataTransfer?.getData("text/plain");
           if (!data) return false;
           text = data;

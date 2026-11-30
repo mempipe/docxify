@@ -492,7 +492,7 @@ impl Flow {
                                 kind: (if end { "sdt-end" } else { "sdt-start" }).into(),
                                 name: id.into(),
                             },
-                            over: Default::default(),
+                            over: Arc::from(ordered(&open)),
                         });
                     }
                     pass(&mut open, slot)?;

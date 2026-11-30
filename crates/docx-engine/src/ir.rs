@@ -745,6 +745,16 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
+    pub(crate) fn plain_text_multiline(&self) -> Option<bool> {
+        match self {
+            Self::ContentControl {
+                control: Control::Text { multi_line },
+                ..
+            } => Some(*multi_line),
+            _ => None,
+        }
+    }
+
     pub(crate) fn showing_placeholder(&self) -> bool {
         matches!(
             self,

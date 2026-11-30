@@ -17,47 +17,21 @@ pub struct TextRange {
     pub end: usize,
 }
 
-/// The two sides of an inline content control's opening and closing boundaries.
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FieldEdge {
-    Before,
-    Start,
-    End,
-    After,
-}
-
 /// A position for an insertion or a split.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Point {
-    Field {
-        field: NodeId,
-        edge: FieldEdge,
-    },
     /// Inside a text node, `offset` Unicode scalar values from its start.
-    Text {
-        node: NodeId,
-        offset: usize,
-    },
+    Text { node: NodeId, offset: usize },
     /// Just before a node, in its parent.
-    Before {
-        before: NodeId,
-    },
+    Before { before: NodeId },
     /// Just after a node, in its parent.
-    After {
-        after: NodeId,
-    },
-    /// At the start of a paragraph, run or hyperlink.
-    Start {
-        start: NodeId,
-    },
-    /// At the end of a paragraph, run or hyperlink.
-    End {
-        end: NodeId,
-    },
+    After { after: NodeId },
+    /// At the start of a paragraph, run, hyperlink or editable inline content control.
+    Start { start: NodeId },
+    /// At the end of a paragraph, run, hyperlink or editable inline content control.
+    End { end: NodeId },
 }
 
 /// Character formatting a range can be given. `None` leaves a property as

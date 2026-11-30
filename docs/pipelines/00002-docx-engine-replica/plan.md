@@ -35,7 +35,7 @@ Asserted, not verified here:
 
 ## Inline form fields
 
-Run `cargo test -p docx-engine-yrs --test controls` for the field contract. It covers sided points, clearing and removing fields, per-author undo, splits made during removal, and reopening exported fields with comments, links or tracked text. It compares the cached view with a fresh export. The demo’s `placeholder` and `fill` browser checks exercise arrows, typing, clearing and undo through the editor in local and shared sessions.
+Run `cargo test -p docx-engine-yrs --test controls` for the field contract. It covers inside and outside positions, field-wide formatting during concurrent typing, per-author undo, and restoring fields around breaks or pictures. It also covers editing beside saved comments and tracked revisions. It compares the cached view with a fresh export. The demo’s `placeholder` and `fill` browser checks exercise arrows, typing, clearing and undo through the editor in local and shared sessions.
 
 ## Next
 

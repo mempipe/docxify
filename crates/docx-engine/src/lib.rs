@@ -41,9 +41,7 @@ mod xml;
 
 pub use diagnostics::{Diagnostic, Severity};
 pub use edit::COMMANDS;
-pub use edit::{
-    check_text, Change, Command, FieldEdge, Fill, Format, Point, Splice, TextRange, Track,
-};
+pub use edit::{check_text, Change, Command, Fill, Format, Point, Splice, TextRange, Track};
 pub use error::{EditError, ExportError, OpenError};
 pub use fields::{FieldUpdate, PageField, PageNumber, Pages};
 pub use import::{Level, NoteNumbering, Numbering, Settings, Style, Styles, Theme};

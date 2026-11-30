@@ -81,7 +81,7 @@ fn check(d: &mut Replica, seed: u64, base: &Document) {
                         insertion: c.revision.map(|r| r.author),
                         deletion: c.deletion.map(|r| r.author),
                     }),
-                    Inline::FieldEdge { .. } | Inline::HiddenBoundary => None,
+                    Inline::FieldEdge { .. } | Inline::HiddenBoundary { .. } => None,
                     _ => panic!("unexpected non-text item"),
                 })
                 .collect()

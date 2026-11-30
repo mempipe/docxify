@@ -14,12 +14,15 @@ pub(super) const DELETION: &str = "deletion";
 
 pub(super) const STYLE: &str = "style";
 pub(super) const NUMBERING: &str = "numbering";
+pub(super) const PLAIN_BOLD: &str = "plain-b";
+pub(super) const PLAIN_ITALIC: &str = "plain-i";
+pub(super) const PLAIN_UNDERLINE: &str = "plain-u";
 pub(super) const LINK: &str = "link";
 /// A stated empty target removes the source link. Absence keeps it.
 pub(super) const UNLINKED: &str = "";
 
 /// Shared editing state understood by the reader and writer.
-pub const FORMAT: &str = "docx-engine.yrs/15";
+pub const FORMAT: &str = "docx-engine.yrs/16";
 pub(super) const MEDIA: &str = "media/";
 pub(super) const REMOVED_FIELD: &str = "sdt-removed/";
 pub(super) const CONTROL: &str = "control/";

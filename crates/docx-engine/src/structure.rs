@@ -185,13 +185,13 @@ impl Document {
             kind => Err(EditError::WrongKind {
                 node: id,
                 kind: kind.name(),
-                expected: "a paragraph, run, hyperlink or tracked insertion",
+                expected:
+                    "a paragraph, run, hyperlink, editable inline control or tracked insertion",
             }),
         }
     }
 
-    /// Whether a paragraph's walk enters a node: a run, a hyperlink, or a
-    /// tracked insertion a command made, whose text can be typed in.
+    /// Whether a paragraph's walk enters this inline container to reach its content.
     pub(crate) fn entered(&self, id: NodeId) -> bool {
         let node = self.n(id);
         match node.kind {
@@ -216,29 +216,6 @@ impl Document {
 
     pub(crate) fn locate(&self, at: Point) -> Result<Loc, EditError> {
         match at {
-            Point::Field { field, edge } => {
-                use crate::FieldEdge::*;
-                if !matches!(self.attached(field)?.kind, NodeKind::ContentControl { .. })
-                    || self.paragraph_of(field).is_none()
-                {
-                    return Err(EditError::Refused {
-                        node: field,
-                        reason: "needs an inline content control",
-                    });
-                }
-                match edge {
-                    Before => self.locate(Point::Before { before: field }),
-                    After => self.locate(Point::After { after: field }),
-                    Start | End => Ok(Loc::Child(
-                        field,
-                        if edge == End {
-                            self.n(field).children.len()
-                        } else {
-                            0
-                        },
-                    )),
-                }
-            }
             Point::Text { node, offset } => {
                 self.attached(node)?;
                 let len = self.text_len(node)?;

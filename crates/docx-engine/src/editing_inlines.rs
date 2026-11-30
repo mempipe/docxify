@@ -169,7 +169,11 @@ impl<'a> InlineWriter<'a> {
         let mut unit = located.first;
         let plain = Format::default();
         let unchanged = self.unchanged(paragraph)
-            && comments.keep_file_marks(self.base, places, node, unit, paragraph.text.len());
+            && comments
+                .edges
+                .range(unit..=unit + paragraph.text.len())
+                .next()
+                .is_none();
         // One run for each stretch of text that reads alike. A run of the
         // file is kept where it holds what it held, and copied otherwise.
         let mut children: Vec<BuiltRun> = Vec::new();
@@ -190,7 +194,7 @@ impl<'a> InlineWriter<'a> {
                 .map(Link::Source),
         };
         let alike = |a: &Inline, b: &Inline| {
-            matches!(a, Inline::HiddenBoundary) == matches!(b, Inline::HiddenBoundary)
+            matches!(a, Inline::HiddenBoundary { .. }) == matches!(b, Inline::HiddenBoundary { .. })
                 && a.basis() == b.basis()
                 && a.paragraph_child(base).is_none()
                 && b.paragraph_child(base).is_none()
@@ -238,7 +242,7 @@ impl<'a> InlineWriter<'a> {
                 unit += 1;
                 continue;
             }
-            if matches!(stretch[0], Inline::HiddenBoundary) {
+            if matches!(stretch[0], Inline::HiddenBoundary { .. }) {
                 unit += stretch.len();
                 continue;
             }
@@ -371,7 +375,7 @@ impl<'a> InlineWriter<'a> {
                     stretch.chunk_by(|a, b| matches!((a, b), (Inline::Char(x), Inline::Char(y)) if x.source_text == y.source_text))
                 {
                     match &pieces[0] {
-                        Inline::HiddenBoundary | Inline::FieldEdge {..} => {
+                        Inline::HiddenBoundary { .. } | Inline::FieldEdge {..} => {
                             unreachable!("hidden boundaries are skipped above")
                         }
                         Inline::Char(first_char) => {

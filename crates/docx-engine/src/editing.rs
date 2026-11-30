@@ -14,7 +14,7 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/15`, a basis names the source run or paragraph, or
+//! In `docx-engine.yrs/16`, a basis names the source run or paragraph, or
 //! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
@@ -168,9 +168,11 @@ pub struct InlineObject {
 /// Text or one preserved inline node, with explicit source properties.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inline {
-    /// An ignored restoration of an already present boundary. It keeps
-    /// a raw position, but contributes no visible content.
-    HiddenBoundary,
+    /// A hidden unit retains its position so undo can reveal it in place.
+    /// Field-owned units can be redrawn with their source paragraph.
+    HiddenBoundary {
+        owner: Option<NodeId>,
+    },
     FieldEdge {
         id: NodeId,
         end: bool,
@@ -207,9 +209,22 @@ impl Inline {
         }
     }
 
+    fn plain_text(&mut self, uniform: Format) {
+        let (format, link) = match self {
+            Self::Char(c) => (&mut c.format, &mut c.link),
+            Self::Object { format, link, .. } | Self::Source { format, link, .. } => (format, link),
+            _ => return,
+        };
+        *format = uniform;
+        // Text can have been linked while a removed field was ordinary paragraph text.
+        if link.as_deref() != Some(UNLINKED) {
+            *link = None;
+        }
+    }
+
     fn basis(&self) -> Option<NodeId> {
         match self {
-            Self::FieldEdge { .. } | Self::HiddenBoundary => None,
+            Self::FieldEdge { .. } | Self::HiddenBoundary { .. } => None,
             Self::Char(c) => c.basis,
             Self::Source { basis, .. } => Some(*basis),
             Self::Object { basis, .. } => *basis,
@@ -217,28 +232,28 @@ impl Inline {
     }
     fn format(&self) -> Format {
         match self {
-            Self::FieldEdge { .. } | Self::HiddenBoundary => Format::default(),
+            Self::FieldEdge { .. } | Self::HiddenBoundary { .. } => Format::default(),
             Self::Char(c) => c.format,
             Self::Source { format, .. } | Self::Object { format, .. } => *format,
         }
     }
     fn revision(&self) -> Option<&Track> {
         match self {
-            Self::FieldEdge { .. } | Self::HiddenBoundary => None,
+            Self::FieldEdge { .. } | Self::HiddenBoundary { .. } => None,
             Self::Char(c) => c.revision.as_ref(),
             Self::Source { revision, .. } | Self::Object { revision, .. } => revision.as_ref(),
         }
     }
     fn link(&self) -> Option<&str> {
         match self {
-            Self::FieldEdge { .. } | Self::HiddenBoundary => None,
+            Self::FieldEdge { .. } | Self::HiddenBoundary { .. } => None,
             Self::Char(c) => c.link.as_deref(),
             Self::Source { link, .. } | Self::Object { link, .. } => link.as_deref(),
         }
     }
     fn deletion(&self) -> Option<&Track> {
         match self {
-            Self::FieldEdge { .. } | Self::HiddenBoundary => None,
+            Self::FieldEdge { .. } | Self::HiddenBoundary { .. } => None,
             Self::Char(c) => c.deletion.as_ref(),
             Self::Source { deletion, .. } | Self::Object { deletion, .. } => deletion.as_ref(),
         }
@@ -334,25 +349,6 @@ fn collect(doc: &Document, parent: NodeId, paragraph: NodeId, runs: &mut Vec<Run
                 collect(doc, id, paragraph, runs);
             }
             runs.push(field_edge(id, true));
-        } else if let NodeKind::Revision(info) = &node.kind {
-            if let Some(track) = info
-                .insertion_track()
-                .filter(|_| node.support == Support::Editable && !node.children.is_empty())
-            {
-                let start = runs.len();
-                collect(doc, id, paragraph, runs);
-                for inline in runs[start..].iter_mut().flat_map(|r| &mut r.text) {
-                    match inline {
-                        Inline::Char(c) => c.revision = Some(track.clone()),
-                        Inline::Source { revision, .. } | Inline::Object { revision, .. } => {
-                            *revision = Some(track.clone())
-                        }
-                        _ => {}
-                    }
-                }
-            } else {
-                runs.push(source_item(id, paragraph));
-            }
         } else if matches!(node.kind, NodeKind::Hyperlink(_))
             && node.support == Support::Editable
             && !node.children.is_empty()
@@ -448,8 +444,7 @@ fn body(document: &Document) -> Result<Vec<(NodeId, Vec<Run>)>, SessionError> {
 /// Seeds a flow from the body of `document`. Source inline entries name
 /// their node and basis as `node/run`; both are immutable references.
 pub fn seed(client: u64, document: &Document) -> Result<State, SessionError> {
-    let mut body = body(document)?;
-    let comments = annotations::SourceRanges::read(document, &mut body);
+    let body = body(document)?;
     // Keep owned seed strings alive while the store borrows them.
     let mut strands = Vec::new();
     let mut clock = 0;
@@ -505,20 +500,6 @@ pub fn seed(client: u64, document: &Document) -> Result<State, SessionError> {
             })
             .collect();
         let mut flow = Flow::seeded(client, &content);
-        let mut at = 1;
-        for run in runs {
-            if let Some(track) = run.text.first().and_then(Inline::revision) {
-                let value = serde_json::to_string(track).expect("Track contains only strings");
-                flow.range(at, run.text.len(), (INSERTION, Some(&value)))?;
-            }
-            at += run.text.len();
-        }
-        if let Some(stretches) = comments.stretches.get(paragraph) {
-            for (at, len, id) in stretches {
-                flow.range(*at, *len, (COMMENT, Some(id)))?;
-            }
-        }
-        flow.take_writes();
         clock += flow.next_identity().1;
         flow.set_clock(clock);
         strands.push(Strand {
@@ -697,7 +678,16 @@ struct Located {
     scope: Option<String>,
     paragraph: Paragraph,
 }
-fn group(units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
+fn plain_format(unit: &Unit) -> Format {
+    let property = |key| unit.one(key).map(|value| value == "1");
+    Format {
+        bold: property(PLAIN_BOLD),
+        italic: property(PLAIN_ITALIC),
+        underline: property(PLAIN_UNDERLINE),
+    }
+}
+
+fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
     let removed: HashSet<NodeId> = state
         .facts()
         .keys()
@@ -710,6 +700,8 @@ fn group(units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
         })
         .collect();
     let mut field = None;
+    let mut plain_field = None;
+    let mut paragraph_format = Format::default();
     let lost = || Paragraph {
         mark: Mark::Lost,
         revision: None,
@@ -751,7 +743,7 @@ fn group(units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
                 current
                     .get_or_insert_with(lost)
                     .text
-                    .push(Inline::HiddenBoundary);
+                    .push(Inline::HiddenBoundary { owner: None });
                 continue;
             }
             if let Some(paragraph) = current.take() {
@@ -762,6 +754,7 @@ fn group(units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
                 });
             }
             first = at + 1;
+            paragraph_format = plain_format(unit);
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
@@ -771,14 +764,29 @@ fn group(units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
         } else if let Some(mut inline) = inline_of(unit)? {
             if let Inline::FieldEdge { id, end } = inline {
                 if removed.contains(&id) {
-                    inline = Inline::HiddenBoundary;
+                    inline = Inline::HiddenBoundary { owner: Some(id) };
                 } else if end {
+                    plain_field = None;
                     if field.take() != Some(id) {
                         return Err(corrupt("unmatched inline field end".into()));
                     }
                 } else if field.replace(id).is_some() {
                     return Err(corrupt("nested editable inline fields".into()));
+                } else {
+                    plain_field = base
+                        .node(id)
+                        .and_then(|node| node.kind.plain_text_multiline())
+                        .map(|multiline| (id, multiline, plain_format(unit)));
                 }
+            } else if let Some((id, multiline, format)) = plain_field {
+                if matches!(&inline, Inline::Object {object, ..} if !matches!(object.kind, NewInline::Break) || !multiline)
+                {
+                    inline = Inline::HiddenBoundary { owner: Some(id) };
+                } else {
+                    inline.plain_text(format);
+                }
+            } else if paragraph_format != Format::default() {
+                inline.plain_text(paragraph_format);
             }
             current.get_or_insert_with(lost).text.push(inline);
         }
@@ -799,7 +807,7 @@ fn group(units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
 pub fn paragraphs(base: &Document, raw: &State) -> Result<Vec<Paragraph>, SessionError> {
     let shape = Arc::new(tables::Shape::build(base, raw)?);
     let store = PositionState::new(raw.clone(), shape);
-    Ok(group(&store.reading()?, &store)?
+    Ok(group(base, &store.reading()?, &store)?
         .into_iter()
         .map(|p| p.paragraph)
         .collect())
@@ -821,14 +829,13 @@ impl Places {
     fn field_value(&self, id: &NodeId) -> Option<(usize, usize)> {
         self.fields.get(id).map(|&(open, len)| (open + 1, len - 2))
     }
-    fn content(&self, id: &NodeId) -> Option<(usize, usize)> {
-        self.field_value(id).or_else(|| {
-            self.texts
-                .get(id)
-                .or(self.items.get(id))
-                .or(self.runs.get(id))
-                .copied()
-        })
+    fn span(&self, id: &NodeId) -> Option<(usize, usize)> {
+        self.fields
+            .get(id)
+            .or(self.texts.get(id))
+            .or(self.items.get(id))
+            .or(self.runs.get(id))
+            .copied()
     }
 }
 
@@ -926,18 +933,12 @@ impl View {
     pub fn position(&self, point: &Point) -> Result<usize, &'static str> {
         let places = &self.places;
         let found = match point {
-            Point::Field { field, edge } => {
-                places.fields.get(field).map(|&(first, len)| match edge {
-                    crate::FieldEdge::Before => first,
-                    crate::FieldEdge::Start => first + 1,
-                    crate::FieldEdge::End => first + len - 1,
-                    crate::FieldEdge::After => first + len,
-                })
-            }
             Point::Text { node, offset } => (places.texts.get(node).copied())
                 .filter(|(_, len)| offset <= len)
                 .map(|(first, _)| first + offset),
-            Point::Before { before } => (places.content(before).map(|(first, _)| first))
+            Point::Before { before } => places
+                .span(before)
+                .map(|(first, _)| first)
                 // Before a paragraph is before its mark.
                 .or_else(|| {
                     places
@@ -945,10 +946,10 @@ impl View {
                         .get(before)
                         .map(|(first, _)| first.saturating_sub(1))
                 }),
-            Point::After { after } => (places
-                .content(after)
-                .or(places.paragraphs.get(after).copied()))
-            .map(|(first, len)| first + len),
+            Point::After { after } => places
+                .span(after)
+                .or(places.paragraphs.get(after).copied())
+                .map(|(first, len)| first + len),
             Point::Start { start } => places
                 .field_value(start)
                 .or_else(|| {
@@ -1055,6 +1056,57 @@ impl View {
         Ok(any)
     }
 
+    /// Character formatting in a plain-text control belongs to its opening
+    /// edge (or paragraph mark). Text inserted concurrently reads that same property.
+    fn formatting_targets(
+        &self,
+        ranges: &[std::ops::Range<usize>],
+        paragraphs: &[NodeId],
+    ) -> (Vec<std::ops::Range<usize>>, Vec<usize>) {
+        let mut ordinary = Vec::new();
+        let mut marks = Vec::new();
+        let mut selected = ranges.iter().peekable();
+        for &paragraph in paragraphs {
+            let Some(&(first, len)) = self.places.paragraphs.get(&paragraph) else {
+                continue;
+            };
+            let Some(range) = selected.next_if(|r| first <= r.start && r.end <= first + len) else {
+                continue;
+            };
+            if self
+                .document
+                .ancestor(paragraph, |kind| kind.plain_text_multiline().is_some())
+                .is_some()
+            {
+                if let Some(mark) = first.checked_sub(1) {
+                    marks.push(mark);
+                }
+                continue;
+            }
+            let mut start = range.start;
+            for &id in &self.document.n(paragraph).children {
+                if self.document.n(id).kind.plain_text_multiline().is_none() {
+                    continue;
+                }
+                let Some((at, size)) = self.places.field_value(&id) else {
+                    continue;
+                };
+                if size == 0 || at >= range.end || at + size <= start {
+                    continue;
+                }
+                if start < at {
+                    ordinary.push(start..at);
+                }
+                marks.push(at - 1);
+                start = (at + size).min(range.end);
+            }
+            if start < range.end {
+                ordinary.push(start..range.end);
+            }
+        }
+        (ordinary, marks)
+    }
+
     fn field_at(&self, at: usize) -> Option<NodeId> {
         self.places
             .fields
@@ -1111,20 +1163,19 @@ impl View {
                     .filter(|(_, (first, _))| at + 1 == *first)
                     .min_by_key(|(id, _)| **id)
             })?;
-        if let Some((field, edge)) = self
+        if let Some((_, point)) = self
             .places
             .fields
             .iter()
             .filter_map(|(&id, &(open, len))| {
-                use crate::FieldEdge::*;
                 let edge = if at == open {
-                    Before
+                    Point::Before { before: id }
                 } else if at == open + 1 {
-                    Start
+                    Point::Start { start: id }
                 } else if at == open + len - 1 {
-                    End
+                    Point::End { end: id }
                 } else if at == open + len {
-                    After
+                    Point::After { after: id }
                 } else {
                     return None;
                 };
@@ -1132,7 +1183,7 @@ impl View {
             })
             .min_by_key(|(id, _)| *id)
         {
-            return Some((paragraph, Point::Field { field, edge }));
+            return Some((paragraph, point));
         }
         if let Some((&node, &(start, _))) = self
             .places
@@ -1400,16 +1451,14 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
             )
         })
         .collect();
-    let mut body = body(base)?;
-    let source_comments = annotations::SourceRanges::read(base, &mut body);
-    let seeded: HashMap<_, _> = body.into_iter().collect();
+    let seeded: HashMap<_, _> = body(base)?.into_iter().collect();
     let units = store.reading()?;
     // A preserved-only document has no editable region. Do not invent a
     // paragraph for it; facts (such as control fills) still apply below.
     let located = if units.is_empty() && regions.is_empty() {
         Vec::new()
     } else {
-        group(&units, store)?
+        group(base, &units, store)?
     };
     // A source run stays a node only where its own strand holds the text, so
     // that one strand can be rebuilt without reading the others.
@@ -1467,8 +1516,7 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
             })
             .collect()
     };
-    let comments =
-        annotations::Comments::build(&mut document, store, &located, source_comments, &shown)?;
+    let comments = annotations::Comments::build(&mut document, store, &located, &shown)?;
     let mut places = Places::default();
     let mut orders: BTreeMap<String, Vec<NodeId>> = BTreeMap::new();
     let mut blocks = Vec::with_capacity(located.len());
@@ -1857,32 +1905,14 @@ impl Working {
             .map_err(|_| "names a view that cannot be built")?;
         let places = &view.places;
         let id = match point {
-            Point::Field { field, .. } => field,
             Point::Text { node, .. } => node,
             Point::Before { before } => before,
             Point::After { after } => after,
             Point::Start { start } => start,
             Point::End { end } => end,
         };
-        // Older callers name a trailing field's typing caret by its paragraph end.
-        if matches!(point, Point::End { .. }) {
-            if let Some(&field) = view
-                .document
-                .n(*id)
-                .children
-                .last()
-                .filter(|id| places.fields.contains_key(id))
-            {
-                return self.insertion(&Point::Field {
-                    field,
-                    edge: crate::FieldEdge::End,
-                });
-            }
-        }
-        if let Point::Field {
-            edge: crate::FieldEdge::Before | crate::FieldEdge::After,
-            ..
-        } = point
+        if matches!(point, Point::Before { .. } | Point::After { .. })
+            && places.fields.contains_key(id)
         {
             return Ok((at, None));
         }
@@ -1895,7 +1925,7 @@ impl Working {
                 }),
             ));
         }
-        let basis = places.content(id);
+        let basis = places.field_value(id).or_else(|| places.span(id));
         let basis = match basis {
             Some((first, len)) if len > 0 => {
                 Some(InsertionBasis::Unit(at.clamp(first, first + len - 1)))
@@ -1918,7 +1948,7 @@ impl Working {
         Ok((at, basis))
     }
 
-    /// Validate the range before recording removal of any fields it covers.
+    /// Check the selection and return the fields whose two edges it crosses.
     fn check_replacement(
         &mut self,
         command: &'static str,
@@ -1926,7 +1956,7 @@ impl Working {
         at: usize,
         len: usize,
         tracked: bool,
-    ) -> Result<(), SessionError> {
+    ) -> Result<Vec<NodeId>, SessionError> {
         if at == 0 && matches!(units.first().map(mark_of), Some(Ok(Some(_)))) {
             let reason = "names a place before the first paragraph";
             return Err(SessionError::Unsupported { command, reason });
@@ -2027,10 +2057,7 @@ impl Working {
             });
             document.check_range_items(&items)?;
         }
-        for id in removed {
-            self.remove_field(id)?;
-        }
-        Ok(())
+        Ok(removed)
     }
 
     /// Fills a control people type in as typing would: its content becomes
@@ -2209,7 +2236,9 @@ impl Working {
         } else {
             len
         };
-        self.check_replacement(command, &units, at, len, track.is_some())?;
+        for id in self.check_replacement(command, &units, at, len, track.is_some())? {
+            self.remove_field(id)?;
+        }
         // Use the named text/run's properties when there is a target.
         // Otherwise use the adjoining text, or the paragraph in an empty
         // paragraph. A derived paragraph with no template is explicitly bare.
@@ -2391,13 +2420,15 @@ impl Working {
             .block_prompt_at(start, end - start)?
             .map(|node| InsertionBasis::Source { node, leaf: None })
             .or(named);
-        self.check_replacement(
+        for id in self.check_replacement(
             "insert inline",
             &self.positions.reading()?,
             start,
             end - start,
             false,
-        )?;
+        )? {
+            self.remove_field(id)?;
+        }
         self.insert_object_at(start, named, kind)?;
         self.positions.delete(start + 1, end - start)?;
         Ok(())
@@ -2568,21 +2599,6 @@ impl Working {
         }
         let to = &self.outside_fields(to, true)?;
         let b = self.position(to).map_err(unsupported)?;
-        // Legacy text points describe selected characters. A range beginning at
-        // the very end of a label includes the value of the following field.
-        let a = if matches!(from, Point::Text { .. })
-            && b > a
-            && self
-                .built()?
-                .places
-                .fields
-                .values()
-                .any(|&(open, _)| open == a)
-        {
-            a + 1
-        } else {
-            a
-        };
         if a > b {
             return Err(unsupported("names a range that ends before it starts"));
         }
@@ -2738,19 +2754,6 @@ impl Working {
                 text,
                 track,
             } => {
-                if let (Point::Before { before }, Point::After { after }) = (from, to) {
-                    if before == after
-                        && text.is_empty()
-                        && self.built()?.empty_inline_field(*before)
-                    {
-                        if track.is_some() {
-                            return Err(unsupported(
-                                "cannot track deletion of a preserved source container",
-                            ));
-                        }
-                        return self.write(&Command::RemoveNode { node: *before });
-                    }
-                }
                 let (from, to, basis) = if from == to && text == "\n" {
                     let pos = self.split_position(from)?;
                     (pos, pos, None)
@@ -2956,6 +2959,11 @@ impl Working {
                 if ranges.is_empty() {
                     return Err(unsupported("the range is empty or ends before it starts"));
                 }
+                if target.is_some() && !view.formatting_targets(&ranges, &paragraphs).1.is_empty() {
+                    return Err(unsupported(
+                        "a plain-text content control cannot contain a hyperlink",
+                    ));
+                }
                 let changes = view.changes_runs(&paragraphs, &ranges, |run| {
                     let parent = view
                         .document
@@ -3150,11 +3158,12 @@ impl Working {
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
                 let ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
+                let (ordinary, plain) = view.formatting_targets(&ranges, &paragraphs);
                 let mut writes = Vec::new();
-                for (key, wanted) in [
-                    (BOLD, format.bold),
-                    (ITALIC, format.italic),
-                    (UNDERLINE, format.underline),
+                for (key, plain_key, wanted) in [
+                    (BOLD, PLAIN_BOLD, format.bold),
+                    (ITALIC, PLAIN_ITALIC, format.italic),
+                    (UNDERLINE, PLAIN_UNDERLINE, format.underline),
                 ] {
                     let Some(wanted) = wanted else { continue };
                     let changes = view.changes_runs(&paragraphs, &ranges, |run| {
@@ -3170,7 +3179,8 @@ impl Working {
                     // selection, so it holds where another replica's format
                     // is later taken back.
                     if changes {
-                        writes.extend(ranges.iter().map(|r| (r.clone(), key, wanted)));
+                        writes.extend(ordinary.iter().map(|r| (r.clone(), key, wanted)));
+                        writes.extend(plain.iter().map(|&at| (at..at + 1, plain_key, wanted)));
                     }
                 }
                 for (range, key, wanted) in writes {

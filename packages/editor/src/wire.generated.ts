@@ -157,10 +157,6 @@ export type NodeId = `n${number}`;
  */
 export type Point =
   | {
-      edge: FieldEdge;
-      field: NodeId;
-    }
-  | {
       node: NodeId;
       offset: number;
     }
@@ -176,10 +172,6 @@ export type Point =
   | {
       end: NodeId;
     };
-/**
- * The two sides of an inline content control's opening and closing boundaries.
- */
-export type FieldEdge = "before" | "start" | "end" | "after";
 /**
  * What a list's markers are.
  */

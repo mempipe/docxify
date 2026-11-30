@@ -11,7 +11,7 @@ struct Value {
     initials: Option<String>,
     wanted: Option<u32>,
     parent: Option<Parent>,
-    /// Made on selected text in a content control. Such a comment goes
+    /// Made on text in a content control. Such a comment goes
     /// when none of that text is left, as in Word, so the emptied control
     /// reads as the file has it and shows its placeholder.
     control_text: bool,
@@ -25,139 +25,9 @@ enum Parent {
 pub(super) struct Comments {
     pub edges: BTreeMap<usize, Vec<(u32, bool)>>,
     pub names: HashMap<String, String>,
-    originals: HashMap<u32, [NodeId; 3]>,
-    file_marks: HashMap<NodeId, Vec<(usize, NodeId)>>,
     // A retained root takes the range of its first active reply.
     retained: HashMap<String, String>,
 }
-/// The source nodes remain the authority for marker XML and comment threads.
-#[derive(Default)]
-pub(super) struct SourceRanges {
-    originals: HashMap<u32, [NodeId; 3]>,
-    file_marks: HashMap<NodeId, Vec<(usize, NodeId)>>,
-    pub stretches: HashMap<NodeId, Vec<(usize, usize, String)>>,
-    value_comments: HashSet<u32>,
-}
-
-impl SourceRanges {
-    pub fn read(doc: &Document, paragraphs: &mut [(NodeId, Vec<Run>)]) -> Self {
-        use crate::comments::Mark;
-        let mut result = Self::default();
-        if doc.source_ids.comments.is_empty() {
-            return result;
-        }
-        let mut markers = BTreeMap::<u32, Vec<(Mark, usize, usize, NodeId)>>::new();
-        let mut fields = Vec::new();
-        for (p, (_, runs)) in paragraphs.iter().enumerate() {
-            for (i, run) in runs.iter().enumerate() {
-                if matches!(run.text.first(), Some(Inline::FieldEdge { .. })) {
-                    fields.push((p, i));
-                }
-                let [Inline::Source { node, .. }] = run.text.as_slice() else {
-                    continue;
-                };
-                let Some((kind, number)) = doc.comment_mark(*node) else {
-                    continue;
-                };
-                let Ok(id) = number.parse() else { continue };
-                if kind == Mark::Reference && doc.n(run.id).children.as_slice() != [*node] {
-                    continue;
-                }
-                markers.entry(id).or_default().push((kind, p, i, run.id));
-            }
-        }
-        if fields.is_empty() {
-            return result;
-        }
-        let mut omit = HashSet::new();
-        let mut ranges = Vec::new();
-        for (id, marks) in markers {
-            let pick = |kind| {
-                marks
-                    .iter()
-                    .find(|m| m.0 == kind)
-                    .map(|m| ((m.1, m.2), m.3))
-            };
-            let (Some((a, start)), Some((b, end)), Some((r, reference))) =
-                (pick(Mark::Start), pick(Mark::End), pick(Mark::Reference))
-            else {
-                continue;
-            };
-            if marks.len() != 3
-                || r.0 != b.0
-                || a > b
-                || doc.n(start).story != doc.n(end).story
-                || doc.find_comment(&id.to_string()).is_none()
-            {
-                continue;
-            }
-            let field = |node| {
-                doc.ancestor(node, |k| matches!(k, NodeKind::ContentControl { .. }))
-                    .filter(|id| doc.paragraph_of(*id).is_some())
-            };
-            let first = field(start);
-            if first.is_none()
-                && field(end).is_none()
-                && !fields
-                    .get(fields.partition_point(|edge| *edge < a))
-                    .is_some_and(|edge| *edge <= b)
-            {
-                continue;
-            }
-            result.originals.insert(id, [start, end, reference]);
-            omit.extend([start, end, reference]);
-            ranges.push((id, a, b, r, first.is_some() && first == field(end)));
-        }
-        if ranges.is_empty() {
-            return result;
-        }
-        let offsets: Vec<Vec<usize>> = paragraphs
-            .iter()
-            .map(|(_, runs)| {
-                let mut at = 1;
-                let mut offsets = Vec::with_capacity(runs.len() + 1);
-                for r in runs {
-                    offsets.push(at);
-                    if !omit.contains(&r.id) {
-                        at += r.text.len();
-                    }
-                }
-                offsets.push(at);
-                offsets
-            })
-            .collect();
-        for (id, (a, i), (b, j), r, in_field) in ranges {
-            for ((p, k), node) in [(a, i), (b, j), r].into_iter().zip(result.originals[&id]) {
-                result
-                    .file_marks
-                    .entry(paragraphs[p].0)
-                    .or_default()
-                    .push((offsets[p][k] - 1, node));
-            }
-            for p in a..=b {
-                let first = if p == a { offsets[p][i] } else { 1 };
-                let end = if p == b {
-                    offsets[p][j]
-                } else {
-                    *offsets[p].last().unwrap()
-                };
-                result.stretches.entry(paragraphs[p].0).or_default().push((
-                    first,
-                    end - first,
-                    format!("source/{id}"),
-                ));
-                if in_field && end > first {
-                    result.value_comments.insert(id);
-                }
-            }
-        }
-        for (_, runs) in paragraphs {
-            runs.retain(|r| !omit.contains(&r.id));
-        }
-        result
-    }
-}
-
 impl View {
     /// Maps the current Word numbers to stable draft targets.
     pub fn comment_identities(&self) -> HashMap<String, String> {
@@ -250,28 +120,6 @@ fn comment_pairs<'a>(
 }
 
 impl Comments {
-    /// A range spanning source paragraphs can move its original XML into
-    /// another strand. Only the full writer owns both sets of source nodes.
-    pub fn prepare_paragraph(&self, base: &Document, owner: NodeId, runs: &mut Vec<Run>) -> bool {
-        let Some(marks) = self.file_marks.get(&owner) else {
-            return true;
-        };
-        let mut omitted = HashSet::new();
-        for &(_, node) in marks {
-            if let Some((_, number)) = base.comment_mark(node) {
-                let id = number.parse::<u32>().expect("paired source ID");
-                if self.originals[&id]
-                    .iter()
-                    .any(|node| base.paragraph_of(*node) != Some(owner))
-                {
-                    return false;
-                }
-            }
-            omitted.insert(node);
-        }
-        runs.retain(|r| !omitted.contains(&r.id));
-        true
-    }
     /// Move the projected edges with the stored pairs of an edited strand.
     /// Outside this contiguous group of paragraphs only absolute offsets change.
     /// Activation or an anchor snapped from a missing paragraph needs the global reader.
@@ -355,7 +203,6 @@ impl Comments {
         document: &mut Document,
         store: &PositionState,
         located: &[Located],
-        sources: SourceRanges,
         shown: &dyn Fn(&Document) -> Vec<Option<usize>>,
     ) -> Result<Self, SessionError> {
         let mut all = BTreeMap::<String, Value>::new();
@@ -369,15 +216,7 @@ impl Comments {
             }
         }
         let stretches = comment_pairs(store.slots())?;
-        let source_number = |id: &str| {
-            id.strip_prefix("source/")
-                .and_then(|n| n.parse::<u32>().ok())
-                .filter(|n| sources.originals.contains_key(n))
-        };
-        if stretches
-            .keys()
-            .any(|id| !all.contains_key(id) && source_number(id).is_none())
-        {
+        if stretches.keys().any(|id| !all.contains_key(id)) {
             return Err(corrupt("comment pair has no payload".into()));
         }
         if stretches.is_empty() {
@@ -405,11 +244,7 @@ impl Comments {
         // no shown anchor is inactive, as one in a hidden strand is.
         let mut ranges = BTreeMap::new();
         for (id, parts) in &stretches {
-            if source_number(id).map_or_else(
-                || all[id].control_text,
-                |n| sources.value_comments.contains(&n),
-            ) && parts.iter().all(|(a, b)| a == b)
-            {
+            if all[id].control_text && parts.iter().all(|(a, b)| a == b) {
                 continue;
             }
             let from = parts.iter().filter_map(|(from, _)| caret(*from)).min();
@@ -425,55 +260,17 @@ impl Comments {
         // Retain a root while any reply is active. Its own range wins;
         // otherwise the first active reply supplies the retained anchor.
         for (id, range) in ranges.clone() {
-            let parent = if let Some(number) = source_number(&id) {
-                document
-                    .find_comment(&number.to_string())
-                    .and_then(|node| document.comment_parent(node))
-                    .map(|n| format!("source/{n}"))
-            } else {
-                all[&id].parent.as_ref().map(|parent| match parent {
-                    Parent::Created(id) => id.clone(),
-                    Parent::Source(n) => format!("source/{n}"),
-                })
-            };
-            if let Some(Parent::Created(root)) = all.get(&id).and_then(|v| v.parent.as_ref()) {
+            if let Some(Parent::Created(root)) = &all[&id].parent {
                 if !all.contains_key(root) {
                     return Err(corrupt("reply has no parent payload".into()));
                 }
-            }
-            if let Some(root) =
-                parent.filter(|root| all.contains_key(root) || source_number(root).is_some())
-            {
-                if !ranges.contains_key(&root) {
+                if !ranges.contains_key(root) {
                     ranges.insert(root.clone(), range);
-                    retained.insert(root, id);
+                    retained.insert(root.clone(), id);
                 }
             }
         }
-        let mut numbers = HashMap::new();
-        let mut names = HashMap::new();
-        for &number in sources.originals.keys() {
-            let id = format!("source/{number}");
-            if ranges.contains_key(&id) {
-                numbers.insert(id.clone(), number);
-                names.insert(number.to_string(), id);
-            } else if let Some(node) = document.find_comment(&number.to_string()) {
-                let has_reply = document.comments().any(|c| {
-                    document.comment_parent(c) == Some(&number.to_string())
-                        && !sources
-                            .originals
-                            .contains_key(&document.comment_id(c).parse().unwrap_or(u32::MAX))
-                });
-                if !has_reply {
-                    document.detach(node);
-                }
-            }
-        }
-        let mut order: Vec<_> = ranges
-            .keys()
-            .filter(|id| all.contains_key(*id))
-            .cloned()
-            .collect();
+        let mut order: Vec<_> = ranges.keys().cloned().collect();
         // Assignment turns preserve causal posting order. A reply's parent
         // was observed first, so it is allocated before its replies.
         order.sort_by_key(|id| {
@@ -482,6 +279,8 @@ impl Comments {
                 id.clone(),
             )
         });
+        let mut numbers: HashMap<String, u32> = HashMap::new();
+        let mut names = HashMap::new();
         let mut taken = document.source_ids.comments.clone();
         for id in &order {
             let v = &all[id];
@@ -526,49 +325,7 @@ impl Comments {
             edges,
             names,
             retained,
-            originals: sources.originals,
-            file_marks: sources.file_marks,
         })
-    }
-    /// Keep the file's wrappers and reference placement while this paragraph
-    /// and all its comment endpoints still match the source.
-    pub fn keep_file_marks(
-        &self,
-        base: &Document,
-        places: &mut Places,
-        paragraph: NodeId,
-        first: usize,
-        len: usize,
-    ) -> bool {
-        let mut shown = self
-            .edges
-            .range(first..=first + len)
-            .flat_map(|(&at, ends)| ends.iter().map(move |&(id, end)| (at - first, id, end)));
-        let Some(marks) = self.file_marks.get(&paragraph) else {
-            return shown.next().is_none();
-        };
-        let mut expected = Vec::new();
-        for &(offset, node) in marks {
-            if let Some((mark, id)) = base.comment_mark(node) {
-                expected.push((
-                    offset,
-                    id.parse().expect("paired source ID"),
-                    mark == crate::comments::Mark::End,
-                ));
-            }
-        }
-        expected.sort_unstable();
-        let mut current: Vec<_> = shown.collect();
-        current.sort_unstable();
-        if expected != current {
-            return false;
-        }
-        for &(offset, node) in marks {
-            for id in std::iter::once(node).chain(base.descendants(node)) {
-                places.items.insert(id, (first + offset, 0));
-            }
-        }
-        true
     }
     pub fn marks(
         &self,
@@ -580,16 +337,7 @@ impl Comments {
         let mut out = Vec::new();
         for (&at, edges) in self.edges.range(range) {
             for &(id, end) in edges {
-                let nodes = match self.originals.get(&id) {
-                    Some(&[start, last, reference]) => {
-                        if end {
-                            vec![last, reference]
-                        } else {
-                            vec![start]
-                        }
-                    }
-                    None => document.loose_comment_marks(paragraph, id, end),
-                };
+                let nodes = document.loose_comment_marks(paragraph, id, end);
                 for &node in &nodes {
                     places.items.insert(node, (at, 0));
                     for child in document.descendants(node) {
@@ -698,11 +446,7 @@ impl Working {
                 }
                 let (parent, stretches) = if let Some(identity) = view.comments.names.get(&root) {
                     (
-                        if identity.starts_with("source/") {
-                            Parent::Source(root.clone())
-                        } else {
-                            Parent::Created(identity.clone())
-                        },
+                        Parent::Created(identity.clone()),
                         comment_pairs(view.state.slots())?
                             .remove(view.comments.retained.get(identity).unwrap_or(identity))
                             .ok_or_else(|| corrupt("active comment has no range".into()))?,
