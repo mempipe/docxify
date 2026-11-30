@@ -604,6 +604,31 @@ fn filling_an_empty_source_run_keeps_the_inline_control() {
 }
 
 #[test]
+fn typing_at_an_empty_formatted_inline_control_goes_in_it_as_a_fill_does() {
+    let body = INLINE.replace("<w:showingPlcHdr/>", "").replace(
+        r#"<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Type here</w:t></w:r>"#,
+        "<w:r><w:rPr><w:i/></w:rPr></w:r>",
+    );
+    for before in [false, true] {
+        let mut a = Replica::seed(1, &with_body(&body)).unwrap();
+        let id = control(a.view().unwrap(), "Name");
+        let at = match before {
+            true => Point::Before { before: id },
+            false => Point::After { after: id },
+        };
+        let text = "Ada".into();
+        a.apply(&Command::InsertText { at, text }).unwrap();
+        let out = a.export().unwrap();
+        assert_valid("typed in an empty control", &out);
+        let xml = exported_control(&out);
+        assert!(
+            xml.contains(r#"<w:rPr><w:i/></w:rPr><w:t xml:space="preserve">Ada</w:t>"#),
+            "before {before}: {xml}"
+        );
+    }
+}
+
+#[test]
 fn multiline_paste_at_either_edge_keeps_the_controls_value() {
     for offset in [0, 3] {
         let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();

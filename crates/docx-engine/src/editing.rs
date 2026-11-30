@@ -1848,17 +1848,37 @@ impl Working {
                     leaf: None,
                 })
         } else {
-            let units = self.positions.reading()?;
-            match inline_of(&units[first])? {
-                Some(Inline::Source { node, .. })
-                    if matches!(self.base.n(node).kind, NodeKind::Run(_)) =>
-                {
-                    Some(InsertionBasis::Source { node, leaf: None })
-                }
-                _ => Some(InsertionBasis::Unit(first)),
-            }
+            Some(InsertionBasis::Unit(first))
         };
         self.replace(command, first, len, text, basis, None)
+    }
+
+    /// A named unit that is an empty run of the file names that run. What is
+    /// put there takes the run's own properties, and so stays in the control
+    /// that holds the run, whether it is typed or filled.
+    fn named_basis(
+        &self,
+        units: &Reading,
+        basis: Option<InsertionBasis>,
+    ) -> Result<Option<InsertionBasis>, SessionError> {
+        let Some(InsertionBasis::Unit(unit)) = basis else {
+            return Ok(basis);
+        };
+        let empty_run = |id| {
+            self.base.node(id).is_some_and(|n| {
+                matches!(n.kind, NodeKind::Run(_))
+                    && n.children.is_empty()
+                    && n.support == Support::Editable
+            })
+        };
+        Ok(
+            match units.get(unit).map(inline_of).transpose()?.flatten() {
+                Some(Inline::Source { node, .. }) if empty_run(node) => {
+                    Some(InsertionBasis::Source { node, leaf: None })
+                }
+                _ => basis,
+            },
+        )
     }
 
     /// The control whose placeholder shows where the `len` units from `at`
@@ -2006,6 +2026,7 @@ impl Working {
             ),
             None => (at, len, basis_at),
         };
+        let basis_at = self.named_basis(&units, basis_at)?;
         let basis_at = basis_at.filter(|basis| !matches!(basis,
             InsertionBasis::Source { node, .. } if split && inlines::control_for_source(&self.base, *node).is_some()));
         let empty_leaf = match basis_at {
@@ -2219,6 +2240,7 @@ impl Working {
         kind: NewInline,
     ) -> Result<(), SessionError> {
         let units = self.positions.reading()?;
+        let named = self.named_basis(&units, named)?;
         let named_source = match named {
             Some(InsertionBasis::Source { node, .. }) => Some(node),
             _ => None,
