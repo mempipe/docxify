@@ -983,6 +983,39 @@ fn filling_an_inline_control_keeps_the_comment_on_its_label() {
 }
 
 #[test]
+fn an_inline_control_with_a_comment_on_its_text_reopens_typed_in() {
+    let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut a, "Name", "Hello");
+    let node = text_in(a.view().unwrap(), "Name");
+    a.apply(&comment(at(node, 1), at(node, 4))).unwrap();
+    let saved = a.export().unwrap();
+
+    // Text typed beside the commented text and inside it stays where it is typed.
+    let mut b = Replica::seed(1, &saved).unwrap();
+    for (beside, text) in [("H", "a"), ("ell", "x")] {
+        let node = text_node(b.view().unwrap(), beside);
+        let text = text.into();
+        b.apply(&Command::InsertText {
+            at: at(node, 1),
+            text,
+        })
+        .unwrap();
+    }
+    let out = b.export().unwrap();
+    assert_valid("typed beside a comment", &out);
+    let sdt = exported_control(&out);
+    assert!(sdt.contains(">Ha</w:t>"), "{sdt}");
+    let commented = sdt
+        .split_once("<w:commentRangeStart")
+        .and_then(|(_, rest)| rest.split_once("<w:commentRangeEnd"))
+        .map(|(inside, _)| inside);
+    assert!(
+        commented.is_some_and(|text| text.contains(">exll</w:t>")),
+        "{sdt}"
+    );
+}
+
+#[test]
 fn tracked_replacement_over_an_inline_control_preserves_its_anchor() {
     for text in ["", "one\ntwo"] {
         let bytes = with_body(INLINE);
