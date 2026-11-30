@@ -235,6 +235,15 @@ export async function run(mode, a, b) {
       field.text === "Ada!" && (await a.ev("pm().state.selection.head")) === field.to, field);
   }
 
+  await clickLeadingEdge("country");
+  await a.send("Input.insertText", { text: "UK" }); await a.paint();
+  await a.ev('select(field("Country").to - 2, field("Country").to)');
+  await backspace(a);
+  check(`${mode} canceling tracked Country text restores its prompt`, (await a.ev('field("Country")')).placeholder);
+  await a.send("Input.insertText", { text: "NZ" }); await a.paint();
+  check(`${mode} tracked retyping stays in Country beside Name`,
+    (await a.ev('field("Country")')).text === "NZ" && (await a.ev('field("Name")')).text === "Ada");
+
   const errors = [...a.errors, ...(b?.errors ?? [])];
   check(`${mode}: no exceptions`, errors.length === 0, errors);
   check(`${mode}: no refusal`, (await notice()) === "", await notice());

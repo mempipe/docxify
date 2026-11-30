@@ -816,6 +816,16 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
   };
 
+  // Deleting the last character can put a field atom at the old caret.
+  // Its trailing edge keeps the next keystroke in that same field.
+  const deletionCaret = ($to: ResolvedPos, at: number): number => {
+    const { doc } = view.state;
+    const pos = Math.max(0, Math.min(at, doc.content.size));
+    const next = doc.resolve(pos).nodeAfter;
+    const field = schema.marks.in_control.isInSet($to.nodeBefore?.marks ?? []);
+    return field && next?.type === schema.nodes.inline_atom && next.attrs.id === field.attrs.id ? pos + 1 : pos;
+  };
+
   const insert = (command: Command, $to: ResolvedPos, media?: Uint8Array) => {
     if (untracked() && apply([command], undefined, media)) placeCaret(replacementEnd($to, view.state.doc));
   };
@@ -1016,7 +1026,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return;
     }
     session.record(editor);
-    placeCaret(back ? at[0] : replacementEnd($to, view.state.doc));
+    const pos = back ? at[0] : replacementEnd($to, view.state.doc);
+    placeCaret(text ? pos : deletionCaret($to, pos));
   };
 
   /** Replaces `from`..`to` of the view with `text` as a tracked change, if the engine has names for both ends. */
@@ -1118,18 +1129,17 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (!view.state.doc.eq(synced)) redraw();
       return;
     }
-    const field = change && !change.text && schema.marks.in_control.isInSet(synced.resolve(change.at[1]).nodeBefore?.marks ?? []);
+    const deletedTo = change && !change.text ? synced.resolve(change.at[1]) : null;
     view.updateState(next);
     synced = next.doc;
     session.record(editor);
     // The engine answers a change by drawing what it changed. Where it drew
     // nothing, it changed nothing, and the view goes back to what it holds.
     if (change && view.state === next) redraw();
-    if (field) {
-      const { $head } = view.state.selection;
-      if ($head.nodeAfter?.type === schema.nodes.inline_atom && $head.nodeAfter.attrs.id === field.attrs.id) {
-        placeCaret($head.pos + 1);
-      }
+    if (deletedTo) {
+      const head = view.state.selection.head;
+      const pos = deletionCaret(deletedTo, head);
+      if (pos !== head) placeCaret(pos);
     }
   };
 
