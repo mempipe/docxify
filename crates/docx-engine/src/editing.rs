@@ -14,7 +14,7 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/11`, a basis names the source run or paragraph, or
+//! In `docx-engine.yrs/12`, a basis names the source run or paragraph, or
 //! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
@@ -792,6 +792,9 @@ impl PositionState {
     fn item_stated(&mut self, at: usize, kind: &str, name: &str, stated: &[Stated]) -> Flowed<()> {
         self.state
             .insert_at(&*self.shape, at, Insert::Item { kind, name }, stated, BIRTH)
+    }
+    fn delete(&mut self, at: usize, len: usize) -> Flowed<()> {
+        self.state.delete(&*self.shape, at, len)
     }
     fn range(&mut self, at: usize, len: usize, stated: Stated) -> Flowed<()> {
         self.state.range(&*self.shape, at, len, stated)
@@ -1579,17 +1582,13 @@ fn value(set: Option<bool>) -> Option<&'static str> {
 }
 
 impl Working {
-    fn delete(&mut self, at: usize, len: usize) -> Flowed<()> {
-        self.bind_deleted_comment_text(at, len)?;
-        self.positions.state.delete(&*self.positions.shape, at, len)
-    }
     fn delete_except(&mut self, at: usize, len: usize, keep: &[usize]) -> Flowed<()> {
         let mut end = len;
         for &offset in keep.iter().rev() {
-            self.delete(at + offset + 1, end - offset - 1)?;
+            self.positions.delete(at + offset + 1, end - offset - 1)?;
             end = offset;
         }
-        self.delete(at, end)
+        self.positions.delete(at, end)
     }
     fn built(&mut self) -> Result<&View, SessionError> {
         if self.view.is_none() {
@@ -2142,7 +2141,7 @@ impl Working {
             }
             next -= cancel.iter().map(|(_, len)| len).sum::<usize>();
             for (at, len) in cancel.into_iter().rev() {
-                self.delete(at, len)?;
+                self.positions.delete(at, len)?;
             }
         }
         let (client, clock) = self.positions.next_identity();
@@ -2594,7 +2593,7 @@ impl Working {
                 spans.sort_unstable();
                 spans.dedup();
                 for (at, len) in spans.into_iter().rev() {
-                    self.delete(at, len)?;
+                    self.positions.delete(at, len)?;
                 }
             }
             Command::FillContentControl { control, fill } => {
@@ -2721,7 +2720,7 @@ impl Working {
                 if let Some(like) = mark_of(&units[mark])?.and_then(|m| m.like()) {
                     self.base.check_source_mark(like)?;
                 }
-                self.delete(mark, 1)?;
+                self.positions.delete(mark, 1)?;
             }
             Command::SetLink { from, to, target } => {
                 let view = self.built()?;

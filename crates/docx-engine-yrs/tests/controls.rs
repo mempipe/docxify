@@ -1189,3 +1189,70 @@ fn two_people_deleting_opposite_halves_of_a_commented_value_restore_the_placehol
     let restored = exported_control(&a.export().unwrap());
     assert!(restored.contains("commentRangeStart") && restored.contains(">He</w:t>"));
 }
+
+/// A rich-text control around a table of one cell.
+const AROUND_TABLE: &str = r#"<w:sdt><w:sdtPr><w:alias w:val="Box"/><w:id w:val="5"/></w:sdtPr><w:sdtContent><w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>One</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:sdtContent></w:sdt><w:p/>"#;
+
+#[test]
+fn a_comment_on_control_text_goes_with_its_text_in_a_row_of_the_file_and_in_a_new_one() {
+    for inserted in [false, true] {
+        let mut a = Replica::seed(1, &with_body(AROUND_TABLE)).unwrap();
+        let text = if inserted {
+            let doc = a.view().unwrap();
+            let row = doc
+                .descendants(control(doc, "Box"))
+                .into_iter()
+                .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Row(_)))
+                .unwrap();
+            a.apply(&Command::InsertRow {
+                row,
+                below: true,
+                like: None,
+            })
+            .unwrap();
+            let doc = a.view().unwrap();
+            let end = (doc.descendants(control(doc, "Box")).into_iter())
+                .rfind(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Paragraph(_)))
+                .unwrap();
+            a.apply(&Command::InsertText {
+                at: Point::End { end },
+                text: "Two".into(),
+            })
+            .unwrap();
+            "Two"
+        } else {
+            "One"
+        };
+        let node = text_node(a.view().unwrap(), text);
+        a.apply(&comment(at(node, 0), at(node, 3))).unwrap();
+        a.apply(&Command::ReplyToComment {
+            comment: "0".into(),
+            text: "Agreed".into(),
+            by: docx_engine::Track {
+                author: "Bob".into(),
+                date: "2026-01-02T00:00:00Z".into(),
+            },
+            initials: None,
+            id: None,
+        })
+        .unwrap();
+        let commented = a.export().unwrap();
+        assert!(part(&commented, "word/document.xml").contains("commentRangeStart"));
+        let node = text_node(a.view().unwrap(), text);
+        a.apply(&Command::ReplaceRange {
+            from: at(node, 0),
+            to: at(node, 3),
+            text: String::new(),
+            track: None,
+        })
+        .unwrap();
+        let out = a.export().unwrap();
+        assert_valid("emptied a commented cell", &out);
+        assert!(
+            !part(&out, "word/document.xml").contains("comment"),
+            "inserted row: {inserted}"
+        );
+        a.undo().unwrap();
+        assert!(a.export().unwrap() == commented, "inserted row: {inserted}");
+    }
+}

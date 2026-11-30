@@ -19,7 +19,7 @@ pub(super) const LINK: &str = "link";
 pub(super) const UNLINKED: &str = "";
 
 /// Shared editing state understood by the reader and writer.
-pub const FORMAT: &str = "docx-engine.yrs/11";
+pub const FORMAT: &str = "docx-engine.yrs/12";
 pub(super) const MEDIA: &str = "media/";
 pub(super) const CONTROL: &str = "control/";
 pub(super) const FIELD: &str = "field/";
@@ -29,7 +29,6 @@ pub(super) const CELL_BASIS: &str = "cell_basis/";
 pub(super) const STRUCTURE_PAYLOAD: &str = "structure/payload/";
 pub(super) const STRUCTURE_ACTIVE: &str = "structure/active/";
 pub(super) const COMMENT_PAYLOAD: &str = "comment/";
-pub(super) const COMMENT_ON_CONTROL_TEXT: &str = "comment-on-control-text/";
 pub(super) const COMMENT: &str = "comment";
 
 /// Explicitly no source properties; distinct from an absent basis value.

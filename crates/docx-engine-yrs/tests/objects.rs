@@ -627,6 +627,7 @@ fn older_shared_formats_require_their_original_editor() {
         "docx-engine.yrs/6",
         "docx-engine.yrs/9",
         "docx-engine.yrs/10",
+        "docx-engine.yrs/11",
     ] {
         let old = Doc::with_client_id(9);
         old.transact_mut()

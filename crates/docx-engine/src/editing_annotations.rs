@@ -4,8 +4,6 @@
 use super::*;
 use crate::flow::Slot;
 use crate::ids;
-use std::collections::BTreeSet;
-
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Value {
     text: String,
@@ -13,6 +11,10 @@ struct Value {
     initials: Option<String>,
     wanted: Option<u32>,
     parent: Option<Parent>,
+    /// Made on text in a block or cell content control. Such a comment goes
+    /// when none of that text is left, as in Word, so the emptied control
+    /// reads as the file has it and shows its placeholder.
+    control_text: bool,
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Parent {
@@ -69,6 +71,20 @@ impl View {
             return Ok(ends);
         }
         Ok(stretches.into_iter().map(|r| (r.start, r.end)).collect())
+    }
+
+    /// Whether any of the selected text is in a block or cell content control.
+    fn on_control_text(&self, stretches: &[(usize, usize)]) -> bool {
+        stretches.iter().any(|&(from, to)| {
+            from < to
+                && self.point_at(from).is_some_and(|(paragraph, _)| {
+                    self.document
+                        .ancestor(paragraph, |kind| {
+                            matches!(kind, NodeKind::ContentControl { .. })
+                        })
+                        .is_some()
+                })
+        })
     }
 }
 
@@ -225,11 +241,7 @@ impl Comments {
         // no shown anchor is inactive, as one in a hidden strand is.
         let mut ranges = BTreeMap::new();
         for (id, parts) in &stretches {
-            if parts.iter().all(|(a, b)| a == b)
-                && store
-                    .facts()
-                    .contains_key(&format!("{COMMENT_ON_CONTROL_TEXT}{id}"))
-            {
+            if all[id].control_text && parts.iter().all(|(a, b)| a == b) {
                 continue;
             }
             let from = parts.iter().filter_map(|(from, _)| caret(*from)).min();
@@ -336,47 +348,6 @@ impl Comments {
     }
 }
 impl Working {
-    fn block_control_strand(&self, key: &str) -> bool {
-        key.parse()
-            .ok()
-            .and_then(|id| self.base.node(id))
-            .is_some_and(|node| {
-                self.base
-                    .ancestor(node.id, |kind| {
-                        matches!(kind, NodeKind::ContentControl { .. })
-                    })
-                    .is_some()
-            })
-    }
-
-    // Earlier format-11 comments record their pairs but not what the user
-    // selected. A deletion can still observe which comments cover actual text.
-    pub(super) fn bind_deleted_comment_text(&mut self, at: usize, len: usize) -> Flowed<()> {
-        if len == 0 || self.positions.facts().is_empty() {
-            return Ok(());
-        }
-        for (index, from, count) in self.positions.covered(&*self.positions.shape, at, len)? {
-            let strand = &self.positions.strands()[index];
-            if self.block_control_strand(&strand.key) {
-                let units = strand.flow.read_shared()?;
-                let comments: BTreeSet<_> = units[from..from + count]
-                    .iter()
-                    .flat_map(|unit| unit.all(COMMENT))
-                    .collect();
-                for id in comments {
-                    self.note_comment_on_control_text(id)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn note_comment_on_control_text(&mut self, id: &str) -> Flowed<()> {
-        self.positions
-            .state
-            .set_fact(format!("{COMMENT_ON_CONTROL_TEXT}{id}"), Vec::new(), true)
-    }
-
     fn add_annotation(
         &mut self,
         stretches: &[(usize, usize)],
@@ -392,9 +363,6 @@ impl Working {
             true,
         )?;
         for (from, to) in stretches {
-            if from < to && self.block_control_strand(&self.positions.anchor(*from)?.0) {
-                self.note_comment_on_control_text(&id)?;
-            }
             self.positions
                 .range(*from, to - from, (COMMENT, Some(&id)))?;
         }
@@ -427,6 +395,7 @@ impl Working {
                         reason: "select text in the control before adding a comment",
                     });
                 }
+                let control_text = view.on_control_text(&stretches);
                 self.add_annotation(
                     &stretches,
                     Value {
@@ -435,6 +404,7 @@ impl Working {
                         initials: initials.clone(),
                         wanted: *id,
                         parent: None,
+                        control_text,
                     },
                 )?;
             }
@@ -489,6 +459,7 @@ impl Working {
                     )?;
                     (Parent::Source(root), stretches)
                 };
+                let control_text = view.on_control_text(&stretches);
                 self.add_annotation(
                     &stretches,
                     Value {
@@ -497,6 +468,7 @@ impl Working {
                         initials: initials.clone(),
                         wanted: *id,
                         parent: Some(parent),
+                        control_text,
                     },
                 )?;
             }
