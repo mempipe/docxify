@@ -840,7 +840,7 @@ export class Surface {
         const control = this.control(clicked.dataset.control as NodeId);
         if (control && !typedIn(control)) return this.onControl(control, clicked.getBoundingClientRect());
       }
-      if (hits.some(e => e.closest(".pages .read-only"))) {
+      if (hits.some(e => e.matches(".pages .cell.read-only"))) {
         // Typing after this click must reach neither the previous caret nor a nearby cell.
         this.active.view.dom.blur();
         this.schedule();

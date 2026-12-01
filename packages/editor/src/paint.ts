@@ -309,7 +309,6 @@ export class Painter {
   private line(line: Line, paragraph: Paragraph, story: NodeId | null): HTMLElement {
     const node = el("line", `height:${line.height}pt`);
     if (story) node.dataset.story = story;
-    if (story && paragraph.start === null) node.classList.add("read-only");
     for (const piece of line.pieces) {
       const drawn = this.piece(piece, line, paragraph);
       if (drawn) node.append(drawn);
