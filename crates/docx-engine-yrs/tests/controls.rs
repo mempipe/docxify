@@ -1292,12 +1292,9 @@ fn clearing_and_retyping_a_saved_inline_value_keeps_its_control() {
         let mut b = Replica::seed(2, &saved).unwrap();
         empty(&mut b, "Name");
         let cleared = b.export().unwrap();
-        let control = exported_control(&cleared);
-        assert!(
-            control.contains(r#"<w:tag w:val="name"/>"#)
-                && control.contains(r#"<w:id w:val="9"/>"#)
-        );
-        assert!(!control.contains("Ada") && !control.contains("showingPlcHdr"));
+        let xml = exported_control(&cleared);
+        assert!(xml.contains(r#"<w:tag w:val="name"/>"#) && xml.contains(r#"<w:id w:val="9"/>"#));
+        assert!(!xml.contains("Ada") && !xml.contains("showingPlcHdr"));
         let mut reopened = Replica::seed(3, &cleared).unwrap();
         for r in [&mut b, &mut reopened] {
             type_in(r, "Name", "Bob");
