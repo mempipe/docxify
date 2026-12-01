@@ -336,18 +336,27 @@ impl Comments {
         places: &mut Places,
         parent: NodeId,
         range: std::ops::Range<usize>,
+        mut references_after: Option<(NodeId, &mut Vec<NodeId>)>,
     ) -> Vec<NodeId> {
         let mut out = Vec::new();
         for (&at, edges) in self.edges.range(range) {
             for &(id, end) in edges {
-                let nodes = document.loose_comment_marks(parent, id, end);
-                for &node in &nodes {
+                let reference_parent = references_after.as_ref().map_or(parent, |(id, _)| *id);
+                let (mark, reference) =
+                    document.loose_comment_marks(parent, reference_parent, id, end);
+                for node in std::iter::once(mark).chain(reference) {
                     places.items.insert(node, (at, 0));
                     for child in document.descendants(node) {
                         places.items.insert(child, (at, 0));
                     }
                 }
-                out.extend(nodes);
+                out.push(mark);
+                if let Some(reference) = reference {
+                    match &mut references_after {
+                        Some((_, after)) => after.push(reference),
+                        None => out.push(reference),
+                    }
+                }
             }
         }
         out

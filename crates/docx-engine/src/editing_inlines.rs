@@ -653,15 +653,16 @@ fn attach_runs(
     let mut at = paragraph.start;
     for chunk in children.chunk_by(|a, b| a.control == b.control) {
         // A hidden item still has two sides where a comment can begin or end.
-        placed.extend(comments.marks(document, places, node, at..chunk[0].first));
+        placed.extend(comments.marks(document, places, node, at..chunk[0].first, None));
         at = chunk[0].first;
         let control = chunk[0].control;
         let parent = control.unwrap_or(node);
         let mut wrappers = Vec::new();
         let mut references = Vec::new();
+        let plain = document.n(parent).kind.plain_text_multiline().is_some();
         // Each structural half occupies one position but contributes no run.
         let content = if control.is_some() {
-            placed.extend(comments.marks(document, places, node, at..at + 1));
+            placed.extend(comments.marks(document, places, node, at..at + 1, None));
             at += 1;
             &chunk[1..chunk.len() - 1]
         } else {
@@ -677,7 +678,13 @@ fn attach_runs(
                     .next()
                     .is_none()
         }) {
-            wrappers.extend(comments.marks(document, places, parent, at..group[0].first + 1));
+            wrappers.extend(comments.marks(
+                document,
+                places,
+                parent,
+                at..group[0].first + 1,
+                plain.then_some((node, &mut references)),
+            ));
             let last = group.last().unwrap();
             at = last.first + last.len;
             let mut runs: Vec<_> = group.iter().map(|c| c.node).collect();
@@ -719,34 +726,14 @@ fn attach_runs(
         }
         if let Some(control) = control {
             let last = chunk.last().unwrap();
-            wrappers.extend(comments.marks(document, places, parent, at..last.first + 1));
+            wrappers.extend(comments.marks(
+                document,
+                places,
+                parent,
+                at..last.first + 1,
+                plain.then_some((node, &mut references)),
+            ));
             at = last.first + 1;
-            if matches!(
-                document.n(control).kind,
-                NodeKind::ContentControl {
-                    control: crate::Control::Text { .. },
-                    ..
-                }
-            ) {
-                wrappers.retain(|id| {
-                    let [child] = document.n(*id).children.as_slice() else {
-                        return true;
-                    };
-                    if !matches!(
-                        document.comment_mark(*child),
-                        Some((crate::comments::Mark::Reference, _))
-                    ) {
-                        return true;
-                    }
-                    document.declare_namespaces(
-                        *id,
-                        &document.content_scope(control),
-                        &document.content_scope(node),
-                    );
-                    references.push(*id);
-                    false
-                });
-            }
             if !wrappers.is_empty() || !document.n(control).kind.showing_placeholder() {
                 document.arrange(control, &wrappers).map_err(unbuilt)?;
             }
@@ -757,7 +744,7 @@ fn attach_runs(
             placed.extend(wrappers);
         }
     }
-    placed.extend(comments.marks(document, places, node, at..paragraph.end + 1));
+    placed.extend(comments.marks(document, places, node, at..paragraph.end + 1, None));
     document.arrange(node, &placed).map_err(unbuilt)?;
     Ok(())
 }

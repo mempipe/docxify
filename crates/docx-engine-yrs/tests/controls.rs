@@ -2201,3 +2201,30 @@ fn a_plain_controls_entry_format_survives_clearing_and_reopening() {
         }
     }
 }
+
+#[test]
+fn editing_the_label_preserves_an_imported_comment_reference_in_a_control() {
+    let mut writer = Replica::seed(1, &with_body(INLINE)).unwrap();
+    type_in(&mut writer, "Name", "Ada");
+    let leaf = text_in(writer.view().unwrap(), "Name");
+    writer.apply(&comment(at(leaf, 0), at(leaf, 2))).unwrap();
+    let bytes = writer.export().unwrap();
+    let reference = r#"<w:r><w:commentReference w:id="0"/></w:r>"#;
+    let end = r#"<w:commentRangeEnd w:id="0"/>"#;
+    let xml = part(&bytes, "word/document.xml")
+        .replace(reference, "")
+        .replace(end, &format!("{end}{reference}"));
+    let saved = rewrite(&bytes, "word/document.xml", Some(xml.as_bytes()));
+    let mut replica = Replica::seed(2, &saved).unwrap();
+    let label = text_node(replica.view().unwrap(), "Name: ");
+    replica
+        .apply(&Command::InsertText {
+            at: at(label, 1),
+            text: "X".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        exported_control(&replica.export().unwrap()),
+        exported_control(&saved)
+    );
+}
