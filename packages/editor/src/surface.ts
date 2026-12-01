@@ -924,7 +924,9 @@ export class Surface {
     const start = $pos.start();
     let text = "";
     $pos.parent.forEach((child) => {
-      text += child.isText ? child.text : " ".repeat(child.nodeSize);
+      if (child.isText) text += child.text;
+      else if (child.isLeaf) text += "\uFFFC";
+      else text += " ".repeat(child.nodeSize);
     });
     for (const { index, segment } of words.segment(text)) {
       if (start + index <= pos && pos <= start + index + segment.length && segment.trim()) {
