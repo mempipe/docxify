@@ -38,7 +38,7 @@ mod inlines;
 #[path = "editing_tables.rs"]
 mod tables;
 use crate::{Change, Fill, ListKind, NumRef, Track};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::{check_text, Command, Document, Format, NodeId, NodeKind, Point, Support, TextRange};
@@ -2231,6 +2231,64 @@ impl Working {
         Ok(removed)
     }
 
+    /// One-time controls release their existing text and its visible formatting
+    /// in the same undo step as the edit that consumes them.
+    fn prepare_replacement(
+        &mut self,
+        command: &'static str,
+        units: &Reading,
+        range: std::ops::Range<usize>,
+        insert_at: Option<usize>,
+        tracked: bool,
+    ) -> Result<Option<Format>, SessionError> {
+        let removed = self.check_replacement(command, units, range.start, range.len(), tracked)?;
+        for id in &removed {
+            self.remove_inline_control(*id)?;
+        }
+        // At the closing edge the caret is still inside its owner. Deleting just
+        // that edge, however, does not edit any of the owner's value.
+        let entering = insert_at.and_then(|at| units.get(at)?.one(CONTROL_OWNER));
+        let owners: BTreeSet<_> = units
+            .range(range)
+            .filter(|u| !matches!(&u.content, Content::Item { kind, .. } if kind == CONTROL_END))
+            .filter_map(|u| u.one(CONTROL_OWNER))
+            .chain(entering)
+            .collect();
+        let mut entry_format = None;
+        for owner in owners {
+            let id = node(owner)?;
+            if removed.contains(&id)
+                || !matches!(
+                    self.base.node(id).map(|n| &n.kind),
+                    Some(NodeKind::ContentControl {
+                        temporary: true,
+                        ..
+                    })
+                )
+            {
+                continue;
+            }
+            let Some((first, len)) = self.built()?.places.control_value(&id) else {
+                continue;
+            };
+            let format = plain_format(&units[first - 1]);
+            for (key, wanted) in [
+                (BOLD, format.bold),
+                (ITALIC, format.italic),
+                (UNDERLINE, format.underline),
+            ] {
+                if len > 0 && wanted.is_some() {
+                    self.positions.range(first, len, (key, value(wanted)))?;
+                }
+            }
+            if Some(owner) == entering && format != Format::default() {
+                entry_format = Some(format);
+            }
+            self.remove_inline_control(id)?;
+        }
+        Ok(entry_format)
+    }
+
     /// Fills a control people type in as typing would: its content becomes
     /// `text`, in which a line feed is a line break, so a fill and typing
     /// at the same time are merged like any two edits of the same text.
@@ -2411,31 +2469,14 @@ impl Working {
         } else {
             len
         };
-        let mut removed = self.check_replacement(command, &units, at, len, track.is_some())?;
-        if len > 0 || !text.is_empty() {
-            let view = self.built()?;
-            for (&id, &(open, size)) in &view.places.controls {
-                let first = open + 1;
-                let end = open + size - 1;
-                let inserts_value = !text.is_empty() && (first..=end).contains(&at);
-                let deletes_value = len > 0 && first.max(at) < end.min(at + len);
-                if matches!(
-                    view.document.n(id).kind,
-                    NodeKind::ContentControl {
-                        temporary: true,
-                        control: crate::Control::Text { .. },
-                        ..
-                    }
-                ) && (inserts_value || deletes_value)
-                    && !removed.contains(&id)
-                {
-                    removed.push(id);
-                }
-            }
-        }
-        for id in removed {
-            self.remove_inline_control(id)?;
-        }
+        let insert_at = if track.is_some() { at + len } else { at };
+        let entry_format = self.prepare_replacement(
+            command,
+            &units,
+            at..at + len,
+            (!text.is_empty()).then_some(insert_at),
+            track.is_some(),
+        )?;
         // Use the named text/run's properties when there is a target.
         // Otherwise use the adjoining text, or the paragraph in an empty
         // paragraph. A derived paragraph with no template is explicitly bare.
@@ -2460,7 +2501,6 @@ impl Working {
                 break;
             }
         }
-        let insert_at = if track.is_some() { at + len } else { at };
         let mark = units
             .range(..insert_at)
             .rev()
@@ -2503,6 +2543,7 @@ impl Working {
                 (None, like) => (like, Format::default()),
             }
         };
+        let format = entry_format.unwrap_or(format);
         let text_basis = basis
             .map(|id| source_text.map_or_else(|| id.to_string(), |leaf| format!("{id}/{leaf}")))
             .unwrap_or_else(|| BARE.to_owned());
@@ -2612,21 +2653,16 @@ impl Working {
         to: Option<&Point>,
         kind: NewInline,
     ) -> Result<(), SessionError> {
-        let (start, end, named) = self.replacement_span("insert inline", at, to.unwrap_or(at), None, false)?;
+        let (start, end, named) =
+            self.replacement_span("insert inline", at, to.unwrap_or(at), None, false)?;
         let named = self
             .block_prompt_at(start, end - start)?
             .map(|node| InsertionBasis::Source { node, leaf: None })
             .or(named);
-        for id in self.check_replacement(
-            "insert inline",
-            &self.positions.reading()?,
-            start,
-            end - start,
-            false,
-        )? {
-            self.remove_inline_control(id)?;
-        }
-        self.insert_object_at(start, named, kind)?;
+        let units = self.positions.reading()?;
+        let entry_format =
+            self.prepare_replacement("insert inline", &units, start..end, Some(start), false)?;
+        self.insert_object_at(start, named, kind, &units, entry_format)?;
         self.positions.delete(start + 1, end - start)?;
         Ok(())
     }
@@ -2636,9 +2672,10 @@ impl Working {
         at: usize,
         named: Option<InsertionBasis>,
         kind: NewInline,
+        units: &Reading,
+        entry_format: Option<Format>,
     ) -> Result<(), SessionError> {
-        let units = self.positions.reading()?;
-        let named = self.named_basis(&units, at, named)?;
+        let named = self.named_basis(units, at, named)?;
         let named_source = match named {
             Some(InsertionBasis::Source { node, .. }) => Some(node),
             _ => None,
@@ -2690,7 +2727,7 @@ impl Working {
         } else {
             inline.as_ref().and_then(Inline::link)
         };
-        self.write_object(at, kind, basis, &format, link)
+        self.write_object(at, kind, basis, &entry_format.unwrap_or(format), link)
     }
 
     fn write_object(

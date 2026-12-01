@@ -2401,6 +2401,66 @@ fn typing_in_a_temporary_prompt_unwraps_its_value() {
 }
 
 #[test]
+fn a_soft_break_consumes_a_one_time_inline_prompt() {
+    for kind in [r#"<w:text w:multiLine="1"/>"#, "<w:richText/>"] {
+        let bytes = with_body(&INLINE.replace("<w:text/>", &format!("<w:temporary/>{kind}")));
+        let mut r = Replica::seed(1, &bytes).unwrap();
+        let id = control(r.view().unwrap(), "Name");
+        r.apply(&Command::InsertBreak {
+            at: Point::End { end: id },
+            to: None,
+        })
+        .unwrap();
+        let xml = part(&r.export().unwrap(), "word/document.xml");
+        assert!(
+            xml.contains("<w:br") && !xml.contains("<w:sdt>") && !xml.contains("Type here"),
+            "{xml}"
+        );
+        r.undo().unwrap();
+        assert_eq!(r.export().unwrap(), bytes);
+    }
+}
+
+#[test]
+fn unwrapping_a_formatted_one_time_control_preserves_the_surviving_runs() {
+    let source = r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    let mut live = Replica::seed(1, &with_body(source)).unwrap();
+    let leaf = text_in(live.view().unwrap(), "Name");
+    live.apply(&Command::FormatRange {
+        from: at(leaf, 0),
+        to: at(leaf, 1),
+        format: docx_engine::Format {
+            italic: Some(true),
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    let formatted = live.export().unwrap();
+    let mut reopened = Replica::seed(2, &formatted).unwrap();
+    for r in [&mut live, &mut reopened] {
+        type_in(r, "Name", "X");
+        let xml = part(&r.export().unwrap(), "word/document.xml");
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let mut value = String::new();
+        for run in doc.descendants().filter(|n| n.tag_name().name() == "r") {
+            assert!(
+                run.descendants().any(|n| n.tag_name().name() == "i"),
+                "{xml}"
+            );
+            value.extend(
+                run.descendants()
+                    .filter(|n| n.tag_name().name() == "t")
+                    .filter_map(|n| n.text()),
+            );
+        }
+        assert_eq!(value, "AdaX");
+        assert!(!xml.contains("<w:sdt>"));
+        r.undo().unwrap();
+        assert_eq!(r.export().unwrap(), formatted);
+    }
+}
+
+#[test]
 fn removing_a_control_in_a_word_field_removes_the_complete_field() {
     let bytes = with_body(CONTROL_IN_FIELD);
     let mut r = Replica::seed(1, &bytes).unwrap();

@@ -180,6 +180,13 @@ export async function run(mode, a, b) {
     check(`${mode} undo restores ${alias}`, await a.digest() === original);
   }
 
+  await a.ev('select(field("Once").to, field("Once").to); key("Enter", { shiftKey: true })');
+  await a.paint();
+  check(`${mode} a soft break unwraps the one-time control and leaves the caret after the break`,
+    await a.ev('!field("Once") && pm().state.selection.$head.nodeBefore?.attrs.node?.type === "break"'));
+  await a.ev('key("z", { metaKey: true })');
+  await a.paint();
+
   const copied = await a.ev(`(() => {
     select(field("City").to, field("City").to);
     key("a", { metaKey: true });
