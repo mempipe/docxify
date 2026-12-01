@@ -1236,8 +1236,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       doc: synced,
       plugins: [
         keymap({ ArrowLeft: fieldArrow(-1), ArrowRight: fieldArrow(1),
-          "Shift-ArrowLeft": fieldArrow(-1, true), "Shift-ArrowRight": fieldArrow(1, true),
-          Backspace: deleteField(false), Delete: deleteField(true) }),
+          "Shift-ArrowLeft": fieldArrow(-1, true), "Shift-ArrowRight": fieldArrow(1, true) }),
         keymap(
           Object.fromEntries(
             Object.entries({
@@ -1279,6 +1278,17 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         ...(options.plugins ?? []),
       ],
     }),
+    handleKeyDown(view, event) {
+      const forward = event.key === "Delete";
+      if (!forward && event.key !== "Backspace") return false;
+      const { $head } = view.state.selection;
+      const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+      if (modified && session.tracking) return false;
+      // Inside text, the native word or line command supplies its range in beforeinput.
+      // Beside a field, ProseMirror would delete the entire node for an unhandled key.
+      if ($head.parent.type === schema.nodes.field && (event.altKey || event.ctrlKey || event.metaKey)) return false;
+      return deleteField(forward)(view.state);
+    },
     // A tab is an OOXML element, not text, so a pasted one becomes a space, and
     // characters XML cannot hold are dropped.
     handlePaste(view, event) {
@@ -1335,13 +1345,15 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         }
         if (!event.cancelable || event.isComposing || view.composing) return false;
 
-        let { from, to, empty } = view.state.selection;
-        const deleting = inputType === "deleteContentBackward" || inputType === "deleteContentForward";
+        const selection = view.state.selection;
+        let { from, to } = selection;
+        const characterDeletion = inputType === "deleteContentBackward" || inputType === "deleteContentForward";
+        const deleting = characterDeletion || /^delete(Word|SoftLine|HardLine)(Backward|Forward)$/.test(inputType);
         let text = "";
         if (deleting) {
-          if (!session.tracking) return false;
+          if (session.tracking && !characterDeletion) return false;
         } else {
-          if (empty && !fieldPoint(view.state.selection.$head)) return false;
+          if (selection.empty && !fieldPoint(selection.$head)) return false;
           if (inputType !== "insertText" && inputType !== "insertReplacementText") return false;
           const data = event.data ?? event.dataTransfer?.getData("text/plain");
           if (!data) return false;
@@ -1350,11 +1362,19 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
         // Plain typing replaces the selection whole, even if every letter is
         // identical. For a correction or deletion the browser names its target.
-        if (inputType !== "insertText") {
+        const nativeDeletion = deleting && !session.tracking;
+        if (inputType !== "insertText" && (!nativeDeletion || selection.empty)) {
           const [range] = event.getTargetRanges();
           if (!range) return false;
-          from = view.posAtDOM(range.startContainer, range.startOffset);
-          to = view.posAtDOM(range.endContainer, range.endOffset);
+          // The native range can put the caret just outside a field it would empty.
+          if (!nativeDeletion || inputType.endsWith("Backward"))
+            from = view.posAtDOM(range.startContainer, range.startOffset);
+          if (!nativeDeletion || inputType.endsWith("Forward"))
+            to = view.posAtDOM(range.endContainer, range.endOffset);
+        }
+        if (nativeDeletion) {
+          const inField = (pos: number) => view.state.doc.resolve(pos).parent.type === schema.nodes.field;
+          if (!inField(from) && !inField(to)) return false;
         }
         event.preventDefault();
         const handled = session.tracking

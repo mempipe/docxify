@@ -75,6 +75,58 @@ async function checkCityParagraph(mode, tab) {
   await tab.ev('key("z", { metaKey: true }); select(field("City").to, field("City").to)');
 }
 
+async function checkFieldDeletion(mode, tab) {
+  const press = async (key, modifiers, command) => {
+    for (const type of ["keyDown", "keyUp"]) {
+      await tab.send("Input.dispatchKeyEvent", {
+        type, key, code: key, windowsVirtualKeyCode: key === "Delete" ? 46 : 8, modifiers,
+        ...(type === "keyDown" ? { commands: [command] } : {}),
+      });
+    }
+    await tab.paint();
+  };
+  const original = await tab.digest();
+  await tab.ev('select(field("City").to, field("City").to)');
+  await tab.send("Input.insertText", { text: "Paris" });
+  await tab.paint();
+  const filled = await tab.digest();
+  const cityEnd = await tab.ev('field("City").to');
+  for (const [offset, key, modifiers, command, inside] of [
+    [1, "Backspace", 1, "deleteWordBackward", cityEnd],
+    [1, "Backspace", 8, "deleteBackward", cityEnd],
+    [-6, "Delete", 1, "deleteWordForward", cityEnd - 5],
+  ]) {
+    await tab.ev(`select(${cityEnd + offset}, ${cityEnd + offset})`);
+    await press(key, modifiers, command);
+    check(`${mode} ${command} beside City steps inside its value`,
+      await tab.digest() === filled && await tab.ev("pm().state.selection.head") === inside);
+  }
+
+  for (const [alias, offset, modifiers, command, remaining] of [
+    ["City", 0, 1, "deleteWordBackward", "City: "],
+    ["City", -2, 4, "deleteToBeginningOfLine", "is"],
+    ["City", 0, 4, "deleteToBeginningOfLine", ""],
+    ["Name", 0, 4, "deleteToBeginningOfLine", ""],
+    ["Name", 0, 8, "deleteBackward", "Ad"],
+  ]) {
+    await tab.ev(`{ const pos = field("${alias}").to + ${offset}; select(pos, pos); }`);
+    await press("Backspace", modifiers, command);
+    const actual = await tab.ev(`(() => {
+      const f = field("${alias}");
+      const paragraph = f && pm().state.doc.resolve(f.to).node(-1).textContent;
+      return { paragraph, prompt: f?.placeholder, country: field("Country")?.placeholder };
+    })()`);
+    check(`${mode} ${command} in ${alias} at offset ${offset} preserves the fields and deletes the requested text`,
+      actual.paragraph === remaining && actual.prompt === (alias === "City" && offset === 0) && actual.country === true, actual);
+    await tab.ev('key("z", { metaKey: true })');
+    await tab.paint();
+    check(`${mode} one undo restores the value after ${command} in ${alias} at offset ${offset}`, await tab.digest() === filled);
+  }
+  await tab.ev('select(field("City").to - 5, field("City").to)');
+  await backspace(tab);
+  check(`${mode} clearing City restores the original form`, await tab.digest() === original);
+}
+
 async function checkFieldComposition(mode, a, tracking) {
   const original = await a.digest();
   await click(a, "city");
@@ -138,6 +190,7 @@ export async function run(mode, a, b) {
     await a.ev('document.getElementById("notice").textContent = ""');
   }
 
+  await checkFieldDeletion(mode, a);
   await checkFieldComposition(mode, a, "untracked");
   await checkFieldSplit(mode, a, "untracked");
   const empty = await a.ev('field("City").to');
