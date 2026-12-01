@@ -8,3 +8,7 @@
 | Reopening preserves annotations and typing format. | The replica's `controls` tests exercise links, both tracked change types and comment markers under rebound XML prefixes. They compare retyping before and after reopening a cleared plain-text control, starting from both prompted and prefilled forms. |
 
 `moon check --all` passed all 21 tasks. Desktop Word reopening of the generated documents was not tested.
+
+`cargo test --release -p docx-engine-yrs --test controls` covers both sides of inline controls, whole-value formatting during concurrent typing, per-author undo, saved annotations, namespace bindings and fresh export. The editor layout test checks the text, position, row span and absence of an editable caret for a read-only wrapped cell.
+
+`moon run demo:browser` exercises both local and shared sessions. The fill and placeholder checks cover composition, caret movement, typing after multiline paste, clearing and undo, whole-value formatting and copying visible prompts.

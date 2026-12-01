@@ -63,31 +63,11 @@ Unless a row gives a sequence, the two edits happen concurrently and then sync. 
 Other content follows the same rules:
 
 - **Links** use the same paired-range boundary rule as formatting. Concurrent interior typing is covered, and typing at an edge follows the converged sequence order, as row 7 permits. A typed command explicitly takes the link of the text or run it names. An explicit unlink clears it.
-- **Comment payloads are immutable. Their paired ranges activate them.**
+- **Comment payloads are immutable, and their paired ranges activate them.** A comment states the selected part of each paragraph, in the order the paragraphs are shown, and runs from its first shown anchor to its last. Storage order does not decide what it covers: the cells a row insertion creates are stored after the source paragraphs. An active reply retains its root, and uses its own anchor if the root's author undoes the original range.
+- **Assignments such as check box fills and Word field results remain separate actions.** The latest active causal turn wins, ties resolve by action identity, and undo removes one's own action.
+- **An assignment to a content control that a removal takes out of the document stays stored.** It is not shown while the control is gone, and shows again when the removal is undone.
 
-  - A comment covers the selected part of each paragraph in display order, from its first shown anchor to its last. A row insertion stores new cell paragraphs after the source paragraphs, so storage order can differ from display order.
-  - A session comment on text entirely within one control disappears when its last selected character is deleted. The payload records this at creation. Undo can restore the text and its comment together.
-  - A selection extending outside that control, or a point comment inside it, can retain an end there after the control is emptied. The control still accepts typing. A retained marker can suppress its placeholder.
-  - Comment markers imported from a DOCX stay protected. Clearing their text can leave a point comment.
-  - An active reply retains its root and uses its own anchor if the root's author undoes the original range.
-- **Assignments such as form fills and field results remain separate actions.** A form fill sets a check box, list or date control. The latest active causal turn wins, ties resolve by action identity, and undo removes one's own action.
-- **Text in a plain-text or rich-text content control is typed.** A fill of such a control replaces its text as an edit, so it merges with concurrent typing as typing does. A fill that would replace a saved comment marker is refused. Plain-text fields export the reference run for a new comment after the field. An imported tracked insertion retains its original XML and revision identity. A text control that is not typed in, such as a control in a paragraph that is locked against deletion, takes a fill as an assignment.
-- **An editable inline control keeps its identity when its value is empty.**
-
-  - A permanent pair in the paragraph strand names the source control, which supplies the tag, alias, ID and run properties. Characters between the visible edges belong to the field.
-  - The node points `before` and `after` are outside. The points `start` and `end` are inside. They coincide when the value is empty. A paragraph split respects both sides of an empty field, including at a paragraph end.
-  - Clearing the value preserves the field for retyping. Backspace at the empty field can remove the field itself.
-  - An untracked selection across both edges removes the field and its value. Crossing one edge of a populated field preserves it.
-  - A tracked deletion preserves a populated field. A tracked selection that includes a whole empty field or its displayed prompt is refused.
-- **Placeholder content comes from the opened DOCX.** A control that originally showed a prompt restores that prompt when cleared. The engine does not read the glossary building block. A prefilled inline field with no source prompt exports empty when cleared. In Word 16.109.1 for Mac, with Track Changes off, clearing `Ada` by Backspace or by selecting exactly its three characters and pressing Delete preserved both plain and rich inline controls. Word saved empty content while the caret was inside and a five-space placeholder after the caret left. The replica derives one export from document state regardless of where collaborators place their carets. Joining paragraphs in a block or cell control preserves the source paragraph that can restore its prompt.
-- **Each field removal has its own undoable fact.**
-
-  - The field is visible when its pair survives and every removal has been undone. Two authors can independently remove an empty field and undo their own removals.
-  - Concurrent typing survives removal as text in the paragraph. Undo restores the field around surviving content, including inline objects and links added while the field was absent.
-  - A paragraph break inserted while the field was absent stays stored. Restoring the inline field hides that break and redoing the removal reveals it.
-- **Character formatting applies to the whole value of a plain-text control.** The opening edge of an inline field or the paragraph mark of a block value carries each explicit formatting change. Tracked replacement text that lands inside a plain-text field inherits its destination run’s formatting. Concurrent text reads the same properties. A selection that extends outside the field formats the selected surrounding text too. Creating a hyperlink across a plain-text field edge or on its value is refused. Even an empty field can receive concurrent typing inside its edges.
-- **A named text replacement edits that leaf.** Typing at the end of a label extends the label. The end of a label and the outside edge of the next field resolve to the same position.
-- **A form fill of a content control that a removal takes out of the document stays stored.** It is not shown while the control is gone, and shows again when the removal is undone.
+The [text control contract](../00006-text-content-controls/spec.md) covers typed values and their interaction with these rules.
 
 No reading writes a repair.
 
@@ -190,7 +170,7 @@ This describes the implementation. Passing bounded checks is not a proof over ar
 - **Table visibility is derived and never stored.** A state holds strands, facts and pending writes. The table shape read from the facts says which strands are shown, and every position is counted on a shape.
 - **Projection shares unchanged node pages and strand readings.** Scanning strand metadata and updating absolute positions still cost time proportional to document size.
 - **The browser editor and the headless editor share the table reader.** It is exercised by the bounded creation tests and by `tests/table_merges.rs`.
-- **Shared states use the format `docx-engine.yrs/16`.** Editable inline fields have two permanent positions. Block and cell controls seed editable paragraphs, and a shown placeholder contributes no characters. Format 16 preserves imported revision and comment boundaries as source items and stores plain-text formatting on the field edge or paragraph mark. Open older shared sessions in their original editor, export a DOCX, and use it to start a new session.
+- **Shared states use the format `docx-engine.yrs/16`.** Open older shared sessions in their original editor, export a DOCX, and use it to start a new session.
 
 Remaining gaps include acceptance by Word, testing with a real input method and on mobile, memory measurement in the browser, and the features 00001 D3 lists as not built.
 
