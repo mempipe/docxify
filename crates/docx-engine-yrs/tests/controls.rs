@@ -2295,3 +2295,85 @@ fn whole_value_formatting_preserves_protected_revision_text_atomically() {
         assert_eq!(already_italic.export().unwrap(), formatted);
     }
 }
+
+#[test]
+fn undo_restores_a_control_only_while_its_contents_fit() {
+    let png = entries(&generated("image"))
+        .into_iter()
+        .find(|(name, _)| name == "word/media/image1.png")
+        .unwrap()
+        .1;
+    for (kind, allowed) in [
+        ("<w:text/>", [false, false, false]),
+        (r#"<w:text w:multiLine="1"/>"#, [true, false, false]),
+        ("<w:richText/>", [true, true, true]),
+    ] {
+        let bytes = with_body(&INLINE.replace("<w:text/>", kind));
+        for (edit, fits) in allowed.into_iter().enumerate() {
+            let mut a = Replica::seed(1, &bytes).unwrap();
+            let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+            let node = control(a.view().unwrap(), "Name");
+            a.apply(&Command::RemoveNode { node }).unwrap();
+            type_in(&mut b, "Name", "XY");
+            sync(&mut a, &mut b);
+            let leaf = text_node(b.view().unwrap(), "XY");
+            let point = at(leaf, 1);
+            let (command, marker) = match edit {
+                0 => (
+                    Command::InsertBreak {
+                        at: point,
+                        to: None,
+                    },
+                    "<w:br",
+                ),
+                1 => (
+                    Command::SetLink {
+                        from: at(leaf, 0),
+                        to: point,
+                        target: Some("https://example.org".into()),
+                    },
+                    "<w:hyperlink",
+                ),
+                _ => (
+                    Command::InsertPicture {
+                        at: point,
+                        to: None,
+                        media: b.media_name(&png).unwrap(),
+                        width_emu: 914400,
+                        height_emu: 457200,
+                        description: None,
+                        id: None,
+                    },
+                    "<w:drawing",
+                ),
+            };
+            let media = if edit == 2 {
+                vec![png.as_slice()]
+            } else {
+                vec![]
+            };
+            b.apply_all_with_media(&[command], &media).unwrap();
+            sync(&mut a, &mut b);
+            a.undo().unwrap();
+            sync(&mut a, &mut b);
+            let export = a.export().unwrap();
+            let xml = part(&export, "word/document.xml");
+            assert!(xml.contains(marker), "{xml}");
+            assert_eq!(xml.contains("<w:sdt>"), fits, "{kind}: {xml}");
+            assert_eq!(
+                Replica::join(3, &bytes, &b.save())
+                    .unwrap()
+                    .export()
+                    .unwrap(),
+                export
+            );
+            b.undo().unwrap();
+            sync(&mut a, &mut b);
+            let restored = exported_control(&a.export().unwrap());
+            assert!(
+                restored.contains("XY") && !restored.contains(marker),
+                "{restored}"
+            );
+        }
+    }
+}

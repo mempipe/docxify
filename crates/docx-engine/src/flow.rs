@@ -1,7 +1,7 @@
 //! A flow and preparation of its changes, without a CRDT dependency.
 //! Boundaries and their interpretation are shared by the headless editor
 //! and the Yrs adapter. Prepared writes retain their undo ownership.
-use crate::editing::keys::{CONTROL_END, CONTROL_PAIR_PREFIX, CONTROL_START};
+use crate::editing::keys::{CONTROL_END, CONTROL_OWNER, CONTROL_PAIR_PREFIX, CONTROL_START};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -420,7 +420,7 @@ impl Flow {
                         Slot::Open(
                             name,
                             Span {
-                                key: "sdt".into(),
+                                key: CONTROL_OWNER.into(),
                                 value: Some((*id).into()),
                                 turn: 1,
                             },

@@ -26,6 +26,7 @@ pub const FORMAT: &str = "docx-engine.yrs/16";
 pub(super) const MEDIA: &str = "media/";
 pub(crate) const CONTROL_START: &str = "sdt-start";
 pub(crate) const CONTROL_END: &str = "sdt-end";
+pub(crate) const CONTROL_OWNER: &str = "sdt";
 pub(crate) const CONTROL_PAIR_PREFIX: &str = "sdt/";
 pub(super) const REMOVED_CONTROL: &str = "sdt-removed/";
 pub(super) const CONTROL: &str = "control/";

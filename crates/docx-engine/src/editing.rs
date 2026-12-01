@@ -159,6 +159,22 @@ pub enum NewInline {
         id: Option<u32>,
     },
 }
+impl NewInline {
+    fn refusal_in_plain_text(&self, multi_line: bool) -> Option<(&'static str, &'static str)> {
+        match self {
+            NewInline::Break if !multi_line => Some((
+                "insert_break",
+                "a single-line text control cannot contain a line break",
+            )),
+            NewInline::Break => None,
+            NewInline::Picture { .. } => Some((
+                "insert_picture",
+                "a plain-text content control holds only text",
+            )),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InlineObject {
     pub identity: String,
@@ -683,7 +699,41 @@ fn plain_format(unit: &Unit) -> Format {
     }
 }
 
+/// Undo can expose a control around content added while its edges were hidden.
+fn incompatible_controls(
+    base: &Document,
+    units: &Reading,
+) -> Result<HashSet<NodeId>, SessionError> {
+    let mut blocked = HashSet::new();
+    for unit in units.range(..) {
+        let object = matches!(&unit.content, Content::Item { kind, .. } if kind == NEW_INLINE);
+        let linked = unit.one(LINK).is_some_and(|target| target != UNLINKED)
+            && match &unit.content {
+                Content::Char(_) => true,
+                Content::Item { kind, .. } => kind == INLINE || object,
+            };
+        if !object && !linked {
+            continue;
+        }
+        let Some(owner) = unit.one(CONTROL_OWNER) else {
+            continue;
+        };
+        let id = node(owner)?;
+        let Some(multi_line) = base.node(id).and_then(|n| n.kind.plain_text_multiline()) else {
+            continue;
+        };
+        if linked
+            || matches!(inline_of(unit)?, Some(Inline::Object {object, ..})
+            if object.kind.refusal_in_plain_text(multi_line).is_some())
+        {
+            blocked.insert(id);
+        }
+    }
+    Ok(blocked)
+}
+
 fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
+    let incompatible = incompatible_controls(base, units)?;
     let removed = |id| {
         let prefix = format!("{REMOVED_CONTROL}{id}/");
         state
@@ -758,7 +808,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
             });
         } else if let Some(mut inline) = inline_of(unit)? {
             if let Inline::ControlEdge { id, end } = inline {
-                if removed(id) {
+                if incompatible.contains(&id) || removed(id) {
                     inline = Inline::HiddenBoundary { owner: Some(id) };
                 } else if end {
                     if control.take().map(|(id, _)| id) != Some(id) {
@@ -2560,17 +2610,7 @@ impl Working {
                 else {
                     return None;
                 };
-                match kind {
-                    NewInline::Break if !multi_line => Some((
-                        "insert_break",
-                        "a single-line text control cannot contain a line break",
-                    )),
-                    NewInline::Break => None,
-                    NewInline::Picture { .. } => Some((
-                        "insert_picture",
-                        "a plain-text content control holds only text",
-                    )),
-                }
+                kind.refusal_in_plain_text(multi_line)
             });
         if let Some((command, reason)) = refused {
             return Err(SessionError::Unsupported { command, reason });
