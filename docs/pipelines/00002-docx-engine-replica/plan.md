@@ -35,7 +35,7 @@ Asserted, not verified here:
 
 ## Inline form fields
 
-Run `cargo test -p docx-engine-yrs --test controls` for the field contract. It covers inside and outside positions, field-wide formatting during concurrent typing, per-author undo, and restoring fields across paragraph breaks. It also covers editing beside saved annotations, tracked replacement into a plain-text field, link selection at an empty field and comments spanning a block control. It compares the cached view with a fresh export. The demo’s `placeholder` and `fill` browser checks exercise painted carets, composition in an empty field, typing after pasting across an edge or starting a paragraph at one, whole-value formatting, clearing and undo through the editor in local and shared sessions.
+Run `cargo test -p docx-engine-yrs --test controls` for the field contract. It covers inside and outside positions, field-wide formatting during concurrent typing, per-author undo, and restoring fields across paragraph breaks. It also covers editing beside saved annotations, tracked replacement into a plain-text field, link selection at an empty field and comments spanning a block control. It compares the cached view with a fresh export. The demo’s `placeholder` and `fill` browser checks exercise painted carets, composition in an empty field, typing after pasting across an edge or starting a paragraph at one, whole-value formatting, clearing and undo through the editor in local and shared sessions. They also check copying form values in plain text and HTML, paragraph selection and list indentation inside fields, and extending a selection to a dropdown.
 
 ## Next
 

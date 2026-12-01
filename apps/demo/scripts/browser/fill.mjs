@@ -13,7 +13,12 @@ export const windowSize = "1500,1400";
 export const helpers = `(() => {
   window.focused = () => document.activeElement === pm().dom;
   window.controlsOf = (inspection) => { const out = {};
-    const text = (n) => n.type === "text" ? n.text : n.type === "break" ? "\\n" : (n.children ?? []).map(text).join("") + (n.type === "paragraph" ? "¶" : "");
+    const text = (n) => {
+      if (n.type === "text") return n.text;
+      if (n.type === "break") return "\\n";
+      if (n.type === "tab") return "\\t";
+      return (n.children ?? []).map(text).join("") + (n.type === "paragraph" ? "¶" : "");
+    };
     const walk = (n) => { if (n.type === "content_control" && n.alias) out[n.alias] = { id: n.id, type: n.control.type, checked: n.control.checked ?? null, last: n.control.last_value ?? null,
       date: n.control.full_date ?? null, placeholder: !!n.placeholder, text: text(n) }; n.children?.forEach(walk); };
     walk(inspection.stories[0]); return out; };
@@ -80,14 +85,16 @@ export async function run(mode, a, b) {
   await a.ev(`select(${end}, ${end})`);
   await a.send("Input.insertText", { text: "!" }); await settle();
   const notes = (await controls()).Notes.text;
-  check(`${mode} typing in a control keeps its tab and line break`, notes === "WestWing\n!" && (await a.ev(`painted("Notes")`)) === "WestWing!", [notes, await a.ev(`painted("Notes")`)]);
+  check(`${mode} typing in a control keeps its tab and line break`, notes === "West\tWing\n!" && (await a.ev(`painted("Notes")`)) === "WestWing!", [notes, await a.ev(`painted("Notes")`)]);
   await a.ev('key("z", { metaKey: true })'); await settle();
 
-  // A shift-click extends the selection over a control, as over any text.
-  const [sx, sy] = await a.ev(`center(${JSON.stringify(await field(a, "Name"))})`);
+  const anchor = await a.ev('select(start(0), start(0)); pm().state.selection.anchor');
+  const [sx, sy] = await a.ev(`center(${JSON.stringify(await field(a, "Size"))})`);
   for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x: sx, y: sy, button: "left", clickCount: 1, modifiers: 8 });
   await a.paint();
-  check(`${mode} a shift-click opens no box`, !(await a.ev(`box().open`)), await a.ev(`box()`));
+  const extended = await a.ev('({ anchor: pm().state.selection.anchor, head: pm().state.selection.head, size: span("Size"), open: box().open })');
+  check(`${mode} Shift-click extends the selection to Size and keeps its dropdown closed`,
+    !extended.open && extended.anchor === anchor && extended.size.includes(extended.head) && extended.head !== anchor, extended);
 
   // A check box ticks on a click, with no box to fill.
   await click(a, await field(a, "Agree")); await settle();
