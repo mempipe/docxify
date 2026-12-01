@@ -3,7 +3,7 @@
 // data, so the layout reads the same resolved properties the engine gives,
 // and nothing here decides how anything is drawn.
 
-import { DOMSerializer, type Mark, type Node as PMNode, type ResolvedPos, Schema } from "prosemirror-model";
+import { DOMSerializer, type DOMOutputSpec, type Mark, type Node as PMNode, type ResolvedPos, Schema } from "prosemirror-model";
 import type { InspectNode, NodeId } from "./types.ts";
 
 /** The engine's view of a node, without its children. */
@@ -41,6 +41,15 @@ export const atomText = (node: InspectNode, body = false): string => {
   return children.map((child) => atomText(child, body)).join(separator);
 };
 
+const cellAttrs = (node: PMNode) => ({
+  "data-node": node.attrs.id,
+  ...(node.attrs.colspan > 1 && { colspan: node.attrs.colspan }),
+  ...(node.attrs.rowspan > 1 && { rowspan: node.attrs.rowspan }),
+});
+
+const readOnlyCellDOM = (body = false) => (node: PMNode): DOMOutputSpec =>
+  ["td", { ...cellAttrs(node), contenteditable: "false" }, atomText(node.attrs.node, body)];
+
 const atomDOM = (tag: "div" | "span", body = false) => (node: PMNode) => {
   const dom = document.createElement(tag);
   dom.dataset.node = node.attrs.id;
@@ -72,7 +81,7 @@ export const schema = new Schema({
       toDOM: (node) => ["table", { "data-node": node.attrs.id }, ["tbody", 0]],
     },
     row: {
-      content: "(cell | block_atom)*",
+      content: "(cell | read_only_cell | block_atom)*",
       attrs: { id: {}, info: {} },
       toDOM: (node) => ["tr", { "data-node": node.attrs.id }, 0],
     },
@@ -80,7 +89,12 @@ export const schema = new Schema({
       content: "block*",
       isolating: true,
       attrs: { id: {}, info: {}, column: {}, colspan: { default: 1 }, rowspan: { default: 1 } },
-      toDOM: (node) => ["td", { "data-node": node.attrs.id }, 0],
+      toDOM: (node) => ["td", cellAttrs(node), 0],
+    },
+    read_only_cell: {
+      atom: true, selectable: false,
+      attrs: { id: {}, node: {}, column: {}, colspan: {}, rowspan: {} },
+      toDOM: readOnlyCellDOM(),
     },
     // A content control people type in, around blocks.
     control: {
@@ -142,7 +156,7 @@ export const schema = new Schema({
 
 /** Serialize the same table and paragraph structure, with only the body text of preserved atoms. */
 export const clipboardSerializer = new DOMSerializer(
-  { ...DOMSerializer.nodesFromSchema(schema), block_atom: atomDOM("div", true), inline_atom: atomDOM("span", true) },
+  { ...DOMSerializer.nodesFromSchema(schema), read_only_cell: readOnlyCellDOM(true), block_atom: atomDOM("div", true), inline_atom: atomDOM("span", true) },
   DOMSerializer.marksFromSchema(schema),
 );
 
@@ -232,16 +246,25 @@ export function blocks() {
       case "table": {
         const rows = (node.children ?? []).map((row) => {
           if (row.type !== "row") return block(row);
-          // The cells a control people type in holds are the row's own.
-          const held = (row.children ?? []).flatMap((cell) => (typedIn(cell) ? (cell.children ?? []) : [cell]));
-          const cells = held.map((cell) => {
-            if (cell.type !== "cell") return block(cell);
+          const cells: PMNode[] = [];
+          const add = (cell: InspectNode, readOnly: boolean) => {
+            if (cell.type !== "cell") {
+              cells.push(block(cell));
+              return;
+            }
             const { column, rows: rowspan } = node.cells[cell.id];
-            if (rowspan === 0) return null;
-            const content = (cell.children ?? []).map(block);
-            return nodes.cell.create({ id: cell.id, info: info(cell), colspan: cell.grid_span, rowspan, column }, content);
-          });
-          return nodes.row.create({ id: row.id, info: info(row) }, cells.filter((c) => c !== null));
+            if (rowspan === 0) return;
+            const attrs = { id: cell.id, colspan: cell.grid_span, rowspan, column };
+            cells.push(readOnly
+              ? nodes.read_only_cell.create({ ...attrs, node: cell })
+              : nodes.cell.create({ ...attrs, info: info(cell) }, (cell.children ?? []).map(block)));
+          };
+          for (const child of row.children ?? []) {
+            if (child.type === "content_control") {
+              for (const cell of child.children ?? []) add(cell, child.support !== "editable");
+            } else add(child, false);
+          }
+          return nodes.row.create({ id: row.id, info: info(row) }, cells);
         });
         return nodes.table.create({ id: node.id, info: info(node) }, rows);
       }

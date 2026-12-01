@@ -169,8 +169,10 @@ export async function run(mode, a, b) {
     key("a", { metaKey: true });
     const data = copySelection();
     const html = new DOMParser().parseFromString(data.getData("text/html"), "text/html");
-    return [data.getData("text/plain"), html.body.textContent];
+    return [data.getData("text/plain"), html.body.textContent, [...html.querySelectorAll("tr > td")].map(cell => cell.textContent)];
   })()`);
+  check(`${mode} copied HTML keeps the locked label in its table cell`,
+    JSON.stringify(copied[2]) === JSON.stringify(["Product", "Enter the product."]), copied[2]);
   for (const [index, format] of ["plain text", "HTML"].entries()) {
     check(`${mode} copying the form as ${format} includes its value and visible prompts`,
       ["Ada", "Enter a city.", "Enter notes.", "Enter the product.", "Enter a country."].every(text => copied[index].includes(text)), copied[index]);

@@ -372,15 +372,9 @@ export class Blocks {
         if (row.type !== schema.nodes.row) return;
         const cells: Cell[] = [];
         row.forEach((cell, cellOffset) => {
-          if (cell.type === schema.nodes.block_atom) {
-            const wrapper: InspectNode = cell.attrs.node;
-            if (wrapper.type === "content_control") {
-              for (const held of wrapper.children ?? []) {
-                if (held.type !== "cell") continue;
-                const { column, rows } = table.cells[held.id];
-                if (rows > 0) cells.push(this.cell(held, column, rows, this.readOnly(held)));
-              }
-            }
+          if (cell.type === schema.nodes.read_only_cell) {
+            const held = cell.attrs.node as Extract<InspectNode, { type: "cell" }>;
+            cells.push(this.cell(held, cell.attrs.column, cell.attrs.rowspan, this.readOnly(held)));
             return;
           }
           if (cell.type !== schema.nodes.cell) return;

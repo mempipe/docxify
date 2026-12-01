@@ -438,7 +438,7 @@ fn control_placeholders() -> String {
         sdt("Notes", 202, &format!("<w:p>{}</w:p>", placeholder("Enter notes."))),
         format!(
             r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#,
-            cell(&p("Product")),
+            format!(r#"<w:sdt><w:sdtPr><w:lock w:val="contentLocked"/><w:richText/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>"#, cell(&p("Product"))),
             sdt("Product", 203, &cell(&format!("<w:p>{pieces}</w:p>"))),
         ),
         format!(r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:tag w:val="name"/><w:id w:val="204"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt>{}</w:p>"#, sdt("Country", 205, &placeholder("Enter a country."))),
