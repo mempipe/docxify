@@ -455,6 +455,14 @@ export async function run(mode, a, b) {
   check(`${mode} tracked retyping stays in Country beside Name`,
     (await a.ev('field("Country")')).text === "NZ" && (await a.ev('field("Name")')).text === "Ada");
 
+  const beforeLockedClick = await a.digest();
+  await a.ev('select(field("Name").to, field("Name").to)');
+  await click(a, "Product");
+  await a.send("Input.dispatchKeyEvent", { type: "keyDown", key: "x", code: "KeyX", text: "x", windowsVirtualKeyCode: 88 });
+  await a.send("Input.dispatchKeyEvent", { type: "keyUp", key: "x", code: "KeyX", windowsVirtualKeyCode: 88 });
+  await a.paint();
+  check(`${mode} typing after clicking the locked cell leaves the export untouched`, await a.digest() === beforeLockedClick);
+
   const errors = [...a.errors, ...(b?.errors ?? [])];
   check(`${mode}: no exceptions`, errors.length === 0, errors);
   check(`${mode}: no refusal`, (await notice()) === "", await notice());

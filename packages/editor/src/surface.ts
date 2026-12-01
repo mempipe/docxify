@@ -833,12 +833,20 @@ export class Surface {
     this.flush();
     if (this.balloonClick(at.page, at.x, at.y)) return;
     // The painted text is under the page's other layers, so the event's target is never it.
-    const clicked = document.elementsFromPoint(event.clientX, event.clientY).find((e) => e instanceof HTMLElement && e.dataset.control) as
-      | HTMLElement
-      | undefined;
-    const control = clicked && this.onControl && !event.shiftKey && this.control(clicked.dataset.control as NodeId);
-    // A control people type in takes the caret, as in Word; the others are filled as forms.
-    if (control && !typedIn(control)) return this.onControl!(control, clicked.getBoundingClientRect());
+    if (!event.shiftKey) {
+      const piece = document.elementsFromPoint(event.clientX, event.clientY)
+        .find((e): e is HTMLElement => e instanceof HTMLElement && e.matches(".line > *"));
+      if (piece?.dataset.control && this.onControl) {
+        const control = this.control(piece.dataset.control as NodeId);
+        if (control && !typedIn(control)) return this.onControl(control, piece.getBoundingClientRect());
+      }
+      if (piece?.parentElement?.classList.contains("read-only")) {
+        // Typing after this click must reach neither the previous caret nor a nearby cell.
+        this.active.view.dom.blur();
+        this.schedule();
+        return;
+      }
+    }
     const anywhere = this.hit(at.page, at.x, at.y);
     if (event.detail >= 2 && anywhere && anywhere.story !== this.active) this.activate(anywhere.story);
     const story = this.active;
