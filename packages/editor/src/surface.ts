@@ -695,10 +695,17 @@ export class Surface {
   /** The painted line holding a position, preferring the caret's page for a repeated header. */
   private locate(story: Edited, pos: number, bias = this.bias): Placed | undefined {
     const lines = this.linesAt(story.view.state.doc.resolve(pos));
-    const holding = lines.filter((p) => p.from <= pos && pos <= p.to);
-    if (!holding.length) return lines[0];
+    // An undrawn control edge can fall between lines. Use the closest painted
+    // position, keeping the earlier one on a tie, for line lookup only.
+    let nearest = Infinity;
+    for (const line of lines) {
+      const at = Math.max(line.from, Math.min(pos, line.to));
+      if (Math.abs(at - pos) < Math.abs(nearest - pos)) nearest = at;
+      if (nearest === pos) break;
+    }
+    const holding = lines.filter((p) => p.from <= nearest && nearest <= p.to);
     // At a wrap the position ends one line and starts the next.
-    const preferred = holding.filter((p) => (bias < 0 ? p.to === pos : p.from === pos));
+    const preferred = holding.filter((p) => (bias < 0 ? p.to === nearest : p.from === nearest));
     const pick = preferred.length ? preferred : holding;
     return pick.find((p) => p.page === this.page) ?? pick[0];
   }

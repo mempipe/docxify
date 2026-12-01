@@ -6,12 +6,11 @@
 | Opening and exporting an untouched document preserves the whole file. | The fixture's original 21,251 bytes matched the no-edit export and the export after typing and undo. The engine's `roundtrip` test checks whole-file equality across the repository fixtures. |
 | A selection copies the prompts and values visible on the page. | The `placeholder` Chrome checks cover text and HTML for inline, paragraph and cell controls in local and shared sessions. Chrome parses the copied HTML and checks that the locked label and editable value occupy their original table cells. |
 | A restored caret beside an invisible marker stays on its side of an inline control. | The editor test inserts text at markers just inside and outside both edges and checks the resulting control value. |
+| A caret between adjacent controls at a line wrap follows the painted lines. | The `placeholder` Chrome check leaves one control with ArrowRight, checks the caret's line, presses ArrowDown and types into the next control. |
 | Reopening preserves annotations and typing format. | The replica's `controls` tests exercise links, both tracked change types and comment markers under rebound XML prefixes. They compare retyping before and after reopening a cleared plain-text control, starting from both prompted and prefilled forms. A saved tracked insertion that would need reformatting prevents the entire formatting edit. |
 | Undo preserves a peer’s changes. | Two replicas exercise pictures, links and breaks against rich, single-line and multiline controls. The exports agree after undo and after joining from a saved session. |
 | A control in a complex Word field result accepts a supported fill. Explicit removal takes the whole field. | Replica tests check typing refusal for plain-text and rich-text controls, reopen a filled control with its instruction and delimiters intact, and verify byte-identical undo after fill and removal. |
 | Selecting a letter with a saved formatting revision italicizes the value. | The replica test checks all three letters in the saved italic run, the surviving revision, and a byte-identical export after undo. |
-
-`moon check --all` passed all 21 tasks.
 
 Word 16.109.1 on macOS 26.5.2 reopened five exports from `8e5907d` without a repair or conversion prompt. The cleared control typed italic, the comment selected `ell` in `Hello`, and the insertion contained `Ada` by Ada. The second cell remained editable after save and reopen. Undo kept the peer’s hyperlink on `X` in `XY`, targeting `https://example.org`, outside any control.
 

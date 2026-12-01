@@ -57,6 +57,32 @@ async function paste(tab, text) {
   })()`);
 }
 
+async function checkWrappedControlCaret(mode, tab) {
+  const name = "Long name ".repeat(24);
+  const country = "International".repeat(18);
+  await tab.ev('select(field("Country").to, field("Country").to)');
+  await paste(tab, country);
+  await tab.ev('select(field("Name").to - field("Name").text.length, field("Name").to)');
+  await paste(tab, name);
+
+  // The unbroken country value starts on a new line after Name's trailing space.
+  const caretTop = () => tab.ev('document.querySelector(".caret.local").getBoundingClientRect().top');
+  await tab.ev('select(field("Name").to, field("Name").to)');
+  await tab.paint();
+  const endOfName = await caretTop();
+  await tab.ev('key("ArrowRight")');
+  await tab.paint();
+  check(`${mode} the caret between wrapped controls stays on the line it left`,
+    await tab.ev('pm().state.selection.head === field("Name").to + 1') && await caretTop() === endOfName);
+  await tab.ev('key("ArrowDown")');
+  await tab.send("Input.insertText", { text: "!" });
+  await tab.paint();
+  const values = await tab.ev('[field("Name").text, field("Country").text]');
+  check(`${mode} typing after ArrowDown enters Country on the next line`,
+    values[0] === name && values[1].includes("!") && values[1].replace("!", "") === country, values);
+  for (let i = 0; i < 3; i++) { await tab.ev('key("z", { metaKey: true })'); await tab.paint(); }
+}
+
 async function checkCityParagraph(mode, tab) {
   const [x, y] = await tab.ev('center("Ada!")');
   for (const type of ["mousePressed", "mouseReleased"]) {
@@ -187,6 +213,7 @@ export async function run(mode, a, b) {
   }
 
   await checkFieldDeletion(mode, a);
+  await checkWrappedControlCaret(mode, a);
   await checkFieldComposition(mode, a, "untracked");
   await checkFieldSplit(mode, a, "untracked");
   const empty = await a.ev('field("City").to');
