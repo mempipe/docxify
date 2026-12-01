@@ -2096,7 +2096,7 @@ impl Working {
                     if tracked && self.built()?.empty_inline_control(id) {
                         return Err(SessionError::Unsupported {
                             command,
-                            reason: "cannot track deletion of an empty inline field",
+                            reason: "cannot track deletion of an empty inline content control",
                         });
                     }
                     if !tracked {
