@@ -2228,3 +2228,19 @@ fn editing_the_label_preserves_an_imported_comment_reference_in_a_control() {
         exported_control(&saved)
     );
 }
+
+#[test]
+fn removing_a_control_in_a_word_field_removes_the_complete_field() {
+    let body = r#"<w:p><w:r><w:t>Label</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> DOCPROPERTY Title </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:sdt><w:sdtPr><w:alias w:val="Title"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>Tail</w:t></w:r></w:p>"#;
+    let bytes = with_body(body);
+    let mut r = Replica::seed(1, &bytes).unwrap();
+    let node = control(r.view().unwrap(), "Title");
+    r.apply(&Command::RemoveNode { node }).unwrap();
+    let xml = part(&r.export().unwrap(), "word/document.xml");
+    for removed in ["fldChar", "DOCPROPERTY", "<w:sdt>", "Ada"] {
+        assert!(!xml.contains(removed), "{xml}");
+    }
+    assert!(xml.contains("Label") && xml.contains("Tail"));
+    r.undo().unwrap();
+    assert_eq!(r.export().unwrap(), bytes);
+}

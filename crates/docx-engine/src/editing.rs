@@ -1823,6 +1823,59 @@ impl Working {
         )?;
         Ok(())
     }
+    fn remove_node(&mut self, node: NodeId) -> Result<(), SessionError> {
+        let view = self.built()?;
+        let targets = if let Some(&(at, len)) = view.places.controls.get(&node) {
+            match view.document.removable_field(node)? {
+                Some(field) => field,
+                None => {
+                    return self.replace(
+                        "remove_node",
+                        at..at + len,
+                        "",
+                        LineFeed::Paragraph,
+                        None,
+                        None,
+                    )
+                }
+            }
+        } else if view.places.items.contains_key(&node) || view.places.runs.contains_key(&node) {
+            view.document.removal_nodes(node)?
+        } else {
+            let view = self.view.as_ref().unwrap();
+            return view.shape().write(
+                &self.base,
+                &view.document,
+                &mut self.positions.state,
+                &Command::RemoveNode { node },
+                &view.lists,
+            );
+        };
+        let mut spans = Vec::new();
+        for id in targets {
+            let Some((at, len)) = view.places.span(&id) else {
+                return Err(SessionError::Unsupported {
+                    command: "remove_node",
+                    reason: "names a block whose removal is not on this path yet",
+                });
+            };
+            spans.push((
+                at,
+                len,
+                view.places.controls.contains_key(&id).then_some(id),
+            ));
+        }
+        spans.sort_unstable();
+        spans.dedup();
+        for (at, len, control) in spans.into_iter().rev() {
+            if let Some(id) = control {
+                self.remove_inline_control(id)?;
+            }
+            self.positions.delete(at, len)?;
+        }
+        Ok(())
+    }
+
     fn built(&mut self) -> Result<&View, SessionError> {
         if self.view.is_none() {
             let view = rebuild(&self.base, &self.positions, self.previous.as_ref())?;
@@ -2819,52 +2872,7 @@ impl Working {
                     &view.lists,
                 )?;
             }
-            Command::RemoveNode { node } => {
-                if let Some((start, len)) = self.built()?.places.controls.get(node).copied() {
-                    self.replace(
-                        command.name(),
-                        start..start + len,
-                        "",
-                        LineFeed::Paragraph,
-                        None,
-                        None,
-                    )?;
-                    self.previous = self.view.take();
-                    return Ok(());
-                }
-                self.built()?;
-                if !self.view.as_ref().unwrap().places.items.contains_key(node)
-                    && !self.view.as_ref().unwrap().places.runs.contains_key(node)
-                {
-                    let view = self.view.as_ref().unwrap();
-                    view.shape().write(
-                        &self.base,
-                        &view.document,
-                        &mut self.positions.state,
-                        command,
-                        &view.lists,
-                    )?;
-                    self.previous = self.view.take();
-                    return Ok(());
-                }
-                let view = self.built()?;
-                let nodes = view.document.removal_nodes(*node)?;
-                let mut spans = Vec::new();
-                for id in nodes {
-                    if let Some(span) = view.places.items.get(&id).or(view.places.runs.get(&id)) {
-                        spans.push(*span);
-                    } else {
-                        return Err(unsupported(
-                            "names a block whose removal is not on this path yet",
-                        ));
-                    }
-                }
-                spans.sort_unstable();
-                spans.dedup();
-                for (at, len) in spans.into_iter().rev() {
-                    self.positions.delete(at, len)?;
-                }
-            }
+            Command::RemoveNode { node } => self.remove_node(*node)?,
             Command::FillContentControl { control, fill } => {
                 if self.base.node(*control).is_none() {
                     return Err(unsupported("the control has no source identity"));

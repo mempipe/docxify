@@ -959,7 +959,7 @@ impl Document {
 
     /// Refuses what `remove_node` refuses, apart from what the rest of a
     /// range settles: the other end of a bookmark, permission range or field.
-    fn removable_field(&self, id: NodeId) -> Result<Option<Vec<NodeId>>, EditError> {
+    pub(crate) fn removable_field(&self, id: NodeId) -> Result<Option<Vec<NodeId>>, EditError> {
         let parent = self.parent_of(id)?;
         self.check_editable(parent)?;
         if self.field_part(id, parent) {
