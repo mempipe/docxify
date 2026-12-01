@@ -323,12 +323,11 @@ export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) =
   }
   const visible: PMNode[] = [];
   content.forEach((node) => {
-    if (!schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) {
-      if (fieldText && node.attrs.node) {
-        visible.push(node.type.create({ ...node.attrs, node: displayed(node.attrs.node) }, null, node.marks));
-      } else {
-        visible.push(node.isLeaf ? node : node.copy(clipboardContent(node.content, fieldText)));
-      }
+    if (node.attrs.node?.placeholder_content || schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) return;
+    if (fieldText && node.attrs.node) {
+      visible.push(node.type.create({ ...node.attrs, node: displayed(node.attrs.node) }, null, node.marks));
+    } else {
+      visible.push(node.isLeaf ? node : node.copy(clipboardContent(node.content, fieldText)));
     }
   });
   return Fragment.fromArray(visible);

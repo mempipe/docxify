@@ -9,9 +9,9 @@ use serde::Serialize;
 
 use crate::comments::Mark;
 use crate::diagnostics::Diagnostic;
-use crate::import::{Level, Settings, Style};
+use crate::import::{Level, Settings, Style, PLACEHOLDER};
 use crate::ir::{
-    Border, Edges, NodeId, NodeKind, ParaProps, RunInfo, RunProps, StoryKind, TableProps,
+    Border, Edges, NodeId, NodeKind, ParaProps, RunInfo, RunProps, StoryKind, Support, TableProps,
 };
 use crate::Document;
 
@@ -62,6 +62,9 @@ pub struct NodeView<'a> {
     pub support: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
+    /// This node displays part of an editable control's source placeholder.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub placeholder_content: bool,
     /// A paragraph's text with tracked insertions shown and deletions hidden.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paragraph_text: Option<String>,
@@ -546,6 +549,7 @@ impl Document {
             kind: &node.kind,
             support: node.support.label(),
             reason: node.support.reason(),
+            placeholder_content: node.support == Support::ReadOnly(PLACEHOLDER),
             paragraph_text: None,
             offset: offsets.and_then(|o| o.get(&id).copied()),
             heading_level: None,

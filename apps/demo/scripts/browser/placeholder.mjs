@@ -31,6 +31,11 @@ export const helpers = `(() => {
     });
     return { placeholder: !!node.placeholder, text: text(node), kinds, to };
   };
+  window.copySelection = () => {
+    const data = new DataTransfer();
+    pm().dom.dispatchEvent(new ClipboardEvent("copy", { clipboardData: data, bubbles: true, cancelable: true }));
+    return data;
+  };
   window.center = (text) => {
     const e = [...document.querySelectorAll(".pages .line > span")].find((s) => s.textContent.includes(text));
     e.scrollIntoView({ block: "center", inline: "center" });
@@ -88,6 +93,29 @@ export async function run(mode, a, b) {
   const original = await a.digest();
   const notice = () => a.ev(`document.getElementById("notice").textContent`);
   const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom" || kind === "field");
+
+  const copied = await a.ev(`(() => {
+    select(field("City").to, field("City").to);
+    key("a", { metaKey: true });
+    const data = copySelection();
+    const html = new DOMParser().parseFromString(data.getData("text/html"), "text/html");
+    return [data.getData("text/plain"), html.body.textContent];
+  })()`);
+  for (const [index, format] of ["plain text", "HTML"].entries()) {
+    check(`${mode} copying the form as ${format} includes values and omits prompts`,
+      copied[index].includes("Ada") && copied[index].includes("City:") && !copied[index].includes("Enter "), copied[index]);
+  }
+  for (const alias of ["Notes", "Product"]) {
+    await a.ev(`{
+      const { to, kinds } = field("${alias}");
+      select(to - kinds.length, to);
+      const data = copySelection();
+      select(to, to);
+      pm().dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }`);
+    await a.paint();
+    check(`${mode} pasting the copied ${alias} prompt leaves the export unchanged`, (await a.digest()) === original);
+  }
 
   await checkFieldComposition(mode, a, "untracked");
   await checkFieldSplit(mode, a, "untracked");

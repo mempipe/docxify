@@ -531,6 +531,10 @@ export interface NodeFields {
    * A paragraph's text with tracked insertions shown and deletions hidden.
    */
   paragraph_text?: string | null;
+  /**
+   * This node displays part of an editable control's source placeholder.
+   */
+  placeholder_content?: boolean;
   reason?: string | null;
   support: string;
 }
