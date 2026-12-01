@@ -14,7 +14,7 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/16`, a basis names the source run or paragraph, or
+//! In `docx-engine.yrs/17`, a basis names the source run or paragraph, or
 //! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
@@ -1115,15 +1115,16 @@ impl View {
 
     /// Character formatting in a plain-text control belongs to its opening
     /// edge (or paragraph mark). Text inserted concurrently reads that same property.
+    /// The resulting ranges cover the runs the edit will change, including a saved formatting revision.
     fn formatting_targets(
         &self,
-        ranges: &[std::ops::Range<usize>],
+        ranges: &mut [std::ops::Range<usize>],
         paragraphs: &[NodeId],
         include_control_edges: bool,
     ) -> (Vec<std::ops::Range<usize>>, Vec<(NodeId, usize)>) {
         let mut ordinary = Vec::new();
         let mut marks = Vec::new();
-        let mut selected = ranges.iter().peekable();
+        let mut selected = ranges.iter_mut().peekable();
         for &paragraph in paragraphs {
             let Some(&(first, len)) = self.places.paragraphs.get(&paragraph) else {
                 continue;
@@ -1138,6 +1139,9 @@ impl View {
             {
                 if let Some(mark) = first.checked_sub(1) {
                     marks.push((paragraph, mark));
+                    if !include_control_edges {
+                        *range = first..first + len;
+                    }
                 }
                 continue;
             }
@@ -1162,6 +1166,10 @@ impl View {
                     ordinary.push(start..at);
                 }
                 marks.push((id, open));
+                if !include_control_edges {
+                    range.start = range.start.min(at);
+                    range.end = range.end.max(end);
+                }
                 start = end.min(range.end);
             }
             if start < range.end {
@@ -2368,7 +2376,29 @@ impl Working {
         } else {
             len
         };
-        for id in self.check_replacement(command, &units, at, len, track.is_some())? {
+        let mut removed = self.check_replacement(command, &units, at, len, track.is_some())?;
+        if len > 0 || !text.is_empty() {
+            let view = self.built()?;
+            for (&id, &(open, size)) in &view.places.controls {
+                let first = open + 1;
+                let end = open + size - 1;
+                let inserts_value = !text.is_empty() && (first..=end).contains(&at);
+                let deletes_value = len > 0 && first.max(at) < end.min(at + len);
+                if matches!(
+                    view.document.n(id).kind,
+                    NodeKind::ContentControl {
+                        temporary: true,
+                        control: crate::Control::Text { .. },
+                        ..
+                    }
+                ) && (inserts_value || deletes_value)
+                    && !removed.contains(&id)
+                {
+                    removed.push(id);
+                }
+            }
+        }
+        for id in removed {
             self.remove_inline_control(id)?;
         }
         // Use the named text/run's properties when there is a target.
@@ -2698,6 +2728,40 @@ impl Working {
         Ok(())
     }
 
+    /// Text edits confined to an editable control operate on the cached result of
+    /// its complex field. Word also treats a replacement of just its two outer
+    /// edges and value as typing in that control.
+    fn text_span(
+        &mut self,
+        from: &Point,
+        to: &Point,
+        text: &str,
+        tracked: bool,
+    ) -> Result<(usize, usize, Option<InsertionBasis>), SessionError> {
+        let view = self.built()?;
+        if !view.document.fields.result_controls.is_empty() && (from != to || !text.contains('\n'))
+        {
+            if let (Ok(a), Ok(b)) = (view.position(from), view.position(to)) {
+                for id in &view.document.fields.result_controls {
+                    let Some((first, len)) = view.places.control_value(id) else {
+                        continue;
+                    };
+                    let end = first + len;
+                    if first <= a && a <= b && b <= end {
+                        let (_, basis) = self.insertion(from).map_err(unbuilt)?;
+                        return Ok((a, b, basis));
+                    }
+                    if !tracked && !text.is_empty() && a == first - 1 && b == end + 1 {
+                        let start = Point::Start { start: *id };
+                        let (_, basis) = self.insertion(&start).map_err(unbuilt)?;
+                        return Ok((first, end, basis));
+                    }
+                }
+            }
+        }
+        self.replacement_span(from, to, tracked)
+    }
+
     /// Removing complete intervening blocks is part of a range replacement.
     /// Keep the endpoint anchors while structural facts hide those blocks;
     /// then prepare the text edit in the resulting visible sequence.
@@ -2878,8 +2942,7 @@ impl Working {
                 )?;
             }
             Command::InsertText { at, text } => {
-                let at = &self.outside_fields(at, true)?;
-                let (at, basis) = self.insertion(at).map_err(unsupported)?;
+                let (at, _, basis) = self.text_span(at, at, text, false)?;
                 self.replace(
                     command.name(),
                     at..at,
@@ -2899,7 +2962,7 @@ impl Working {
                     let pos = self.split_position(from)?;
                     (pos, pos, None)
                 } else {
-                    self.replacement_span(from, to, track.is_some())?
+                    self.text_span(from, to, text, track.is_some())?
                 };
                 self.replace(
                     command.name(),
@@ -3072,13 +3135,13 @@ impl Working {
                         }
                     }
                 }
-                let ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
+                let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
                 if ranges.is_empty() {
                     return Err(unsupported("the range is empty or ends before it starts"));
                 }
                 if target.is_some()
                     && !view
-                        .formatting_targets(&ranges, &paragraphs, true)
+                        .formatting_targets(&mut ranges, &paragraphs, true)
                         .1
                         .is_empty()
                 {
@@ -3279,8 +3342,8 @@ impl Working {
             Command::FormatRange { from, to, format } => {
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
-                let ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
-                let (ordinary, plain) = view.formatting_targets(&ranges, &paragraphs, false);
+                let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
+                let (ordinary, plain) = view.formatting_targets(&mut ranges, &paragraphs, false);
                 let mut writes = Vec::new();
                 for (key, plain_key, wanted) in [
                     (BOLD, PLAIN_BOLD, format.bold),

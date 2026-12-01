@@ -328,7 +328,9 @@ impl<'a> Importer<'a> {
                 self.opaque(id, c);
                 continue;
             }
-            let leaf_ro = ro.or((!self.fields.is_empty()).then_some(IN_FIELD));
+            let in_field =
+                !self.fields.is_empty() && !self.field_index.result_controls.contains(&parent);
+            let leaf_ro = ro.or(in_field.then_some(IN_FIELD));
             match c.tag_name().name() {
                 "rPr" => {}
                 "t" => {
@@ -577,6 +579,18 @@ impl<'a> Importer<'a> {
             _ => Some(IN_CONTENT_CONTROL),
         };
         let content = child(el, W, "sdtContent");
+        if !block
+            && inside.is_none()
+            && self.nodes[id.index()].kind.plain_text_multiline().is_some()
+            && !self.fields.is_empty()
+            && self.fields.iter().all(|f| f.separated && !f.locked)
+            && content.is_some_and(|c| {
+                !c.descendants()
+                    .any(|n| is(n, W, "fldChar") || is(n, W, "fldSimple"))
+            })
+        {
+            self.field_index.result_controls.insert(id);
+        }
         if let Some(content) = content {
             for c in elements(content) {
                 if block {
@@ -676,6 +690,7 @@ impl<'a> Importer<'a> {
             && ro.is_none()
             && crate::controls::typed_in_place(&control, data_bound, lock.as_deref());
         let kind = NodeKind::ContentControl {
+            temporary: props.and_then(|p| on_off(p, "temporary")).unwrap_or(false),
             content_start: content.map(|el| el.range().start),
             tag: props.and_then(|p| w_val(p, "tag")).map(str::to_string),
             alias: props.and_then(|p| w_val(p, "alias")).map(str::to_string),

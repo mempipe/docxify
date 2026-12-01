@@ -2229,10 +2229,149 @@ fn editing_the_label_preserves_an_imported_comment_reference_in_a_control() {
     );
 }
 
+const CONTROL_IN_FIELD: &str = r#"<w:p><w:r><w:t>Label</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> DOCPROPERTY Title </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:sdt><w:sdtPr><w:alias w:val="Title"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>Tail</w:t></w:r></w:p>"#;
+
+#[test]
+fn editing_a_field_result_control_preserves_its_instruction() {
+    const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    let bytes = with_body(CONTROL_IN_FIELD);
+    for (edit, value) in [
+        ("inside", "X"),
+        ("across", "X"),
+        ("left", "XAda"),
+        ("right", "AdaX"),
+        ("letters", "AXa"),
+    ] {
+        let mut r = Replica::seed(1, &bytes).unwrap();
+        let doc = r.view().unwrap();
+        let id = control(doc, "Title");
+        let leaf = text_in(doc, "Title");
+        let start = Point::Start { start: id };
+        let end = Point::End { end: id };
+        let replace = |from, to| Command::ReplaceRange {
+            from,
+            to,
+            text: "X".into(),
+            track: None,
+        };
+        let command = match edit {
+            "inside" => replace(start, end),
+            "across" => replace(Point::Before { before: id }, Point::After { after: id }),
+            "left" => Command::InsertText {
+                at: start,
+                text: "X".into(),
+            },
+            "right" => replace(end, end),
+            _ => replace(at(leaf, 1), at(leaf, 2)),
+        };
+        r.apply(&command).unwrap();
+        let saved = r.export().unwrap();
+        let xml = part(&saved, "word/document.xml");
+        let tree = roxmltree::Document::parse(&xml).unwrap();
+        let named = |name| {
+            tree.descendants()
+                .filter(move |n| n.tag_name().name() == name)
+        };
+        assert_eq!(
+            named("instrText").next().and_then(|n| n.text()),
+            Some(" DOCPROPERTY Title "),
+            "{edit}"
+        );
+        assert_eq!(
+            named("fldChar")
+                .map(|n| n.attribute((W, "fldCharType")).unwrap())
+                .collect::<Vec<_>>(),
+            ["begin", "separate", "end"]
+        );
+        let sdt = named("sdtContent").next().unwrap();
+        assert_eq!(
+            sdt.descendants()
+                .filter(|n| n.tag_name().name() == "t")
+                .filter_map(|n| n.text())
+                .collect::<String>(),
+            value
+        );
+        assert_valid(edit, &saved);
+        r.undo().unwrap();
+        assert_eq!(r.export().unwrap(), bytes);
+    }
+}
+
+#[test]
+fn a_paragraph_break_cannot_replace_a_field_result_control() {
+    let bytes = with_body(CONTROL_IN_FIELD);
+    let mut r = Replica::seed(1, &bytes).unwrap();
+    let id = control(r.view().unwrap(), "Title");
+    let result = r.apply(&Command::ReplaceRange {
+        from: Point::Before { before: id },
+        to: Point::After { after: id },
+        text: "first\nsecond".into(),
+        track: None,
+    });
+    assert!(result.is_err());
+    assert_eq!(r.export().unwrap(), bytes);
+}
+
+#[test]
+fn formatting_part_of_a_plain_control_preserves_its_saved_format_revision() {
+    let revision = r#"<w:rPrChange w:id="1" w:author="Reviewer" w:date="2026-01-01T00:00:00Z"><w:rPr/></w:rPrChange>"#;
+    let bytes = with_body(&format!(
+        r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:rPr><w:b/>{revision}</w:rPr><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#
+    ));
+    let mut r = Replica::seed(1, &bytes).unwrap();
+    let leaf = text_in(r.view().unwrap(), "Name");
+    r.apply(&Command::FormatRange {
+        from: at(leaf, 0),
+        to: at(leaf, 1),
+        format: docx_engine::Format {
+            italic: Some(true),
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    let xml = exported_control(&r.export().unwrap());
+    let run = xml.split_once("<w:sdtContent>").unwrap().1;
+    assert!(
+        run.contains("<w:i/>")
+            && run.contains(">Ada</w:t>")
+            && run.contains("w:author=\"Reviewer\""),
+        "{run}"
+    );
+    assert_eq!(run.matches("<w:rPrChange ").count(), 1);
+    r.undo().unwrap();
+    assert_eq!(r.export().unwrap(), bytes);
+}
+
+#[test]
+fn typing_in_a_temporary_prompt_unwraps_its_value() {
+    let bytes = with_body(&INLINE.replace("<w:text/>", "<w:temporary/><w:text/>"));
+    let mut r = Replica::seed(1, &bytes).unwrap();
+    type_in(&mut r, "Name", "Ada");
+    let typed = r.export().unwrap();
+    let xml = part(&typed, "word/document.xml");
+    assert!(
+        !xml.contains("<w:sdt>") && !xml.contains("Type here") && xml.contains(">Ada</w:t>"),
+        "{xml}"
+    );
+    let leaf = text_node(r.view().unwrap(), "Ada");
+    r.apply(&Command::ReplaceRange {
+        from: at(leaf, 0),
+        to: at(leaf, 3),
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    let cleared = part(&r.export().unwrap(), "word/document.xml");
+    assert!(!cleared.contains("<w:sdt>") && !cleared.contains("Type here"));
+    r.undo().unwrap();
+    assert_eq!(r.export().unwrap(), typed);
+    r.undo().unwrap();
+    assert_eq!(r.export().unwrap(), bytes);
+}
+
 #[test]
 fn removing_a_control_in_a_word_field_removes_the_complete_field() {
-    let body = r#"<w:p><w:r><w:t>Label</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> DOCPROPERTY Title </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:sdt><w:sdtPr><w:alias w:val="Title"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>Tail</w:t></w:r></w:p>"#;
-    let bytes = with_body(body);
+    let bytes = with_body(CONTROL_IN_FIELD);
     let mut r = Replica::seed(1, &bytes).unwrap();
     let node = control(r.view().unwrap(), "Title");
     r.apply(&Command::RemoveNode { node }).unwrap();
