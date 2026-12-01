@@ -107,7 +107,15 @@ export const schema = new Schema({
     inline_control: {
       group: "inline", inline: true, content: "(text | inline_atom)*", selectable: false,
       attrs: { id: {}, prompt: { default: null } },
-      toDOM: (node) => ["span", { class: "inline-control", "data-node": node.attrs.id }, 0],
+      toDOM: (node) => {
+        const prompt = node.attrs.prompt;
+        const attrs = { class: "inline-control", "data-node": node.attrs.id };
+        if (prompt?.placeholder && !node.childCount) {
+          const label = [prompt.alias, atomText(prompt, true)].filter(Boolean).join(", ");
+          if (label) return ["span", { ...attrs, role: "group", "aria-label": label }, 0];
+        }
+        return ["span", attrs, 0];
+      },
       parseDOM: [{ tag: "span.inline-control[data-node]", getAttrs: (dom) => ({ id: dom.dataset.node }) }],
     },
     block_atom: { group: "block", atom: true, selectable: false, attrs: { id: {}, node: {} }, toDOM: atomDOM("div") },

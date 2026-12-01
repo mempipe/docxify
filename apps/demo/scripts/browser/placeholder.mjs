@@ -212,6 +212,12 @@ export async function run(mode, a, b) {
   const notice = () => a.ev(`document.getElementById("notice").textContent`);
   const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom" || kind === "inline_control");
 
+  await a.ev('select(field("Country").to, field("Country").to)');
+  const { result: { root } } = await a.send("DOM.getDocument");
+  const { result: { nodeId } } = await a.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".ProseMirror:focus" });
+  const { result: { nodes } } = await a.send("Accessibility.queryAXTree", { nodeId, accessibleName: "Country, Enter a country." });
+  check(`${mode} the focused editor exposes Country's visible prompt`, nodes.length === 1);
+
   const copied = await a.ev(`(() => {
     select(field("City").to, field("City").to);
     key("a", { metaKey: true });
