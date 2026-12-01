@@ -170,7 +170,7 @@ This describes the implementation. Passing bounded checks is not a proof over ar
 - **Table visibility is derived and never stored.** A state holds strands, facts and pending writes. The table shape read from the facts says which strands are shown, and every position is counted on a shape.
 - **Projection shares unchanged node pages and strand readings.** Scanning strand metadata and updating absolute positions still cost time proportional to document size.
 - **The browser editor and the headless editor share the table reader.** It is exercised by the bounded creation tests and by `tests/table_merges.rs`.
-- **Shared states use the format `docx-engine.yrs/18`.** Editable text in a plain-text control inside a complex field result seeds individual characters. Other inline controls inside complex fields stay whole in the shared sequence. Open older shared sessions in their original editor, export a DOCX, and use it to start a new session.
+- **Shared states use the format `docx-engine.yrs/19`.** Controls inside Word field results each seed as a single source item. Open older shared sessions in their original editor, export a DOCX, and use it to start a new session.
 
 Remaining gaps include acceptance by Word, testing with a real input method and on mobile, memory measurement in the browser, and the features 00001 D3 lists as not built.
 

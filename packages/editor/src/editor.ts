@@ -553,18 +553,7 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
     const outside = stayed ? $to.after() : before;
     return doc.content.size - ($to.doc.content.size - outside);
   }
-  let suffix = doc.content.size - ($to.doc.content.size - $to.pos);
-  if ($from.sameParent($to)) {
-    const control = schema.nodes.inline_control;
-    if ($to.parent.type === control && doc.nodeAt($to.before())?.attrs.id !== $to.parent.attrs.id) {
-      // Unwrapping a one-time control also removes its closing edge from the suffix.
-      suffix++;
-    } else if (command.command === "replace_range" && command.text && !command.track && $from.nodeAfter?.type === control && $from.nodeAfter === $to.nodeBefore &&
-      doc.nodeAt($from.pos)?.attrs.id === $from.nodeAfter.attrs.id) {
-      // Replacing the entire result control leaves the caret before its closing edge.
-      suffix--;
-    }
-  }
+  const suffix = doc.content.size - ($to.doc.content.size - $to.pos);
   if (command.command === "replace_range" && !command.text) return suffix;
   let end = suffix;
   for (let i = $to.index(); i < $to.parent.childCount; i++) {

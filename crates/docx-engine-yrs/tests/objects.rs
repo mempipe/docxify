@@ -625,7 +625,7 @@ fn older_shared_formats_require_their_original_editor() {
         .apply_update(yrs::Update::decode_v1(&saved).unwrap())
         .unwrap();
     old.get_or_insert_map("meta")
-        .insert(&mut old.transact_mut(), "format", "docx-engine.yrs/17");
+        .insert(&mut old.transact_mut(), "format", "docx-engine.yrs/18");
     let saved = old
         .transact()
         .encode_state_as_update_v1(&StateVector::default());

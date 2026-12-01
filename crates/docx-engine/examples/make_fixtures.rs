@@ -446,8 +446,6 @@ fn control_placeholders() -> String {
             sdt("Product", 203, &cell(&format!("<w:p>{pieces}</w:p>"))),
         ),
         format!(r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:tag w:val="name"/><w:id w:val="204"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt>{}</w:p>"#, sdt("Country", 205, &placeholder("Enter a country."))),
-        r#"<w:p><w:r><w:t>Label</w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> DOCPROPERTY Title </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:sdt><w:sdtPr><w:alias w:val="Title"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>Tail</w:t></w:r></w:p>"#.into(),
-        format!(r#"<w:p><w:r><w:t>Label</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Once"/><w:showingPlcHdr/><w:temporary/><w:text w:multiLine="1"/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt><w:r><w:t>Tail</w:t></w:r></w:p>"#, placeholder("Enter once.")),
         p("After the form."),
     ]
     .concat()

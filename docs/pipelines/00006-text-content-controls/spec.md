@@ -20,7 +20,7 @@ The opening edge of an inline control or the paragraph mark of a block value car
 
 - Two permanent positions in the paragraph name the source inline control. Its tag, alias, ID and run properties come from the file. The text between the positions is its value.
 - The editor represents an editable inline control as one ProseMirror node with inline content. The points `before` and `after` are outside. The points `start` and `end` are inside. They coincide when the value is empty. Arrow keys can reach the inside caret and either outside position. A paragraph split preserves these distinctions, including at a paragraph end.
-- Clearing the value keeps the control available for retyping. Backspace at an empty inline control can remove it. An untracked selection across both edges normally removes the control and its value. A replacement confined to the result control of a complex Word field follows D6. Crossing just one edge of a populated control preserves it. Tracked deletion keeps a populated control. A tracked selection covering an entire empty control or its displayed prompt is refused.
+- Clearing the value keeps the control available for retyping. Backspace at an empty inline control can remove it. An untracked selection across both edges removes the control and its value. Crossing just one edge of a populated control preserves it. Tracked deletion keeps a populated control. A tracked selection covering an entire empty control or its displayed prompt is refused.
 - Each removal is independently undoable. Once every removal is undone, the control returns around the surviving content if it can hold that content. A link or picture keeps a plain-text control inactive, as does a soft break in a single-line control. The content stays visible. Removing the incompatible edit restores the control. A paragraph break inserted while the control was absent stays stored. Restoring the control hides the break, and redoing the removal reveals it.
 - If someone formats a single character while a plain-text control is removed, restoring the control shows its whole-value formatting again. Redoing the removal reveals the character’s own formatting. A rich-text control can display that character’s formatting in both states.
 
@@ -28,7 +28,7 @@ The opening edge of an inline control or the paragraph mark of a block value car
 
 Proposed: awaiting operator approval.
 
-Clearing a control that originally showed a prompt restores the prompt from the opened DOCX while the control exists. Joining paragraphs in a block or cell control keeps the source paragraph that can restore it. Clearing a prefilled inline control with no source prompt exports an empty value.
+Clearing a control that originally showed a prompt restores the prompt from the opened DOCX. Joining paragraphs in a block or cell control keeps the source paragraph that can restore it. Clearing a prefilled inline control with no source prompt exports an empty value.
 
 In Word 16.109.1 for Mac, clearing `Ada` with Backspace or by selecting its three characters and pressing Delete kept both plain and rich inline controls. Word saved an empty value with the caret inside and five placeholder spaces after it left. Shared export derives one result regardless of the collaborators’ caret locations. The engine uses the saved prompt content and does not resolve the glossary building block.
 
@@ -40,16 +40,11 @@ Deleting the last selected character of a session comment made entirely on text 
 
 A new comment in a plain-text inline control exports its reference run after the control. Imported references retain their source position. Clearing imported commented text can leave a point comment, and a fill that would replace a saved comment marker is refused. An imported tracked insertion keeps its original XML and revision identity. A whole-value formatting command is refused if it would need to change protected text in the control.
 
-### D6 — Match desktop Word when editing a field result or a one-time prompt
+### D6 — Preserve the saved formatting revision when formatting a plain-text value
 
-Proposed: awaiting operator approval.
+Whole-value formatting from D2 also applies when the selected letter belongs to a run with a saved formatting revision. The edit preserves the run’s `w:rPrChange` and its history. In Word 16.109.1 for Mac, selecting the first letter of `Ada` and applying italic saved all three letters in one italic run with the original revision.
 
-An inline plain-text control wholly inside an unlocked complex field result accepts typing at either inside edge. Replacing the value keeps the instruction, all three field delimiters, and the control. With Track Changes off, replacing exactly the control from its outer opening edge to its outer closing edge with text has the same result. Explicit control removal still removes the complete field.
+## Limits
 
-Within a complex field, a rich-text control, a control in a locked field, or a control containing its own field delimiters stays whole. An inside text edit is refused and the instruction survives.
-
-The first edit to the value of a one-time inline text control (`w:temporary`) consumes its wrapper. This includes a fill or an allowed soft break. Surviving text keeps its formatting. Deleting the new text leaves ordinary document content. Undo restores the wrapper and its original value or prompt. With tracking on, Word revision markup records the text change only. Block and cell controls retain their wrappers. [Word’s one-time control setting](https://learn.microsoft.com/en-us/office/vba/api/word.contentcontrol.temporary)
-
-Whole-value formatting from D2 also applies when the selected letter belongs to a run with a saved formatting revision. The edit preserves the run’s `w:rPrChange` and its history.
-
-Word 16.109.1 on macOS 26.5.2 accepted both selections in the `DOCPROPERTY Title` fixture with Track Changes off. The letters occupied positions 25 through 27. The outer selection spanned positions 24 through 28. Word saved `X` inside the control in both cases. Selecting only `A` and applying italic saved all of `Ada` in one italic run with the formatting revision. Typing over the one-time prompt removed its wrapper on the first save.
+- A control inside a Word field result does not accept direct typing. Existing fill and whole-field removal rules apply.
+- Editing the value of a one-time control (`w:temporary`) keeps the wrapper. Clearing a value that originally showed a prompt can restore that prompt.

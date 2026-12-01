@@ -971,7 +971,7 @@ impl Document {
         }
     }
 
-    pub(crate) fn field_part(&self, id: NodeId, parent: NodeId) -> bool {
+    fn field_part(&self, id: NodeId, parent: NodeId) -> bool {
         self.field_char(id).is_some()
             || matches!(self.n(id).kind, NodeKind::FieldCode { .. })
             || self.field_depth(parent, self.index_of(id)) > 0

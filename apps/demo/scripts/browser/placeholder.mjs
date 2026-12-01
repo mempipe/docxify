@@ -164,29 +164,6 @@ export async function run(mode, a, b) {
   const notice = () => a.ev(`document.getElementById("notice").textContent`);
   const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom" || kind === "inline_control");
 
-  for (const alias of ["Title", "Once"]) {
-    const field = await a.ev(`field("${alias}")`);
-    // Select the whole field result control from outside, or type inside the one-time prompt.
-    if (alias === "Title") await a.ev(`select(${field.to - field.text.length - 1}, ${field.to + 1})`);
-    else await a.ev(`select(${field.to}, ${field.to})`);
-    for (const text of ["X", "Y"]) {
-      await a.send("Input.insertText", { text });
-      await a.paint();
-    }
-    const actual = await a.ev(`({ value: field("${alias}")?.text, paragraph: pm().state.selection.$head.parent.textContent })`);
-    check(`${mode} successive keystrokes replace ${alias} and stay at the end of the typed value`,
-      alias === "Title" ? actual.value === "XY" : !actual.value && actual.paragraph === "LabelXYTail", actual);
-    for (let i = 0; i < 2; i++) { await a.ev('key("z", { metaKey: true })'); await a.paint(); }
-    check(`${mode} undo restores ${alias}`, await a.digest() === original);
-  }
-
-  await a.ev('select(field("Once").to, field("Once").to); key("Enter", { shiftKey: true })');
-  await a.paint();
-  check(`${mode} a soft break unwraps the one-time control and leaves the caret after the break`,
-    await a.ev('!field("Once") && pm().state.selection.$head.nodeBefore?.attrs.node?.type === "break"'));
-  await a.ev('key("z", { metaKey: true })');
-  await a.paint();
-
   const copied = await a.ev(`(() => {
     select(field("City").to, field("City").to);
     key("a", { metaKey: true });

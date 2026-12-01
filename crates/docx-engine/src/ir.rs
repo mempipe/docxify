@@ -678,9 +678,6 @@ pub enum NodeKind {
         #[serde(skip_serializing_if = "Option::is_none")]
         lock: Option<String>,
         control: Control,
-        /// Remove the wrapper when its contents are edited.
-        #[serde(skip)]
-        temporary: bool,
         /// Source offset of the unmodeled sdtContent wrapper.
         #[serde(skip)]
         content_start: Option<usize>,
