@@ -42,9 +42,13 @@ A new comment in a plain-text inline control exports its reference run after the
 
 ### D6 — Match desktop Word when editing a field result or a one-time prompt
 
-In an editable inline plain-text control in a complex field result, typing at either inside edge adds text to the value. Replacing the value keeps the instruction, all three field delimiters, and the control. With Track Changes off, replacing exactly the control from its outer opening edge to its outer closing edge with text has the same result. Explicit control removal still removes the complete field.
+Proposed: awaiting operator approval.
 
-A text edit in a one-time inline plain-text control (`w:temporary`) unwraps its value. Deleting the typed text leaves ordinary document content. Undoing the original edit restores the control and its prompt.
+An inline plain-text control wholly inside an unlocked complex field result accepts typing at either inside edge. Replacing the value keeps the instruction, all three field delimiters, and the control. With Track Changes off, replacing exactly the control from its outer opening edge to its outer closing edge with text has the same result. Explicit control removal still removes the complete field.
+
+Within a complex field, a rich-text control, a control in a locked field, or a control containing its own field delimiters stays whole. An inside text edit is refused and the instruction survives.
+
+The first edit to the value of a one-time inline text control (`w:temporary`) consumes its wrapper. This includes a fill or an allowed soft break. Surviving text keeps its formatting. Deleting the new text leaves ordinary document content. Undo restores the wrapper and its original value or prompt. With tracking on, Word revision markup records the text change only. Block and cell controls retain their wrappers. [Word’s one-time control setting](https://learn.microsoft.com/en-us/office/vba/api/word.contentcontrol.temporary)
 
 Whole-value formatting from D2 also applies when the selected letter belongs to a run with a saved formatting revision. The edit preserves the run’s `w:rPrChange` and its history.
 
