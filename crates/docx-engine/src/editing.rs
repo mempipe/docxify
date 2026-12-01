@@ -669,7 +669,7 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
 }
 
 struct Located {
-    control_formats: Vec<(NodeId, Format)>,
+    inline_controls: Vec<(NodeId, Format)>,
     first: usize,
     scope: Option<String>,
     paragraph: Paragraph,
@@ -692,9 +692,8 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
             .next()
             .is_some_and(|(key, _)| key.starts_with(&prefix))
     };
-    let mut control_formats = Vec::new();
+    let mut inline_controls = Vec::new();
     let mut control = None;
-    let mut plain_control = None;
     let mut paragraph_format = Format::default();
     let lost = || Paragraph {
         mark: Mark::Lost,
@@ -711,7 +710,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
         if let Content::Item { kind, name } = &unit.content {
             if kind == SCOPE {
                 located.push(Located {
-                    control_formats: std::mem::take(&mut control_formats),
+                    inline_controls: std::mem::take(&mut inline_controls),
                     first,
                     scope: scope.take(),
                     paragraph: current.take().unwrap_or_else(lost),
@@ -743,7 +742,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
             }
             if let Some(paragraph) = current.take() {
                 located.push(Located {
-                    control_formats: std::mem::take(&mut control_formats),
+                    inline_controls: std::mem::take(&mut inline_controls),
                     first,
                     scope: scope.clone(),
                     paragraph,
@@ -762,22 +761,20 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                 if removed(id) {
                     inline = Inline::HiddenBoundary { owner: Some(id) };
                 } else if end {
-                    plain_control = None;
-                    if control.take() != Some(id) {
+                    if control.take().map(|(id, _)| id) != Some(id) {
                         return Err(corrupt("unmatched inline control end".into()));
                     }
-                } else if control.replace(id).is_some() {
+                } else if control.is_some() {
                     return Err(corrupt("nested editable inline controls".into()));
                 } else {
-                    plain_control = base
+                    let format = base
                         .node(id)
                         .and_then(|node| node.kind.plain_text_multiline())
                         .map(|_| plain_format(unit));
-                    if let Some(format) = plain_control.filter(|f| *f != Format::default()) {
-                        control_formats.push((id, format));
-                    }
+                    control = Some((id, format));
+                    inline_controls.push((id, format.unwrap_or_default()));
                 }
-            } else if let Some(format) = plain_control {
+            } else if let Some((_, Some(format))) = control {
                 inline.plain_text(format);
             } else if paragraph_format != Format::default() {
                 inline.plain_text(paragraph_format);
@@ -789,7 +786,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
         return Err(corrupt("unclosed inline control".into()));
     }
     located.push(Located {
-        control_formats,
+        inline_controls,
         first,
         scope,
         paragraph: current.unwrap_or_else(lost),
@@ -1346,7 +1343,7 @@ fn write_paragraph(
             inlines.base(),
             node,
             mark.map(plain_format).unwrap_or_default(),
-            &located.control_formats,
+            &located.inline_controls,
         )
         .map_err(unbuilt)?;
     // A placeholder takes no units: its nodes are where its paragraph's

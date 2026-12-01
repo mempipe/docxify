@@ -366,22 +366,16 @@ impl Document {
         base: &Document,
         paragraph: NodeId,
         paragraph_format: Format,
-        control_formats: &[(NodeId, Format)],
+        inline_controls: &[(NodeId, Format)],
     ) -> Result<(), EditError> {
-        let typed = |node: &crate::Node| {
-            node.support == Support::Editable
-                && matches!(node.kind, NodeKind::ContentControl { .. })
-        };
-        let mut up = self.n(paragraph).parent;
-        let holder = std::iter::from_fn(|| {
-            let id = up?;
-            up = self.n(id).parent;
-            Some(id)
-        })
-        .find(|id| typed(self.n(*id)));
-        let inline = (self.n(paragraph).children.iter().copied()).filter(|id| typed(self.n(*id)));
-        let controls: Vec<NodeId> = holder.into_iter().chain(inline).collect();
-        for id in controls {
+        let holder =
+            std::iter::successors(self.n(paragraph).parent, |id| self.n(*id).parent).find(|id| {
+                let node = self.n(*id);
+                node.support == Support::Editable
+                    && matches!(node.kind, NodeKind::ContentControl { .. })
+            });
+        let block = holder.map(|id| (id, paragraph_format));
+        for (id, mut format) in block.into_iter().chain(inline_controls.iter().copied()) {
             let NodeKind::ContentControl { placeholder, .. } = self.n(id).kind else {
                 continue;
             };
@@ -399,23 +393,11 @@ impl Document {
                     }
                 }
             }
-            let format = if holder == Some(id) {
-                if !showing && paragraph_format != Format::default() {
-                    // On reopen an empty paragraph without a prompt takes its mark's format.
-                    self.format_paragraph_mark(paragraph, paragraph_format)?;
-                }
-                if showing {
-                    paragraph_format
-                } else {
-                    Format::default()
-                }
-            } else {
-                control_formats
-                    .iter()
-                    .find(|(field, _)| *field == id)
-                    .map(|(_, f)| *f)
-                    .unwrap_or_default()
-            };
+            if holder == Some(id) && !showing && format != Format::default() {
+                // On reopen an empty paragraph without a prompt takes its mark's format.
+                self.format_paragraph_mark(paragraph, format)?;
+                format = Format::default();
+            }
             if showing == placeholder && format == Format::default() && self.n(id).head.is_none() {
                 continue;
             }

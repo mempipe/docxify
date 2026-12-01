@@ -191,7 +191,7 @@ fn restructure(
         let old_at = start + a.first;
         let new_at = start + b.first;
         a.paragraph == b.paragraph
-            && a.control_formats == b.control_formats
+            && a.inline_controls == b.inline_controls
             && old_units[a.first - 1].over == new_units[b.first - 1].over
             && previous
                 .comments
