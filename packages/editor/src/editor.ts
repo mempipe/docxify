@@ -549,25 +549,13 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
     return doc.content.size - ($to.doc.content.size - outside);
   }
   const suffix = doc.content.size - ($to.doc.content.size - $to.pos);
-  const sources = new Set<NodeId>();
-  let count = 0;
+  if (command.command === "replace_range" && !command.text) return suffix;
+  let end = suffix;
   for (let i = $to.index(); i < $to.parent.childCount; i++) {
-    const child = $to.parent.child(i);
-    if (child.type !== schema.nodes.inline_atom) break;
-    count++;
-    // Only imported controls and the pieces of a read-only run can be
-    // placeholder atoms. Authored breaks can get fresh IDs on redraw.
-    if (schema.marks.run.isInSet(child.marks)?.attrs.info.support === "read_only") {
-      sources.add(child.attrs.id);
-    }
+    if (!$to.parent.child(i).attrs.node?.placeholder_content) break;
+    end++;
   }
-  if (sources.size) {
-    const end = Math.min(doc.content.size, suffix + count);
-    doc.nodesBetween(Math.max(0, end - count), Math.max(0, end), (node) => {
-      if (node.isInline) sources.delete(node.attrs.id);
-    });
-  }
-  return suffix + sources.size;
+  return end;
 }
 
 /** A copy with only node types and text: no attributes or marks. */
