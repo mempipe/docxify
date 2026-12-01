@@ -46,5 +46,5 @@ Whole-value formatting from D2 also applies when the selected letter belongs to 
 
 ## Limits
 
-- A control inside a Word field result does not accept direct typing. Existing fill and whole-field removal rules apply.
-- Editing the value of a one-time control (`w:temporary`) keeps the wrapper. Clearing a value that originally showed a prompt can restore that prompt.
+- A control inside a Word field result does not accept direct typing. A supported fill in a complex field preserves its instruction and delimiters. A successful removal takes the whole complex field. A simple field (`w:fldSimple`) protects its nested control from both commands. Word 16.109.1 for Mac accepted typing over the value of a plain-text control in a complex `DOCPROPERTY Title` field and saved the replacement inside the control with the instruction intact.
+- Editing the value of a one-time control (`w:temporary`) keeps the wrapper. Clearing a value that originally showed a prompt can restore that prompt. Word 16.109.1 for Mac removed the wrapper when typing replaced a one-time inline plain-text prompt.
