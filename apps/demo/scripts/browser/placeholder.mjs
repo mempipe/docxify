@@ -133,6 +133,9 @@ export async function run(mode, a, b) {
     }`);
     await a.paint();
     check(`${mode} pasting the copied ${alias} prompt leaves the export unchanged`, (await a.digest()) === original);
+    const message = await notice();
+    check(`${mode} pasting the empty ${alias} clipboard explains the refusal`, message.startsWith("Nothing on the clipboard"), message);
+    await a.ev('document.getElementById("notice").textContent = ""');
   }
 
   await checkFieldComposition(mode, a, "untracked");
