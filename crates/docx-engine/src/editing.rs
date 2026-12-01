@@ -14,7 +14,7 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/17`, a basis names the source run or paragraph, or
+//! In `docx-engine.yrs/18`, a basis names the source run or paragraph, or
 //! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
@@ -1177,6 +1177,41 @@ impl View {
             }
         }
         (ordinary, marks)
+    }
+
+    /// Word treats replacing exactly the result control with text as editing its value.
+    fn field_result_edit(
+        &self,
+        from: &Point,
+        to: &Point,
+        text: &str,
+        tracked: bool,
+    ) -> Option<(usize, usize, Point)> {
+        if self.document.fields.fields.is_empty() {
+            return None;
+        }
+        let a = self.position(from).ok()?;
+        let b = self.position(to).ok()?;
+        if a > b || (a == b && text.contains('\n')) {
+            return None;
+        }
+        self.places
+            .controls
+            .iter()
+            .find_map(|(&id, &(open, size))| {
+                let first = open + 1;
+                let end = open + size - 1;
+                let span = if first <= a && b <= end {
+                    (a, b, *from)
+                } else if !tracked && !text.is_empty() && a == open && b == end + 1 {
+                    (first, end, Point::Start { start: id })
+                } else {
+                    return None;
+                };
+                self.document
+                    .field_part(id, self.document.n(id).parent?)
+                    .then_some(span)
+            })
     }
 
     fn control_at(&self, at: usize) -> Option<NodeId> {
@@ -2577,7 +2612,7 @@ impl Working {
         to: Option<&Point>,
         kind: NewInline,
     ) -> Result<(), SessionError> {
-        let (start, end, named) = self.replacement_span(at, to.unwrap_or(at), false)?;
+        let (start, end, named) = self.replacement_span("insert inline", at, to.unwrap_or(at), None, false)?;
         let named = self
             .block_prompt_at(start, end - start)?
             .map(|node| InsertionBasis::Source { node, leaf: None })
@@ -2728,53 +2763,24 @@ impl Working {
         Ok(())
     }
 
-    /// Text edits confined to an editable control operate on the cached result of
-    /// its complex field. Word also treats a replacement of just its two outer
-    /// edges and value as typing in that control.
-    fn text_span(
-        &mut self,
-        from: &Point,
-        to: &Point,
-        text: &str,
-        tracked: bool,
-    ) -> Result<(usize, usize, Option<InsertionBasis>), SessionError> {
-        let view = self.built()?;
-        if !view.document.fields.result_controls.is_empty() && (from != to || !text.contains('\n'))
-        {
-            if let (Ok(a), Ok(b)) = (view.position(from), view.position(to)) {
-                for id in &view.document.fields.result_controls {
-                    let Some((first, len)) = view.places.control_value(id) else {
-                        continue;
-                    };
-                    let end = first + len;
-                    if first <= a && a <= b && b <= end {
-                        let (_, basis) = self.insertion(from).map_err(unbuilt)?;
-                        return Ok((a, b, basis));
-                    }
-                    if !tracked && !text.is_empty() && a == first - 1 && b == end + 1 {
-                        let start = Point::Start { start: *id };
-                        let (_, basis) = self.insertion(&start).map_err(unbuilt)?;
-                        return Ok((first, end, basis));
-                    }
-                }
-            }
-        }
-        self.replacement_span(from, to, tracked)
-    }
-
     /// Removing complete intervening blocks is part of a range replacement.
     /// Keep the endpoint anchors while structural facts hide those blocks;
     /// then prepare the text edit in the resulting visible sequence.
     fn replacement_span(
         &mut self,
+        command: &'static str,
         from: &Point,
         to: &Point,
+        text: Option<&str>,
         tracked: bool,
     ) -> Result<(usize, usize, Option<InsertionBasis>), SessionError> {
-        let unsupported = |reason| SessionError::Unsupported {
-            command: "replace_range",
-            reason,
-        };
+        let unsupported = |reason| SessionError::Unsupported { command, reason };
+        if let Some(text) = text {
+            if let Some((a, b, point)) = self.built()?.field_result_edit(from, to, text, tracked) {
+                let (_, basis) = self.insertion(&point).map_err(unsupported)?;
+                return Ok((a, b, basis));
+            }
+        }
         // A caret beside a field looks past the field's end first. A range
         // that starts at a result's first character takes the field's start.
         let caret = from == to;
@@ -2942,7 +2948,8 @@ impl Working {
                 )?;
             }
             Command::InsertText { at, text } => {
-                let (at, _, basis) = self.text_span(at, at, text, false)?;
+                let (at, _, basis) =
+                    self.replacement_span(command.name(), at, at, Some(text), false)?;
                 self.replace(
                     command.name(),
                     at..at,
@@ -2962,7 +2969,7 @@ impl Working {
                     let pos = self.split_position(from)?;
                     (pos, pos, None)
                 } else {
-                    self.text_span(from, to, text, track.is_some())?
+                    self.replacement_span(command.name(), from, to, Some(text), track.is_some())?
                 };
                 self.replace(
                     command.name(),

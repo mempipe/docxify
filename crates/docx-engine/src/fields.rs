@@ -12,7 +12,7 @@
 //! first text node takes the new result and the others are emptied, so the
 //! runs keep their formatting.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -102,8 +102,6 @@ impl FieldInfo {
 pub(crate) struct FieldIndex {
     pub fields: BTreeMap<NodeId, FieldInfo>,
     pub results: BTreeMap<NodeId, NodeId>,
-    /// Editable inline controls contained entirely in an unlocked complex field result.
-    pub result_controls: BTreeSet<NodeId>,
 }
 
 const LOCKED: &str = "the field is locked; Word keeps its result as it is";

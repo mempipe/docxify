@@ -221,17 +221,17 @@ impl<'a> Importer<'a> {
 
     fn inlines(&mut self, parent: NodeId, el: X, ro: Option<&'static str>) {
         for c in elements(el) {
-            self.inline(parent, c, ro);
+            self.inline(parent, c, ro, false);
         }
     }
 
-    fn inline(&mut self, parent: NodeId, el: X, ro: Option<&'static str>) {
+    fn inline(&mut self, parent: NodeId, el: X, ro: Option<&'static str>, editable_result: bool) {
         if el.tag_name().namespace() != Some(W) {
             return self.opaque(parent, el);
         }
         match el.tag_name().name() {
             "pPr" => {}
-            "r" => self.run(parent, el, ro),
+            "r" => self.run(parent, el, ro, editable_result),
             "hyperlink" => {
                 let relationship = el.attribute((R, "id")).map(str::to_string);
                 let target = relationship
@@ -303,7 +303,7 @@ impl<'a> Importer<'a> {
         }
     }
 
-    fn run(&mut self, parent: NodeId, el: X, ro: Option<&'static str>) {
+    fn run(&mut self, parent: NodeId, el: X, ro: Option<&'static str>, editable_result: bool) {
         let mut info = RunInfo::default();
         if let Some(rpr) = child(el, W, "rPr") {
             info.style = w_val(rpr, "rStyle").map(str::to_string);
@@ -328,9 +328,7 @@ impl<'a> Importer<'a> {
                 self.opaque(id, c);
                 continue;
             }
-            let in_field =
-                !self.fields.is_empty() && !self.field_index.result_controls.contains(&parent);
-            let leaf_ro = ro.or(in_field.then_some(IN_FIELD));
+            let leaf_ro = ro.or((!editable_result && !self.fields.is_empty()).then_some(IN_FIELD));
             match c.tag_name().name() {
                 "rPr" => {}
                 "t" => {
@@ -578,25 +576,14 @@ impl<'a> Importer<'a> {
             Support::Editable => None,
             _ => Some(IN_CONTENT_CONTROL),
         };
+        let editable_result = inside.is_none() && !self.fields.is_empty();
         let content = child(el, W, "sdtContent");
-        if !block
-            && inside.is_none()
-            && self.nodes[id.index()].kind.plain_text_multiline().is_some()
-            && !self.fields.is_empty()
-            && self.fields.iter().all(|f| f.separated && !f.locked)
-            && content.is_some_and(|c| {
-                !c.descendants()
-                    .any(|n| is(n, W, "fldChar") || is(n, W, "fldSimple"))
-            })
-        {
-            self.field_index.result_controls.insert(id);
-        }
         if let Some(content) = content {
             for c in elements(content) {
                 if block {
                     self.block(id, c, inside);
                 } else {
-                    self.inline(id, c, inside);
+                    self.inline(id, c, inside, editable_result);
                 }
             }
         }
@@ -676,9 +663,16 @@ impl<'a> Importer<'a> {
         let (control, placeholder, data_bound, lock) = crate::controls::read_control(el);
         let content = child(el, W, "sdtContent");
         let inline_typed = || {
+            let Some(content) = content else { return false };
+            let allowed_in_field = self.fields.is_empty()
+                || (matches!(control, crate::Control::Text { .. })
+                    && self.fields.iter().all(|f| f.separated && !f.locked)
+                    && !content
+                        .descendants()
+                        .any(|n| is(n, W, "fldChar") || is(n, W, "fldSimple")));
             matches!(self.nodes[parent.index()].kind, NodeKind::Paragraph(_))
                 && !crate::controls::deletion_locked(lock.as_deref())
-                && content.is_some()
+                && allowed_in_field
         };
         // A placeholder is one paragraph. A block control that shows
         // anything else in its place stays a whole too.

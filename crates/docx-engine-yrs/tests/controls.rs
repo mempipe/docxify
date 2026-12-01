@@ -2298,6 +2298,37 @@ fn editing_a_field_result_control_preserves_its_instruction() {
 }
 
 #[test]
+fn unsupported_field_result_controls_refuse_inside_edits_without_removing_the_field() {
+    for source in [
+        CONTROL_IN_FIELD.replace("<w:text/>", "<w:richText/>"),
+        CONTROL_IN_FIELD.replace(
+            "w:fldCharType=\"begin\"",
+            "w:fldCharType=\"begin\" w:fldLock=\"1\"",
+        ),
+    ] {
+        let bytes = with_body(&source);
+        let mut r = Replica::seed(1, &bytes).unwrap();
+        let id = control(r.view().unwrap(), "Title");
+        let leaf = text_in(r.view().unwrap(), "Title");
+        for (from, to) in [
+            (Point::Start { start: id }, Point::End { end: id }),
+            (at(leaf, 0), at(leaf, 3)),
+            (Point::End { end: id }, Point::End { end: id }),
+        ] {
+            assert!(r
+                .apply(&Command::ReplaceRange {
+                    from,
+                    to,
+                    text: "X".into(),
+                    track: None
+                })
+                .is_err());
+            assert_eq!(r.export().unwrap(), bytes);
+        }
+    }
+}
+
+#[test]
 fn a_paragraph_break_cannot_replace_a_field_result_control() {
     let bytes = with_body(CONTROL_IN_FIELD);
     let mut r = Replica::seed(1, &bytes).unwrap();
