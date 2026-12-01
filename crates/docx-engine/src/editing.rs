@@ -1882,23 +1882,17 @@ impl Working {
     }
     fn remove_node(&mut self, node: NodeId) -> Result<(), SessionError> {
         let view = self.built()?;
-        let targets = if let Some(&(at, len)) = view.places.controls.get(&node) {
-            match view.document.removable_field(node)? {
-                Some(field) => field,
-                None => {
-                    return self.replace(
-                        "remove_node",
-                        at..at + len,
-                        "",
-                        LineFeed::Paragraph,
-                        None,
-                        None,
-                    )
-                }
-            }
-        } else if view.places.items.contains_key(&node) || view.places.runs.contains_key(&node) {
-            view.document.removal_nodes(node)?
-        } else {
+        if let Some(&(at, len)) = view.places.controls.get(&node) {
+            return self.replace(
+                "remove_node",
+                at..at + len,
+                "",
+                LineFeed::Paragraph,
+                None,
+                None,
+            );
+        }
+        if !view.places.items.contains_key(&node) && !view.places.runs.contains_key(&node) {
             let view = self.view.as_ref().unwrap();
             return view.shape().write(
                 &self.base,
@@ -1907,27 +1901,20 @@ impl Working {
                 &Command::RemoveNode { node },
                 &view.lists,
             );
-        };
+        }
         let mut spans = Vec::new();
-        for id in targets {
+        for id in view.document.removal_nodes(node)? {
             let Some((at, len)) = view.places.span(&id) else {
                 return Err(SessionError::Unsupported {
                     command: "remove_node",
                     reason: "names a block whose removal is not on this path yet",
                 });
             };
-            spans.push((
-                at,
-                len,
-                view.places.controls.contains_key(&id).then_some(id),
-            ));
+            spans.push((at, len));
         }
         spans.sort_unstable();
         spans.dedup();
-        for (at, len, control) in spans.into_iter().rev() {
-            if let Some(id) = control {
-                self.remove_inline_control(id)?;
-            }
+        for (at, len) in spans.into_iter().rev() {
             self.positions.delete(at, len)?;
         }
         Ok(())
