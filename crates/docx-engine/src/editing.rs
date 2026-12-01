@@ -910,6 +910,8 @@ impl std::ops::Deref for PositionState {
     }
 }
 
+type ParagraphRange = (NodeId, std::ops::Range<usize>);
+
 type Flowed<T> = Result<T, crate::flow::FlowError>;
 
 impl PositionState {
@@ -1018,7 +1020,7 @@ impl View {
         to: &Point,
         paragraphs: &[NodeId],
         command: &'static str,
-    ) -> Result<Vec<std::ops::Range<usize>>, SessionError> {
+    ) -> Result<Vec<ParagraphRange>, SessionError> {
         let unsupported = |reason| SessionError::Unsupported { command, reason };
         for point in [from, to] {
             let loc = self.document.locate(*point)?;
@@ -1039,7 +1041,7 @@ impl View {
         from: usize,
         to: usize,
         paragraphs: &[NodeId],
-    ) -> Option<Vec<std::ops::Range<usize>>> {
+    ) -> Option<Vec<ParagraphRange>> {
         let mut ranges = Vec::new();
         for (i, paragraph) in paragraphs.iter().enumerate() {
             let Some(&(at, len)) = self.places.paragraphs.get(paragraph) else {
@@ -1055,7 +1057,7 @@ impl View {
                 return None;
             }
             if start < end {
-                ranges.push(start..end);
+                ranges.push((*paragraph, start..end));
             }
         }
         Some(ranges)
@@ -1066,21 +1068,12 @@ impl View {
     /// changes whole or not at all: part of it cannot carry the change.
     fn changes_runs(
         &self,
-        paragraphs: &[NodeId],
-        selection: &[std::ops::Range<usize>],
+        selection: &[ParagraphRange],
         changes: impl Fn(NodeId) -> bool,
     ) -> Result<bool, SessionError> {
         let mut any = false;
-        let mut selection = selection.iter().peekable();
-        for &p in paragraphs {
-            let Some(&(first, len)) = self.places.paragraphs.get(&p) else {
-                continue;
-            };
-            let Some(range) = selection.next_if(|r| r.start >= first && r.end <= first + len)
-            else {
-                continue;
-            };
-            for run in self.document.descendants(p) {
+        for (paragraph, range) in selection {
+            for run in self.document.descendants(*paragraph) {
                 let NodeKind::Run(info) = &self.document.n(run).kind else {
                     continue;
                 };
@@ -1113,52 +1106,48 @@ impl View {
         })
     }
 
+    fn in_plain_block(&self, paragraph: NodeId) -> bool {
+        self.document
+            .ancestor(paragraph, |kind| kind.plain_text_multiline().is_some())
+            .is_some()
+    }
+
+    fn plain_inline_spans(
+        &self,
+        paragraph: NodeId,
+    ) -> impl Iterator<Item = (NodeId, usize, usize)> + '_ {
+        self.document
+            .n(paragraph)
+            .children
+            .iter()
+            .filter_map(|&id| {
+                self.document.n(id).kind.plain_text_multiline()?;
+                let &(open, size) = self.places.controls.get(&id)?;
+                Some((id, open, open + size))
+            })
+    }
+
     /// Character formatting in a plain-text control belongs to its opening
     /// edge (or paragraph mark). Text inserted concurrently reads that same property.
     /// The resulting ranges cover the runs the edit will change, including a saved formatting revision.
     fn formatting_targets(
         &self,
-        ranges: &mut [std::ops::Range<usize>],
-        paragraphs: &[NodeId],
-        include_control_edges: bool,
+        ranges: &mut [ParagraphRange],
     ) -> (Vec<std::ops::Range<usize>>, Vec<(NodeId, usize)>) {
         let mut ordinary = Vec::new();
         let mut marks = Vec::new();
-        let mut selected = ranges.iter_mut().peekable();
-        for &paragraph in paragraphs {
-            let Some(&(first, len)) = self.places.paragraphs.get(&paragraph) else {
-                continue;
-            };
-            let Some(range) = selected.next_if(|r| first <= r.start && r.end <= first + len) else {
-                continue;
-            };
-            if self
-                .document
-                .ancestor(paragraph, |kind| kind.plain_text_multiline().is_some())
-                .is_some()
-            {
+        for (paragraph, range) in ranges {
+            if self.in_plain_block(*paragraph) {
+                let (first, len) = self.places.paragraphs[paragraph];
                 if let Some(mark) = first.checked_sub(1) {
-                    marks.push((paragraph, mark));
-                    if !include_control_edges {
-                        *range = first..first + len;
-                    }
+                    marks.push((*paragraph, mark));
+                    *range = first..first + len;
                 }
                 continue;
             }
             let mut start = range.start;
-            for &id in &self.document.n(paragraph).children {
-                if self.document.n(id).kind.plain_text_multiline().is_none() {
-                    continue;
-                }
-                let Some(&(open, len)) = self.places.controls.get(&id) else {
-                    continue;
-                };
-                // A link across either edge can cover a concurrent insertion there.
-                let (at, end) = if include_control_edges {
-                    (open, open + len)
-                } else {
-                    (open + 1, open + len - 1)
-                };
+            for (id, open, after) in self.plain_inline_spans(*paragraph) {
+                let (at, end) = (open + 1, after - 1);
                 if at == end || at >= range.end || end <= start {
                     continue;
                 }
@@ -1166,10 +1155,8 @@ impl View {
                     ordinary.push(start..at);
                 }
                 marks.push((id, open));
-                if !include_control_edges {
-                    range.start = range.start.min(at);
-                    range.end = range.end.max(end);
-                }
+                range.start = range.start.min(at);
+                range.end = range.end.max(end);
                 start = end.min(range.end);
             }
             if start < range.end {
@@ -3179,21 +3166,24 @@ impl Working {
                         }
                     }
                 }
-                let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
+                let ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
                 if ranges.is_empty() {
                     return Err(unsupported("the range is empty or ends before it starts"));
                 }
+                // A hyperlink across even one edge can cover text inserted concurrently.
                 if target.is_some()
-                    && !view
-                        .formatting_targets(&mut ranges, &paragraphs, true)
-                        .1
-                        .is_empty()
+                    && ranges.iter().any(|(p, range)| {
+                        view.in_plain_block(*p)
+                            || view
+                                .plain_inline_spans(*p)
+                                .any(|(_, open, after)| open < range.end && range.start < after)
+                    })
                 {
                     return Err(unsupported(
                         "a plain-text content control cannot contain a hyperlink",
                     ));
                 }
-                let changes = view.changes_runs(&paragraphs, &ranges, |run| {
+                let changes = view.changes_runs(&ranges, |run| {
                     let parent = view
                         .document
                         .n(run)
@@ -3206,7 +3196,7 @@ impl Working {
                     here.as_deref() != target.as_deref()
                 })?;
                 let units = self.positions.reading()?;
-                for range in &ranges {
+                for (_, range) in &ranges {
                     for unit in units.range(range.clone()) {
                         if let Some(Inline::Source { node, .. }) = inline_of(unit)? {
                             if self.base.holds_field_char(node) {
@@ -3219,7 +3209,7 @@ impl Working {
                 }
                 // A command that changes something states its whole selection,
                 // so it holds where another replica's link is later taken back.
-                for range in ranges.into_iter().filter(|_| changes) {
+                for (_, range) in ranges.into_iter().filter(|_| changes) {
                     self.positions.range(
                         range.start,
                         range.len(),
@@ -3387,7 +3377,7 @@ impl Working {
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
                 let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
-                let (ordinary, plain) = view.formatting_targets(&mut ranges, &paragraphs, false);
+                let (ordinary, plain) = view.formatting_targets(&mut ranges);
                 let mut writes = Vec::new();
                 for (key, plain_key, wanted) in [
                     (BOLD, PLAIN_BOLD, format.bold),
@@ -3412,7 +3402,7 @@ impl Working {
                             "formatting the whole plain-text control would change protected text",
                         ));
                     }
-                    let changes = view.changes_runs(&paragraphs, &ranges, changes)?;
+                    let changes = view.changes_runs(&ranges, changes)?;
                     // A command that changes something states its whole
                     // selection, so it holds where another replica's format
                     // is later taken back.

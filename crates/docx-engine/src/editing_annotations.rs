@@ -70,10 +70,13 @@ impl View {
             }
             return Ok(ends);
         }
-        Ok(stretches.into_iter().map(|r| (r.start, r.end)).collect())
+        Ok(stretches
+            .into_iter()
+            .map(|(_, r)| (r.start, r.end))
+            .collect())
     }
 
-    /// A range on a field value expires with its text, as does a range on block control text.
+    /// A range on an inline control value expires with its text, as does a range on block control text.
     fn on_control_text(&self, stretches: &[(usize, usize)]) -> bool {
         let owner = |&(from, to): &(usize, usize)| {
             if from == to {
