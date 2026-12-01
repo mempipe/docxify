@@ -3,7 +3,7 @@
 // data, so the layout reads the same resolved properties the engine gives,
 // and nothing here decides how anything is drawn.
 
-import { DOMSerializer, type Mark, type Node as PMNode, Schema } from "prosemirror-model";
+import { DOMSerializer, type Mark, type Node as PMNode, type ResolvedPos, Schema } from "prosemirror-model";
 import type { InspectNode, NodeId } from "./types.ts";
 
 /** The engine's view of a node, without its children. */
@@ -162,6 +162,14 @@ export const drawn = (node: InspectNode): boolean => node.type === "content_cont
 
 /** Kinds that hold nothing a reader sees: they get no position in the view. */
 export const invisibleInline = (node: InspectNode): boolean => node.type === "marker" || node.type === "field_code";
+
+/** The paragraph containing a position, including one inside an inline field. */
+export function paragraphDepth($pos: ResolvedPos): number | null {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    if ($pos.node(depth).type === schema.nodes.paragraph) return depth;
+  }
+  return null;
+}
 
 /** Whether people type in a content control. */
 export const typedIn = (node: InspectNode): node is Extract<InspectNode, { type: "content_control" }> =>

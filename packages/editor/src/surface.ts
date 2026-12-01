@@ -30,7 +30,7 @@ import { FontResolver, installed } from "./fonts.ts";
 import { caretX, extent, type Line, offsetAt } from "./lines.ts";
 import { ARROW_WIDTH, type Balloon, BALLOON_FONT, markup, MARKUP_WIDTH, NO_MARKUP } from "./markup.ts";
 import { CanvasMeasurer } from "./measure.ts";
-import { typedIn } from "./model.ts";
+import { paragraphDepth, typedIn } from "./model.ts";
 import { formatNumber } from "./numbering.ts";
 import { type Fragment, type Page, Paginator } from "./paginate.ts";
 import { type Caret, PAINT_CSS, Painter, type Rect } from "./paint.ts";
@@ -685,16 +685,11 @@ export class Surface {
   private linesAt($pos: ResolvedPos): Placed[] {
     const $text = $pos.parent.isInline || $pos.parent.isTextblock
       ? $pos : (Selection.findFrom($pos, 1, true) ?? Selection.findFrom($pos, -1, true))?.$head;
-    if ($text) {
-      for (let depth = $text.depth; depth > 0; depth--) {
-        const node = $text.node(depth);
-        if (node.isTextblock) {
-          const start = $text.start(depth);
-          return (this.index.get(node) ?? []).filter((p) => p.fragment.paragraph.start === start);
-        }
-      }
-    }
-    return [];
+    if (!$text) return [];
+    const depth = paragraphDepth($text);
+    if (depth === null) return [];
+    const start = $text.start(depth);
+    return (this.index.get($text.node(depth)) ?? []).filter((p) => p.fragment.paragraph.start === start);
   }
 
   /** The painted line holding a position, preferring the caret's page for a repeated header. */
@@ -855,7 +850,9 @@ export class Surface {
       this.select(story, from, to);
     } else if (event.detail >= 3) {
       const $pos = doc.resolve(target.pos);
-      this.select(story, $pos.start(), $pos.end());
+      const depth = paragraphDepth($pos);
+      if (depth === null) return;
+      this.select(story, $pos.start(depth), $pos.end(depth));
     } else {
       const anchor = event.shiftKey ? story.view.state.selection.anchor : target.pos;
       this.select(story, anchor, target.pos, target.bias);

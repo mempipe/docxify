@@ -39,7 +39,7 @@ import {
   type Transaction,
 } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, removedRevision, schema } from "./model.ts";
+import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, paragraphDepth, removedRevision, schema } from "./model.ts";
 import type { Resolution, Command, EffectiveRun, Fill, InspectNode, NodeId, Pages, Point, Settings, Splice, Style, Track } from "./types.ts";
 
 const STRUCTURE =
@@ -336,7 +336,7 @@ export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) =
 export const copiedText = (content: Fragment): string =>
   content.textBetween(0, content.size, "\n", (leaf) => atomText(leaf.attrs.node, true));
 
-/** Whether the selection goes beyond one paragraph, which typing cannot change. */
+/** A selection crossing inline-content parents needs an explicit range replacement. */
 function spans(state: EditorState): boolean {
   const { $from, $to, empty } = state.selection;
   return !empty && (state.selection instanceof AllSelection || !$from.sameParent($to));
@@ -913,13 +913,16 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     (by: 1 | -1): PMCommand =>
     (state) => {
       const { $from, $to, from: start, to: end, empty } = state.selection;
+      const depth = paragraphDepth($from);
+      if (empty && (depth === null || start !== $from.start(depth))) return false;
+      if (!empty && depth !== null && end <= $from.end(depth)) return false;
       let listed = false;
       state.doc.nodesBetween(start, end, (node) => {
         if (node.type !== schema.nodes.paragraph) return true;
         listed ||= listOf(node) !== null;
         return false;
       });
-      if (!listed || !(spans(state) || (empty && $from.parentOffset === 0))) return false;
+      if (!listed) return false;
       const from = pointAt($from, true);
       const to = pointAt($to);
       if (from && to) run({ command: "change_list_level", from, to, by });

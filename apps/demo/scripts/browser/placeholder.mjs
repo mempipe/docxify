@@ -57,6 +57,24 @@ async function paste(tab, text) {
   })()`);
 }
 
+async function checkCityParagraph(mode, tab) {
+  const [x, y] = await tab.ev('center("Ada!")');
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await tab.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 3 });
+  }
+  const selected = await tab.ev('pm().state.doc.textBetween(pm().state.selection.from, pm().state.selection.to)');
+  check(`${mode} triple-clicking City selects its label and value`, selected === "City: Ada!", selected);
+
+  const first = await tab.ev('field("City").to - 4');
+  await tab.ev(`select(${first}, ${first}); docxDemo.surface.list("bullet")`);
+  for (const anchor of [first, first - 2]) {
+    await tab.ev(`select(${anchor}, ${first}); key("Tab")`);
+    const level = await tab.ev('pm().state.doc.resolve(field("City").to).node(-1).attrs.list.level');
+    check(`${mode} Tab ${anchor === first ? "at the start of City" : "across its label and field edge"} keeps the list level`, level === 0, level);
+  }
+  await tab.ev('key("z", { metaKey: true }); select(field("City").to, field("City").to)');
+}
+
 async function checkFieldComposition(mode, a, tracking) {
   const original = await a.digest();
   await click(a, "city");
@@ -211,6 +229,7 @@ export async function run(mode, a, b) {
     await a.send("Input.insertText", { text: "!" }); await a.paint();
     check(`${mode} ${alias}: the caret stays after what was typed`, (await a.ev(`field("${alias}")`)).text === "Ada!", await a.ev(`field("${alias}")`));
 
+    if (alias === "City") await checkCityParagraph(mode, a);
     for (let i = 0; i < 4; i++) await backspace(a);
     now = await a.ev(`field("${alias}")`);
     check(`${mode} ${alias}: the emptied control shows its placeholder as the file had it`,
