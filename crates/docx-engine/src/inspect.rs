@@ -9,9 +9,9 @@ use serde::Serialize;
 
 use crate::comments::Mark;
 use crate::diagnostics::Diagnostic;
-use crate::import::{Level, Settings, Style, PLACEHOLDER};
+use crate::import::{Level, Settings, Style};
 use crate::ir::{
-    Border, Edges, NodeId, NodeKind, ParaProps, RunInfo, RunProps, StoryKind, Support, TableProps,
+    Border, Edges, NodeId, NodeKind, ParaProps, RunInfo, RunProps, StoryKind, TableProps,
 };
 use crate::Document;
 
@@ -549,7 +549,7 @@ impl Document {
             kind: &node.kind,
             support: node.support.label(),
             reason: node.support.reason(),
-            placeholder_content: node.support == Support::ReadOnly(PLACEHOLDER),
+            placeholder_content: node.support.is_placeholder_content(),
             paragraph_text: None,
             offset: offsets.and_then(|o| o.get(&id).copied()),
             heading_level: None,

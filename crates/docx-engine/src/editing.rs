@@ -59,7 +59,7 @@ pub enum Resolution {
 }
 
 #[path = "editing_keys.rs"]
-mod keys;
+pub(crate) mod keys;
 use keys::*;
 pub use keys::{BASIS, BIRTH, CELL, FORMAT, MARK};
 
@@ -334,7 +334,7 @@ fn regions(document: &Document) -> Vec<Region> {
 fn collect(doc: &Document, parent: NodeId, paragraph: NodeId, runs: &mut Vec<Run>) {
     for &id in &doc.node(parent).expect("source parent").children {
         let node = doc.node(id).expect("source child");
-        if node.support == Support::ReadOnly(crate::import::PLACEHOLDER) {
+        if node.support.is_placeholder_content() {
             continue;
         }
         if node.support == Support::Editable && matches!(node.kind, NodeKind::ContentControl { .. })
@@ -460,7 +460,7 @@ pub fn seed(client: u64, document: &Document) -> Result<State, SessionError> {
         for run in runs {
             if let [Inline::ControlEdge { id, end }] = run.text.as_slice() {
                 parts.push((
-                    (if *end { "sdt-end" } else { "sdt-start" }).into(),
+                    (if *end { CONTROL_END } else { CONTROL_START }).into(),
                     id.to_string(),
                     None,
                 ));
@@ -487,9 +487,9 @@ pub fn seed(client: u64, document: &Document) -> Result<State, SessionError> {
                     text: value,
                     stated: vec![(BASIS, Some(basis))],
                 },
-                None if kind == "sdt-start" || kind == "sdt-end" => Seeded::ControlEdge {
+                None if kind == CONTROL_START || kind == CONTROL_END => Seeded::ControlEdge {
                     id: value,
-                    end: kind == "sdt-end",
+                    end: kind == CONTROL_END,
                 },
                 None => Seeded::Item { kind, name: value },
             })
@@ -529,7 +529,7 @@ fn mark_of(unit: &Unit) -> Result<Option<Mark>, SessionError> {
         Content::Item { kind, .. }
             if matches!(
                 kind.as_str(),
-                INLINE | SCOPE | NEW_INLINE | "sdt-start" | "sdt-end"
+                INLINE | SCOPE | NEW_INLINE | CONTROL_START | CONTROL_END
             ) =>
         {
             Ok(None)
@@ -630,10 +630,10 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
                 link: unit.one(LINK).map(str::to_string),
             })))
         }
-        Content::Item { kind, name } if kind == "sdt-start" || kind == "sdt-end" => {
+        Content::Item { kind, name } if kind == CONTROL_START || kind == CONTROL_END => {
             Ok(Some(Inline::ControlEdge {
                 id: node(name)?,
-                end: kind == "sdt-end",
+                end: kind == CONTROL_END,
             }))
         }
         Content::Item { kind, name } if kind == NEW_INLINE => {
@@ -822,7 +822,9 @@ struct Places {
 
 impl Places {
     fn control_value(&self, id: &NodeId) -> Option<(usize, usize)> {
-        self.controls.get(id).map(|&(open, len)| (open + 1, len - 2))
+        self.controls
+            .get(id)
+            .map(|&(open, len)| (open + 1, len - 2))
     }
     fn span(&self, id: &NodeId) -> Option<(usize, usize)> {
         self.controls
@@ -1043,7 +1045,8 @@ impl View {
                     continue;
                 }
                 if info.format_revision && (part.start != at || part.len() != len) {
-                    return Err(crate::EditError::Refused { node: run, reason: "the range starts or ends inside text with a tracked formatting change; select all of it or none of it" }.into());
+                    let reason = "the range starts or ends inside text with a tracked formatting change; select all of it or none of it";
+                    return Err(crate::EditError::Refused { node: run, reason }.into());
                 }
                 any = true;
             }
@@ -1350,7 +1353,7 @@ fn write_paragraph(
     // text starts, so a caret beside one is in that paragraph.
     if located.paragraph.text.is_empty() {
         for id in target.document.descendants(node) {
-            if target.document.n(id).support == Support::ReadOnly(crate::import::PLACEHOLDER) {
+            if target.document.n(id).support.is_placeholder_content() {
                 target.places.items.insert(id, (located.first, 0));
             }
         }
@@ -1643,6 +1646,12 @@ pub enum SessionError {
 enum InsertionBasis {
     Unit(usize),
     Source { node: NodeId, leaf: Option<NodeId> },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineFeed {
+    Paragraph,
+    Break,
 }
 
 struct Working {
@@ -1939,8 +1948,7 @@ impl Working {
             }
             Some(_) => {
                 let leaf = matches!(point, Point::Text { .. }).then_some(*id);
-                let node = (self.base.node(*id))
-                    .filter(|n| n.support != Support::ReadOnly(crate::import::PLACEHOLDER));
+                let node = (self.base.node(*id)).filter(|n| !n.support.is_placeholder_content());
                 let run = node.and_then(|n| {
                     if matches!(n.kind, NodeKind::Run(_)) {
                         Some(n.id)
@@ -2073,14 +2081,11 @@ impl Working {
     /// at the same time are merged like any two edits of the same text.
     fn fill_typed(
         &mut self,
-        command: &Command,
+        command: &'static str,
         control: NodeId,
         text: &str,
     ) -> Result<(), SessionError> {
-        let unsupported = |reason| SessionError::Unsupported {
-            command: "fill_content_control",
-            reason,
-        };
+        let unsupported = |reason| SessionError::Unsupported { command, reason };
         let view = self.built()?;
         let Some((first, len)) = view.content_span(control) else {
             return Err(unsupported("the control holds no paragraph to fill"));
@@ -2095,7 +2100,14 @@ impl Working {
         } else {
             Some(InsertionBasis::Unit(first))
         };
-        self.replace(command, first, len, text, basis, None)
+        self.replace(
+            command,
+            first..first + len,
+            text,
+            LineFeed::Break,
+            basis,
+            None,
+        )
     }
 
     /// An empty run supplies its own formatting. A comment boundary in a
@@ -2127,7 +2139,9 @@ impl Working {
             kind if recorded_deletion(kind)
                 && inlines::control_for_source(&self.base, node).is_some() =>
             {
-                let mut runs=self.base.descendant_ids(node).filter(|&id|matches!(&self.base.n(id).kind,NodeKind::Run(info) if !info.format_revision));
+                let mut runs = self.base.descendant_ids(node).filter(|&id| {
+                    matches!(&self.base.n(id).kind, NodeKind::Run(info) if !info.format_revision)
+                });
                 if at > unit {
                     runs.last()
                 } else {
@@ -2196,14 +2210,12 @@ impl Working {
         Ok(split_at)
     }
 
-    /// Puts `text` before unit `at` and deletes `len` units after it, as
-    /// one change. A line feed in `text` starts a paragraph.
     fn replace(
         &mut self,
-        command: &Command,
-        at: usize,
-        len: usize,
+        command: &'static str,
+        range: std::ops::Range<usize>,
         text: &str,
+        line_feed: LineFeed,
         basis_at: Option<InsertionBasis>,
         track: Option<&Track>,
     ) -> Result<(), SessionError> {
@@ -2214,10 +2226,10 @@ impl Working {
         }
         let revision =
             track.map(|track| serde_json::to_string(track).expect("Track contains only strings"));
-        let fill = matches!(command, Command::FillContentControl { .. });
-        let command = command.name();
+        let at = range.start;
+        let len = range.len();
         let lines: Vec<&str> = text.split('\n').collect();
-        let split = lines.len() > 1 && !fill;
+        let split = lines.len() > 1 && line_feed == LineFeed::Paragraph;
         lines.iter().try_for_each(|line| check_text(line))?;
         let units = self.positions.reading()?;
         let at = if split {
@@ -2387,7 +2399,7 @@ impl Working {
         // The new content goes in before the old comes out, so it lands
         // where a text would hold it had each change been made in turn.
         for (i, line) in lines.iter().enumerate() {
-            if i > 0 && fill {
+            if i > 0 && line_feed == LineFeed::Break {
                 self.write_object(next, NewInline::Break, basis, &format, link.as_deref())?;
                 next += 1;
             } else if i > 0 {
@@ -2746,10 +2758,10 @@ impl Working {
                     .into());
                 }
                 self.replace(
-                    command,
-                    first + range.start,
-                    range.end - range.start,
+                    command.name(),
+                    first + range.start..first + range.end,
                     text,
+                    LineFeed::Paragraph,
                     if len > 0 {
                         Some(InsertionBasis::Unit(first + range.start.min(len - 1)))
                     } else {
@@ -2766,7 +2778,14 @@ impl Working {
             Command::InsertText { at, text } => {
                 let at = &self.outside_fields(at, true)?;
                 let (at, basis) = self.insertion(at).map_err(unsupported)?;
-                self.replace(command, at, 0, text, basis, None)?;
+                self.replace(
+                    command.name(),
+                    at..at,
+                    text,
+                    LineFeed::Paragraph,
+                    basis,
+                    None,
+                )?;
             }
             Command::ReplaceRange {
                 from,
@@ -2780,7 +2799,14 @@ impl Working {
                 } else {
                     self.replacement_span(from, to, track.is_some())?
                 };
-                self.replace(command, from, to - from, text, basis, track.as_ref())?;
+                self.replace(
+                    command.name(),
+                    from..to,
+                    text,
+                    LineFeed::Paragraph,
+                    basis,
+                    track.as_ref(),
+                )?;
             }
             Command::AddComment { .. } | Command::ReplyToComment { .. } => self.comment(command)?,
             Command::InsertRow { .. }
@@ -2798,7 +2824,14 @@ impl Working {
             }
             Command::RemoveNode { node } => {
                 if let Some((start, len)) = self.built()?.places.controls.get(node).copied() {
-                    self.replace(command, start, len, "", None, None)?;
+                    self.replace(
+                        command.name(),
+                        start..start + len,
+                        "",
+                        LineFeed::Paragraph,
+                        None,
+                        None,
+                    )?;
                     self.previous = self.view.take();
                     return Ok(());
                 }
@@ -2844,7 +2877,7 @@ impl Working {
                     .is_some_and(|control| control.support == Support::Editable);
                 if let (Fill::Text(text), true) = (fill, typed) {
                     document.check_typed_fill(*control, text)?;
-                    self.fill_typed(command, *control, text)?;
+                    self.fill_typed(command.name(), *control, text)?;
                 } else {
                     let value = document.prepare_control_fill(*control, fill.clone())?;
                     self.positions.state.set_fact(
@@ -2923,7 +2956,14 @@ impl Working {
             }
             Command::SplitParagraph { at } => {
                 let at = self.split_position(at)?;
-                self.replace(command, at, 0, "\n", None, None)?;
+                self.replace(
+                    command.name(),
+                    at..at,
+                    "\n",
+                    LineFeed::Paragraph,
+                    None,
+                    None,
+                )?;
             }
             Command::MergeParagraphs { paragraph } => {
                 // Keep the source paragraph that restores the control's placeholder.

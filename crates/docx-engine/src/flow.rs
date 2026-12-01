@@ -1,6 +1,7 @@
 //! A flow and preparation of its changes, without a CRDT dependency.
 //! Boundaries and their interpretation are shared by the headless editor
 //! and the Yrs adapter. Prepared writes retain their undo ownership.
+use crate::editing::keys::{CONTROL_END, CONTROL_PAIR_PREFIX, CONTROL_START};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -67,12 +68,12 @@ pub enum Slot {
 }
 
 impl Slot {
-    /// Field halves are permanent pair boundaries. Each names a position
-    /// in the editor so entering an empty field differs from passing it.
+    /// Inline controls have permanent pair boundaries. Each names a position
+    /// in the editor so entering an empty control differs from passing it.
     pub(crate) fn control_edge(&self) -> Option<(&str, bool)> {
         match self {
-            Self::Open(name, _) => Some((name.strip_prefix("sdt/")?, false)),
-            Self::Close(name) => Some((name.strip_prefix("sdt/")?, true)),
+            Self::Open(name, _) => Some((name.strip_prefix(CONTROL_PAIR_PREFIX)?, false)),
+            Self::Close(name) => Some((name.strip_prefix(CONTROL_PAIR_PREFIX)?, true)),
             _ => None,
         }
     }
@@ -412,7 +413,7 @@ impl Flow {
         for seeded in content {
             match seeded {
                 Seeded::ControlEdge { id, end } => {
-                    let name = format!("sdt/{id}");
+                    let name = format!("{CONTROL_PAIR_PREFIX}{id}");
                     let slot = if *end {
                         Slot::Close(name)
                     } else {
@@ -489,7 +490,7 @@ impl Flow {
                     if let Some((id, end)) = slot.control_edge() {
                         units.push(Unit {
                             content: Content::Item {
-                                kind: (if end { "sdt-end" } else { "sdt-start" }).into(),
+                                kind: (if end { CONTROL_END } else { CONTROL_START }).into(),
                                 name: id.into(),
                             },
                             over: Arc::from(ordered(&open)),

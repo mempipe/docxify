@@ -394,7 +394,7 @@ impl Document {
             // The placeholder belongs to the whole control, including its other paragraphs.
             if had_prompt && !showing && holder == Some(id) {
                 for child in self.n(paragraph).children.clone() {
-                    if self.n(child).support == Support::ReadOnly(crate::import::PLACEHOLDER) {
+                    if self.n(child).support.is_placeholder_content() {
                         self.detach(child);
                     }
                 }

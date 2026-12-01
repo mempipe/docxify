@@ -71,6 +71,10 @@ pub enum Support {
 }
 
 impl Support {
+    pub(crate) fn is_placeholder_content(self) -> bool {
+        self == Self::ReadOnly(crate::import::PLACEHOLDER)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Support::Editable => "editable",
