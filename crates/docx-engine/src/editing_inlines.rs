@@ -152,18 +152,22 @@ impl<'a> InlineWriter<'a> {
     ) -> Result<(), SessionError> {
         let (document, places, comments) =
             (&mut *target.document, &mut *target.places, target.comments);
-        let carry = |doc: &mut Document, source: NodeId, placed: NodeId| {
-            let inherited = if matches!(
-                self.base.n(source).kind,
-                NodeKind::Paragraph(_) | NodeKind::ContentControl { .. }
-            ) {
-                source // A run generated from this paragraph's mark, or a control's properties.
+        let carry = |doc: &mut Document, source: NodeId, placed: NodeId, target: NodeId| {
+            let generated_from_owner = placed != source
+                && matches!(
+                    self.base.n(source).kind,
+                    NodeKind::Paragraph(_) | NodeKind::ContentControl { .. }
+                );
+            let from = if generated_from_owner {
+                self.base.scope(source)
             } else {
-                self.base.n(source).parent.expect("an inline has a parent")
+                let parent = self.base.n(source).parent.expect("an inline has a parent");
+                if parent == target {
+                    return;
+                }
+                self.base.content_scope(parent)
             };
-            if inherited != node {
-                doc.declare_namespaces(placed, &self.base.scope(inherited), &doc.scope(node));
-            }
+            doc.declare_namespaces(placed, &from, &doc.content_scope(target));
         };
         let paragraph = &located.paragraph;
         let mut unit = located.first;
@@ -246,6 +250,7 @@ impl<'a> InlineWriter<'a> {
                 unit += stretch.len();
                 continue;
             }
+            let container = field.map_or(node, |(id, _)| id);
             if let Some(source) = stretch[0].paragraph_child(base) {
                 if self.shown_sources.insert(source) {
                     let wrapper = self
@@ -255,7 +260,7 @@ impl<'a> InlineWriter<'a> {
                         .filter(|p| matches!(self.base.n(*p).kind, NodeKind::Hyperlink(_)))
                         .map(Link::Source);
                     if wrapper.is_none() {
-                        carry(document, source, source);
+                        carry(document, source, source, container);
                     }
                     places.items.insert(source, (unit, 1));
                     let original = self.base.n(source);
@@ -312,7 +317,7 @@ impl<'a> InlineWriter<'a> {
                     .placed(document, run.id, run.id)
                     .map_err(unbuilt)?;
                 if !matches!(wrapper, Some(Link::Source(_))) {
-                    carry(document, run.id, run.id);
+                    carry(document, run.id, run.id, container);
                 }
                 children.push(BuiltRun {
                     node: run.id,
@@ -367,7 +372,7 @@ impl<'a> InlineWriter<'a> {
                 };
                 let run = copy.map_err(unbuilt)?;
                 if let Some(basis) = basis.filter(|_| !matches!(wrapper, Some(Link::Source(_)))) {
-                    carry(document, basis, run);
+                    carry(document, basis, run, container);
                 }
                 let mut run_children = Vec::new();
                 let mut at = unit;
@@ -638,7 +643,7 @@ fn attach_runs(
     node: NodeId,
     children: &[BuiltRun],
     paragraph: std::ops::Range<usize>,
-    carry: impl Fn(&mut Document, NodeId, NodeId),
+    carry: impl Fn(&mut Document, NodeId, NodeId, NodeId),
     edges: &mut Edges,
 ) -> Result<(), SessionError> {
     let (document, places, comments) =
@@ -680,7 +685,7 @@ fn attach_runs(
                     Link::Source(source) => {
                         let copy = edges.copy(document, *source).map_err(unbuilt)?;
                         edges.placed(document, *source, copy).map_err(unbuilt)?;
-                        carry(document, *source, copy);
+                        carry(document, *source, copy, control.unwrap_or(node));
                         copy
                     }
                     Link::Target(target) => document.make_link(node, target).map_err(unbuilt)?,
@@ -734,6 +739,7 @@ fn attach_runs(
             if !wrappers.is_empty() || !document.n(control).kind.showing_placeholder() {
                 document.arrange(control, &wrappers).map_err(unbuilt)?;
             }
+            carry(document, control, control, node);
             placed.push(control);
             placed.extend(references);
         } else {

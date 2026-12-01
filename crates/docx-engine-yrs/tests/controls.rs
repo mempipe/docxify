@@ -1981,3 +1981,89 @@ fn a_comment_expires_only_when_its_text_was_selected_within_one_control() {
         assert_eq!(r.view().unwrap().export().unwrap(), out);
     }
 }
+
+const SCOPED_FIELD: &str = r#"<w:p><w:r><w:t>Label</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:richText/></w:sdtPr><w:sdtContent xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:r><q:t>Ada</q:t></q:r></w:sdtContent></w:sdt></w:p>"#;
+
+#[test]
+fn paste_at_a_field_edge_carries_its_content_namespace() {
+    let mut replica = Replica::seed(1, &with_body(SCOPED_FIELD)).unwrap();
+    let field = control(replica.view().unwrap(), "Name");
+    let end = Point::End { end: field };
+    replica
+        .apply(&Command::ReplaceRange {
+            from: end,
+            to: end,
+            text: "one\ntwo".into(),
+            track: None,
+        })
+        .unwrap();
+    let out = replica.export().unwrap();
+    assert_valid("paste outside field", &out);
+    assert_eq!(
+        texts(&Document::open(&out).unwrap()),
+        ["LabelAdaone", "two"]
+    );
+}
+
+#[test]
+fn typing_that_outlives_a_field_keeps_its_content_namespace() {
+    let bytes = with_body(SCOPED_FIELD);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    let field = control(a.view().unwrap(), "Name");
+    a.apply(&Command::RemoveNode { node: field }).unwrap();
+    type_in(&mut b, "Name", "X");
+    sync(&mut a, &mut b);
+    assert_eq!(
+        texts(&Document::open(&a.export().unwrap()).unwrap()),
+        ["LabelX"]
+    );
+}
+
+#[test]
+fn a_field_moving_to_another_paragraph_carries_its_namespace() {
+    let bytes = with_body(
+        r#"<w:p><w:r><w:t>Label</w:t></w:r></w:p><w:p xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:sdt><q:sdtPr><q:alias q:val="Name"/></q:sdtPr><q:sdtContent><q:r><q:t>Ada</q:t></q:r></q:sdtContent></q:sdt></w:p>"#,
+    );
+    let mut replica = Replica::seed(1, &bytes).unwrap();
+    let paragraph = paragraph_with(replica.view().unwrap(), "Label");
+    replica
+        .apply(&Command::MergeParagraphs { paragraph })
+        .unwrap();
+    let out = replica.export().unwrap();
+    assert_valid("moved field", &out);
+    let reopened = Document::open(&out).unwrap();
+    assert_eq!(texts(&reopened), ["LabelAda"]);
+    assert_eq!(
+        reopened.text(text_in(&reopened, "Name")).as_deref(),
+        Some("Ada")
+    );
+}
+
+#[test]
+fn a_field_that_stays_in_its_namespace_preserves_its_bytes() {
+    let body = SCOPED_FIELD.replace("<w:sdt>", r#"<w:sdt xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#)
+        .replace(r#"<w:sdtContent xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#, "<w:sdtContent>");
+    let bytes = with_body(&body);
+    let mut replica = Replica::seed(1, &bytes).unwrap();
+    let original = part(&bytes, "word/document.xml");
+    assert_eq!(
+        part(&replica.export().unwrap(), "word/document.xml"),
+        original
+    );
+    let label = text_node(replica.view().unwrap(), "Label");
+    replica
+        .apply(&Command::InsertText {
+            at: at(label, 2),
+            text: "X".into(),
+        })
+        .unwrap();
+    let edited = part(&replica.export().unwrap(), "word/document.xml");
+    let field_xml = &body[body.find("<w:sdt ").unwrap()..body.find("</w:p>").unwrap()];
+    assert!(edited.contains(field_xml), "{edited}");
+    replica.undo().unwrap();
+    assert_eq!(
+        part(&replica.export().unwrap(), "word/document.xml"),
+        original
+    );
+}
