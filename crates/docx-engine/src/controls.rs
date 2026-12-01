@@ -11,7 +11,7 @@
 use roxmltree::Node as X;
 
 use crate::dates::{Date, DEFAULT_PICTURE};
-use crate::edit::{check_text, Fill};
+use crate::edit::{check_text, Fill, Format};
 use crate::error::EditError;
 use crate::format::{self as markup, without};
 use crate::import::IN_CONTENT_CONTROL;
@@ -359,15 +359,14 @@ impl Document {
         self.control_run(id, true, &properties)
     }
 
-    /// Whether a control people type in shows its placeholder is read from
-    /// its content: it does while it holds what the file showed as one,
-    /// which is while nothing is typed in it. Called for each paragraph
-    /// written, it sets the flag of the control holding `paragraph`, and of
-    /// each control in it, to match.
-    pub(crate) fn settle_placeholder(
+    /// Project the prompt flag and entry formatting together. An empty value
+    /// has no run on which a DOCX writer could preserve its next character's format.
+    pub(crate) fn settle_control_properties(
         &mut self,
         base: &Document,
         paragraph: NodeId,
+        paragraph_format: Format,
+        field_formats: &[(NodeId, Format)],
     ) -> Result<(), EditError> {
         let typed = |node: &crate::Node| {
             node.support == Support::Editable
@@ -386,30 +385,61 @@ impl Document {
             let NodeKind::ContentControl { placeholder, .. } = self.n(id).kind else {
                 continue;
             };
-            let Some(NodeKind::ContentControl {
-                placeholder: true, ..
-            }) = base.node(id).map(|n| &n.kind)
-            else {
+            let Some(source) = base.node(id) else {
                 continue;
             };
-            let showing = self.descendant_ids(id).eq(base.descendant_ids(id));
+            let had_prompt = source.kind.showing_placeholder();
+            let showing = had_prompt && self.descendant_ids(id).eq(base.descendant_ids(id));
             // An empty source paragraph can retain its placeholder after a split.
             // The placeholder belongs to the whole control, including its other paragraphs.
-            if !showing && holder == Some(id) {
+            if had_prompt && !showing && holder == Some(id) {
                 for child in self.n(paragraph).children.clone() {
                     if self.n(child).support == Support::ReadOnly(crate::import::PLACEHOLDER) {
                         self.detach(child);
                     }
                 }
             }
-            if showing != placeholder {
-                let properties = base.properties(id, "sdtPr")?;
-                let properties = match showing {
-                    true => properties,
-                    false => without(&properties, &self.scope(id), &["showingPlcHdr"])
-                        .map_err(|e| e.on(id))?,
-                };
-                self.compose_control_properties(id, &properties)?;
+            let format = if holder == Some(id) {
+                if !showing && paragraph_format != Format::default() {
+                    // On reopen an empty paragraph without a prompt takes its mark's format.
+                    self.format_paragraph_mark(paragraph, paragraph_format)?;
+                }
+                if showing {
+                    paragraph_format
+                } else {
+                    Format::default()
+                }
+            } else {
+                field_formats
+                    .iter()
+                    .find(|(field, _)| *field == id)
+                    .map(|(_, f)| *f)
+                    .unwrap_or_default()
+            };
+            if showing == placeholder && format == Format::default() && self.n(id).head.is_none() {
+                continue;
+            }
+            let scope = base.scope(id);
+            let mut props = base.properties(id, "sdtPr")?;
+            if had_prompt && !showing {
+                props = without(&props, &scope, &["showingPlcHdr"]).map_err(|e| e.on(id))?;
+            }
+            if format != Format::default() {
+                props = base.with_entry_format(id, "sdtPr", &["rPr"], &props, format)?;
+            }
+            if self.properties(id, "sdtPr")? != props {
+                self.replace_properties(
+                    id,
+                    "sdtPr",
+                    &props,
+                    |e| matches!(w_local(e), Some("rPr" | "showingPlcHdr")),
+                    "only the entry format and placeholder flag can change while typing",
+                )?;
+                if let NodeKind::ContentControl { placeholder, .. } =
+                    &mut self.nodes[id.index()].kind
+                {
+                    *placeholder = showing;
+                }
             }
         }
         Ok(())

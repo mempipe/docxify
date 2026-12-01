@@ -669,6 +669,7 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
 }
 
 struct Located {
+    field_formats: Vec<(NodeId, Format)>,
     first: usize,
     scope: Option<String>,
     paragraph: Paragraph,
@@ -691,6 +692,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
             .next()
             .is_some_and(|(key, _)| key.starts_with(&prefix))
     };
+    let mut field_formats = Vec::new();
     let mut field = None;
     let mut plain_field = None;
     let mut paragraph_format = Format::default();
@@ -709,6 +711,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
         if let Content::Item { kind, name } = &unit.content {
             if kind == SCOPE {
                 located.push(Located {
+                    field_formats: std::mem::take(&mut field_formats),
                     first,
                     scope: scope.take(),
                     paragraph: current.take().unwrap_or_else(lost),
@@ -740,6 +743,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
             }
             if let Some(paragraph) = current.take() {
                 located.push(Located {
+                    field_formats: std::mem::take(&mut field_formats),
                     first,
                     scope: scope.clone(),
                     paragraph,
@@ -769,6 +773,9 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                         .node(id)
                         .and_then(|node| node.kind.plain_text_multiline())
                         .map(|_| plain_format(unit));
+                    if let Some(format) = plain_field.filter(|f| *f != Format::default()) {
+                        field_formats.push((id, format));
+                    }
                 }
             } else if let Some(format) = plain_field {
                 inline.plain_text(format);
@@ -782,6 +789,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
         return Err(corrupt("unclosed inline field".into()));
     }
     located.push(Located {
+        field_formats,
         first,
         scope,
         paragraph: current.unwrap_or_else(lost),
@@ -1331,7 +1339,12 @@ fn write_paragraph(
     inlines.write(target, node, located)?;
     target
         .document
-        .settle_placeholder(inlines.base(), node)
+        .settle_control_properties(
+            inlines.base(),
+            node,
+            mark.map(plain_format).unwrap_or_default(),
+            &located.field_formats,
+        )
         .map_err(unbuilt)?;
     // A placeholder takes no units: its nodes are where its paragraph's
     // text starts, so a caret beside one is in that paragraph.

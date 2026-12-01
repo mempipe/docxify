@@ -2149,3 +2149,55 @@ fn generated_field_markup_reopens_in_the_word_namespace() {
         assert_eq!(reopened.export().unwrap(), out);
     }
 }
+
+#[test]
+fn a_plain_controls_entry_format_survives_clearing_and_reopening() {
+    for (source, alias) in [
+        (INLINE.to_owned(), "Name"),
+        (
+            PLACEHOLDER.replace("<w:showingPlcHdr/>", "<w:showingPlcHdr/><w:text/>"),
+            "Product",
+        ),
+    ] {
+        let mut writer = Replica::seed(1, &with_body(&source)).unwrap();
+        type_in(&mut writer, alias, "Ada");
+        // Compare a form opened with a prompt and the same form opened prefilled.
+        let filled = writer.export().unwrap();
+        for mut writer in [writer, Replica::seed(3, &filled).unwrap()] {
+            let value = text_in(writer.view().unwrap(), alias);
+            writer
+                .apply(&Command::FormatRange {
+                    from: at(value, 1),
+                    to: at(value, 2),
+                    format: docx_engine::Format {
+                        italic: Some(true),
+                        ..Default::default()
+                    },
+                })
+                .unwrap();
+            empty(&mut writer, alias);
+            let cleared = writer.export().unwrap();
+            let mut reopened = Replica::seed(2, &cleared).unwrap();
+            for replica in [&mut writer, &mut reopened] {
+                type_in(replica, alias, "X");
+                let xml = part(&replica.export().unwrap(), "word/document.xml");
+                let tree = roxmltree::Document::parse(&xml).unwrap();
+                let run = tree
+                    .descendants()
+                    .find(|n| n.is_element() && n.text() == Some("X"))
+                    .unwrap()
+                    .parent()
+                    .unwrap();
+                assert!(
+                    run.descendants().any(|n| n.tag_name().name() == "i"),
+                    "{alias}: {xml}"
+                );
+                replica.undo().unwrap();
+                assert_eq!(replica.export().unwrap(), cleared);
+            }
+            writer.undo().unwrap();
+            writer.undo().unwrap();
+            assert_eq!(writer.export().unwrap(), filled);
+        }
+    }
+}
