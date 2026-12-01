@@ -79,8 +79,8 @@ impl View {
             if from == to {
                 return None;
             }
-            if let Some(id) = self.field_at(from) {
-                if self.field_at(to) == Some(id) {
+            if let Some(id) = self.control_at(from) {
+                if self.control_at(to) == Some(id) {
                     return Some(id);
                 }
             }

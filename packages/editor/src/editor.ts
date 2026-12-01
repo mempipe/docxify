@@ -266,15 +266,15 @@ export function storySelection(all: AllSelection): Selection {
   return TextSelection.create(doc, Selection.atStart(doc).from, Selection.atEnd(doc).to);
 }
 
-/** Names the inside or outside of a field edge, including an empty field's typing position. */
-function fieldPoint($pos: ResolvedPos): Point | null {
-  const { field } = schema.nodes;
-  if ($pos.parent.type === field) {
+/** Names the inside or outside of a control edge, including an empty control's typing position. */
+function controlPoint($pos: ResolvedPos): Point | null {
+  const control = schema.nodes.inline_control;
+  if ($pos.parent.type === control) {
     if (!$pos.nodeBefore) return { start: $pos.parent.attrs.id };
     if (!$pos.nodeAfter) return { end: $pos.parent.attrs.id };
   }
-  if ($pos.nodeAfter?.type === field) return { before: $pos.nodeAfter.attrs.id };
-  if ($pos.nodeBefore?.type === field) return { after: $pos.nodeBefore.attrs.id };
+  if ($pos.nodeAfter?.type === control) return { before: $pos.nodeAfter.attrs.id };
+  if ($pos.nodeBefore?.type === control) return { after: $pos.nodeBefore.attrs.id };
   return null;
 }
 
@@ -285,8 +285,8 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
     if (!$pos.nodeBefore && $pos.nodeAfter) return { before: $pos.nodeAfter.attrs.id };
     if (!$pos.nodeAfter && $pos.nodeBefore) return { after: $pos.nodeBefore.attrs.id };
   }
-  if (paragraph.type !== schema.nodes.paragraph && paragraph.type !== schema.nodes.field) return null;
-  const sided = fieldPoint($pos);
+  if (paragraph.type !== schema.nodes.paragraph && paragraph.type !== schema.nodes.inline_control) return null;
+  const sided = controlPoint($pos);
   if (sided) return sided;
   const [first, second] = after ? [$pos.nodeAfter, $pos.nodeBefore] : [$pos.nodeBefore, $pos.nodeAfter];
   const leaf = leafOf(first) ?? leafOf(second);
@@ -324,7 +324,7 @@ export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) =
   const visible: PMNode[] = [];
   content.forEach((node) => {
     if (schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) return;
-    if (node.type === schema.nodes.field && node.attrs.prompt?.placeholder) {
+    if (node.type === schema.nodes.inline_control && node.attrs.prompt?.placeholder) {
       const prompt = atomText(displayed(node.attrs.prompt), true);
       visible.push(prompt ? node.copy(Fragment.from(schema.text(prompt))) : node);
       return;
@@ -545,8 +545,8 @@ const SYNC = "docx-engine-sync";
 function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, doc: PMNode): number {
   const splitsParagraph = command.command === "split_paragraph" ||
     (command.command === "replace_range" && command.text.includes("\n"));
-  if (splitsParagraph && $from.pos === $to.pos && $to.parent.type === schema.nodes.field) {
-    // The engine splits outside the field. Its position after redraw tells
+  if (splitsParagraph && $from.pos === $to.pos && $to.parent.type === schema.nodes.inline_control) {
+    // The engine splits outside the control. Its position after redraw tells
     // which side it chose, even when the value is empty at a paragraph end.
     const before = $to.before();
     const stayed = doc.nodeAt(before)?.attrs.id === $to.parent.attrs.id;
@@ -824,10 +824,10 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   const insert = (command: Command, $from: ResolvedPos, $to: ResolvedPos, media?: Uint8Array) => {
     if (!untracked()) return;
-    // A surviving field edge inside the selection changes the size of the suffix.
-    const crossesField = !$from.sameParent($to) &&
-      ($from.parent.type === schema.nodes.field || $to.parent.type === schema.nodes.field);
-    const start = crossesField && pointAt($from, true);
+    // A surviving control edge inside the selection changes the size of the suffix.
+    const crossesControl = !$from.sameParent($to) &&
+      ($from.parent.type === schema.nodes.inline_control || $to.parent.type === schema.nodes.inline_control);
+    const start = crossesControl && pointAt($from, true);
     const token = start && session.sticky(start);
     if (!apply([command], undefined, media)) return;
     const caret = token && session.resolve(token);
@@ -1108,19 +1108,19 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return erase(forward)(state, dispatch, view);
     };
 
-  const fieldArrow = (step: -1 | 1, extend = false): PMCommand => (state) => {
+  const controlArrow = (step: -1 | 1, extend = false): PMCommand => (state) => {
     const { $head, empty, anchor } = state.selection;
     if (!empty && !extend) return false;
     const next = step < 0 ? $head.nodeBefore : $head.nodeAfter;
-    if (next?.type !== schema.nodes.field && !(next === null && $head.parent.type === schema.nodes.field)) return false;
+    if (next?.type !== schema.nodes.inline_control && !(next === null && $head.parent.type === schema.nodes.inline_control)) return false;
     const pos = $head.pos + step;
     view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, extend ? anchor : pos, pos)).scrollIntoView());
     return true;
   };
-  const deleteField = (forward: boolean): PMCommand => (state) => {
+  const deleteInlineControl = (forward: boolean): PMCommand => (state) => {
     const { $head, empty } = state.selection;
     if (!empty) return false;
-    const inside = $head.parent.type === schema.nodes.field;
+    const inside = $head.parent.type === schema.nodes.inline_control;
     const adjacent = forward ? $head.nodeAfter : $head.nodeBefore;
     if (inside && adjacent?.isText) {
       const value = $head.parent.textBetween(0, $head.parent.content.size, undefined, "￼");
@@ -1130,13 +1130,13 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return session.tracking ? typed(from, to, "", !forward) : replace(state, "", from, to);
     }
     if (inside && adjacent !== null) return false;
-    if (inside && $head.parent.content.size) return fieldArrow(forward ? 1 : -1)(state);
-    if (!inside && adjacent?.type !== schema.nodes.field) return false;
-    if (!inside && adjacent!.content.size) return fieldArrow(forward ? 1 : -1)(state);
+    if (inside && $head.parent.content.size) return controlArrow(forward ? 1 : -1)(state);
+    if (!inside && adjacent?.type !== schema.nodes.inline_control) return false;
+    if (!inside && adjacent!.content.size) return controlArrow(forward ? 1 : -1)(state);
     const start = inside ? $head.before() : forward ? $head.pos : $head.pos - adjacent!.nodeSize;
-    const field = inside ? $head.parent : adjacent!;
-    if (session.tracking) return typed(start, start + field.nodeSize, "", !forward);
-    return replace(state, "", start, start + field.nodeSize);
+    const control = inside ? $head.parent : adjacent!;
+    if (session.tracking) return typed(start, start + control.nodeSize, "", !forward);
+    return replace(state, "", start, start + control.nodeSize);
   };
 
   /** The keys below, while Track Changes is on. */
@@ -1240,8 +1240,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     state: EditorState.create({
       doc: synced,
       plugins: [
-        keymap({ ArrowLeft: fieldArrow(-1), ArrowRight: fieldArrow(1),
-          "Shift-ArrowLeft": fieldArrow(-1, true), "Shift-ArrowRight": fieldArrow(1, true) }),
+        keymap({ ArrowLeft: controlArrow(-1), ArrowRight: controlArrow(1),
+          "Shift-ArrowLeft": controlArrow(-1, true), "Shift-ArrowRight": controlArrow(1, true) }),
         keymap(
           Object.fromEntries(
             Object.entries({
@@ -1290,9 +1290,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
       if (modified && session.tracking) return false;
       // Inside text, the native word or line command supplies its range in beforeinput.
-      // Beside a field, ProseMirror would delete the entire node for an unhandled key.
-      if ($head.parent.type === schema.nodes.field && (event.altKey || event.ctrlKey || event.metaKey)) return false;
-      return deleteField(forward)(view.state);
+      // Beside a control, ProseMirror would delete the entire node for an unhandled key.
+      if ($head.parent.type === schema.nodes.inline_control && (event.altKey || event.ctrlKey || event.metaKey)) return false;
+      return deleteInlineControl(forward)(view.state);
     },
     // A tab is an OOXML element, not text, so a pasted one becomes a space, and
     // characters XML cannot hold are dropped.
@@ -1358,7 +1358,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         if (deleting) {
           if (session.tracking && !characterDeletion) return false;
         } else {
-          if (selection.empty && !fieldPoint(selection.$head)) return false;
+          if (selection.empty && !controlPoint(selection.$head)) return false;
           if (inputType !== "insertText" && inputType !== "insertReplacementText") return false;
           const data = event.data ?? event.dataTransfer?.getData("text/plain");
           if (!data) return false;
@@ -1371,15 +1371,15 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         if (inputType !== "insertText" && (!nativeDeletion || selection.empty)) {
           const [range] = event.getTargetRanges();
           if (!range) return false;
-          // The native range can put the caret just outside a field it would empty.
+          // The native range can put the caret just outside a control it would empty.
           if (!nativeDeletion || inputType.endsWith("Backward"))
             from = view.posAtDOM(range.startContainer, range.startOffset);
           if (!nativeDeletion || inputType.endsWith("Forward"))
             to = view.posAtDOM(range.endContainer, range.endOffset);
         }
         if (nativeDeletion) {
-          const inField = (pos: number) => view.state.doc.resolve(pos).parent.type === schema.nodes.field;
-          if (!inField(from) && !inField(to)) return false;
+          const inControl = (pos: number) => view.state.doc.resolve(pos).parent.type === schema.nodes.inline_control;
+          if (!inControl(from) && !inControl(to)) return false;
         }
         event.preventDefault();
         const handled = session.tracking

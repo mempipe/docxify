@@ -22,9 +22,9 @@ export const helpers = `(() => {
     const add = (n, at) => { kinds.push(n.type.name); to = at + n.nodeSize; };
     pm().state.doc.descendants((n, at) => {
       if (n.attrs.id !== held) return;
-      if (n.type.name === "field") {
+      if (n.type.name === "inline_control") {
         to = at + n.nodeSize - 1;
-        if (!n.childCount) kinds.push("field");
+        if (!n.childCount) kinds.push("inline_control");
         else n.forEach(c => kinds.push(c.type.name));
       } else n.descendants((c, inner) => void (c.isInline && add(c, at + 1 + inner)));
       return false;
@@ -162,7 +162,7 @@ export async function run(mode, a, b) {
   await a.front(b);
   const original = await a.digest();
   const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom" || kind === "field");
+  const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom" || kind === "inline_control");
 
   const copied = await a.ev(`(() => {
     select(field("City").to, field("City").to);
@@ -253,7 +253,7 @@ export async function run(mode, a, b) {
   await a.ev('select(field("Name").to, field("Name").to)');
   for (let i = 0; i < 3; i++) await backspace(a);
   const cleared = await a.ev('field("Name")');
-  check(`${mode} clearing a prefilled field keeps it addressable`, cleared?.text === "" && cleared.kinds.join() === "field", cleared);
+  check(`${mode} clearing a prefilled field keeps it addressable`, cleared?.text === "" && cleared.kinds.join() === "inline_control", cleared);
   const caret = () => a.ev('({pos:pm().state.selection.head, name:field("Name"), country:field("Country")})');
   check(`${mode} clearing leaves the caret inside Name`, (await a.ev('pm().state.selection.head')) === cleared?.to, await caret());
   await backspace(a);
@@ -313,7 +313,7 @@ export async function run(mode, a, b) {
     for (let i = 0; i < 3; i++) await backspace(b);
     await a.front(b);
     const mine = await a.ev(`field("Product")`);
-    check(`${mode} this tab shows the placeholder again when the other tab empties the cell`, mine.placeholder && mine.kinds.every((kind) => kind === "inline_atom" || kind === "field"), mine);
+    check(`${mode} this tab shows the placeholder again when the other tab empties the cell`, mine.placeholder && mine.kinds.every((kind) => kind === "inline_atom" || kind === "inline_control"), mine);
   }
 
   for (const alias of ["City", "Notes", "Product"]) {

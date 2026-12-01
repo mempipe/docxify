@@ -77,7 +77,7 @@ export interface Image {
 export interface Source {
   at: number;
   atom: boolean;
-  emptyField?: boolean;
+  emptyControl?: boolean;
 }
 
 export type Inline =
@@ -420,7 +420,7 @@ export class Blocks {
     const info = node.attrs.info as Info<"paragraph">;
     const inlines: Inline[] = [];
     const draw = (child: PMNode, offset: number, control?: NodeId) => {
-      if (child.type === schema.nodes.field && child.childCount) {
+      if (child.type === schema.nodes.inline_control && child.childCount) {
         child.forEach((value, at) => draw(value, offset + 1 + at, child.attrs.id));
         return;
       }
@@ -436,9 +436,9 @@ export class Blocks {
         inlines.push({ kind: "text", text: child.text!, style, source: { at: offset, atom: false } });
       } else {
         const atom = (child.attrs.prompt ?? child.attrs.node) as InspectNode;
-        const source = { at: offset + Number(child.type === schema.nodes.field), atom: true, emptyField: child.type === schema.nodes.field };
-        if (child.type === schema.nodes.field && (!atom || !typedIn(atom) || !atom.placeholder)) {
-          // Give an empty field a hit area without putting spaces in its value.
+        const source = { at: offset + Number(child.type === schema.nodes.inline_control), atom: true, emptyControl: child.type === schema.nodes.inline_control };
+        if (child.type === schema.nodes.inline_control && (!atom || !typedIn(atom) || !atom.placeholder)) {
+          // Give an empty control a hit area without putting spaces in its value.
           inlines.push({ kind: "text", text: "\u00a0".repeat(5), style: { ...style, control: child.attrs.id }, source });
         } else {
           this.inline(atom, style, source, inlines);

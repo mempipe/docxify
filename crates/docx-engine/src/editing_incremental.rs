@@ -140,7 +140,7 @@ fn restructure(
                 Inline::Char(c) => c.basis.is_none_or(based) && c.source_text.is_none_or(within),
                 Inline::Source { node, basis, .. } => within(*node) && within(*basis),
                 Inline::Object { basis, .. } => basis.is_none_or(based),
-                Inline::FieldEdge { id, .. } => within(*id),
+                Inline::ControlEdge { id, .. } => within(*id),
                 Inline::HiddenBoundary { owner } => owner.is_some_and(within),
             })
     };
@@ -191,7 +191,7 @@ fn restructure(
         let old_at = start + a.first;
         let new_at = start + b.first;
         a.paragraph == b.paragraph
-            && a.field_formats == b.field_formats
+            && a.control_formats == b.control_formats
             && old_units[a.first - 1].over == new_units[b.first - 1].over
             && previous
                 .comments
@@ -262,7 +262,7 @@ fn restructure(
     let delta = new_units.len() as isize - old_units.len() as isize;
     for map in [
         &mut view.places.texts,
-        &mut view.places.fields,
+        &mut view.places.controls,
         &mut view.places.runs,
         &mut view.places.items,
         &mut view.places.paragraphs,

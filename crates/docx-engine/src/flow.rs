@@ -43,7 +43,7 @@ impl Unit {
 
 /// Content a flow starts with (`Store::seeded`).
 pub enum Seeded<'a> {
-    FieldEdge {
+    ControlEdge {
         id: &'a str,
         end: bool,
     },
@@ -69,7 +69,7 @@ pub enum Slot {
 impl Slot {
     /// Field halves are permanent pair boundaries. Each names a position
     /// in the editor so entering an empty field differs from passing it.
-    pub(crate) fn field_edge(&self) -> Option<(&str, bool)> {
+    pub(crate) fn control_edge(&self) -> Option<(&str, bool)> {
         match self {
             Self::Open(name, _) => Some((name.strip_prefix("sdt/")?, false)),
             Self::Close(name) => Some((name.strip_prefix("sdt/")?, true)),
@@ -77,7 +77,7 @@ impl Slot {
         }
     }
     pub(crate) fn occupies_position(&self) -> bool {
-        matches!(self, Self::Unit(_)) || self.field_edge().is_some()
+        matches!(self, Self::Unit(_)) || self.control_edge().is_some()
     }
 
     /// How many UTF-16 units of the Yrs text it takes.
@@ -411,7 +411,7 @@ impl Flow {
         let mut raw = 0;
         for seeded in content {
             match seeded {
-                Seeded::FieldEdge { id, end } => {
+                Seeded::ControlEdge { id, end } => {
                     let name = format!("sdt/{id}");
                     let slot = if *end {
                         Slot::Close(name)
@@ -486,7 +486,7 @@ impl Flow {
                     });
                 }
                 _ => {
-                    if let Some((id, end)) = slot.field_edge() {
+                    if let Some((id, end)) = slot.control_edge() {
                         units.push(Unit {
                             content: Content::Item {
                                 kind: (if end { "sdt-end" } else { "sdt-start" }).into(),

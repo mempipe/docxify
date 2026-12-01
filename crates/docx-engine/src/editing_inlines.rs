@@ -208,31 +208,31 @@ impl<'a> InlineWriter<'a> {
                 && stated_link(base, a) == stated_link(base, b)
         };
         let first = unit;
-        let mut field = None;
+        let mut open_control = None;
         let indices: Vec<_> = (0..paragraph.text.len()).collect();
         for group in indices.chunk_by(|a, b| {
-            !matches!(paragraph.text[*a], Inline::FieldEdge { .. })
-                && !matches!(paragraph.text[*b], Inline::FieldEdge { .. })
+            !matches!(paragraph.text[*a], Inline::ControlEdge { .. })
+                && !matches!(paragraph.text[*b], Inline::ControlEdge { .. })
                 && alike(&paragraph.text[*a], &paragraph.text[*b])
                 && !comments.edges.contains_key(&(first + *b))
         }) {
             let stretch = &paragraph.text[group[0]..=group[group.len() - 1]];
-            if let Inline::FieldEdge { id, end } = stretch[0] {
+            if let Inline::ControlEdge { id, end } = stretch[0] {
                 if !base.node(id).is_some_and(|node| {
                     matches!(node.kind, NodeKind::ContentControl { .. })
                         && node.support == Support::Editable
                 }) {
-                    return Err(corrupt("invalid inline field identity".into()));
+                    return Err(corrupt("invalid inline control identity".into()));
                 }
                 if end {
-                    if let Some((control, open)) = field.take() {
+                    if let Some((control, open)) = open_control.take() {
                         if control != id {
-                            return Err(unbuilt("crossed inline field edges"));
+                            return Err(unbuilt("crossed inline control edges"));
                         }
-                        places.fields.insert(id, (open, unit + 1 - open));
+                        places.controls.insert(id, (open, unit + 1 - open));
                     }
                 } else {
-                    field = Some((id, unit));
+                    open_control = Some((id, unit));
                 }
                 children.push(BuiltRun {
                     node: id,
@@ -250,7 +250,7 @@ impl<'a> InlineWriter<'a> {
                 unit += stretch.len();
                 continue;
             }
-            let container = field.map_or(node, |(id, _)| id);
+            let container = open_control.map_or(node, |(id, _)| id);
             if let Some(source) = stretch[0].paragraph_child(base) {
                 if self.shown_sources.insert(source) {
                     let wrapper = self
@@ -275,7 +275,7 @@ impl<'a> InlineWriter<'a> {
                         insertion: stretch[0].revision().cloned(),
                         deletion: None,
                         link: wrapper,
-                        control: field.map(|(id, _)| id),
+                        control: open_control.map(|(id, _)| id),
                         first: unit,
                         len: 1,
                     });
@@ -286,7 +286,7 @@ impl<'a> InlineWriter<'a> {
             let (basis, format) = (stretch[0].basis(), stated_format(base, &stretch[0]));
             let link = stated_link(base, &stretch[0]);
             let wrapper = link_of(&stretch[0]);
-            // A field can supply run properties, but only a run can be copied whole.
+            // A control can supply run properties, but only a run can be copied whole.
             let run = (basis.and_then(|basis| self.runs.get(&basis)))
                 .filter(|run| matches!(base.n(run.id).kind, NodeKind::Run(_)));
             let own = run.is_some_and(|run| self.owns(unit, run.id));
@@ -324,7 +324,7 @@ impl<'a> InlineWriter<'a> {
                     insertion: stretch[0].revision().cloned(),
                     deletion: None,
                     link: wrapper,
-                    control: field.map(|(id, _)| id),
+                    control: open_control.map(|(id, _)| id),
                     first: unit,
                     len: stretch.len(),
                 });
@@ -380,7 +380,7 @@ impl<'a> InlineWriter<'a> {
                     stretch.chunk_by(|a, b| matches!((a, b), (Inline::Char(x), Inline::Char(y)) if x.source_text == y.source_text))
                 {
                     match &pieces[0] {
-                        Inline::HiddenBoundary { .. } | Inline::FieldEdge {..} => {
+                        Inline::HiddenBoundary { .. } | Inline::ControlEdge {..} => {
                             unreachable!("hidden boundaries are skipped above")
                         }
                         Inline::Char(first_char) => {
@@ -504,7 +504,7 @@ impl<'a> InlineWriter<'a> {
                     insertion: stretch[0].revision().cloned(),
                     deletion: stretch[0].deletion().cloned(),
                     link: wrapper,
-                    control: field.map(|(id, _)| id),
+                    control: open_control.map(|(id, _)| id),
                     first: unit,
                     len: stretch.len(),
                 });

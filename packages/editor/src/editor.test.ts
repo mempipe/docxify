@@ -156,9 +156,9 @@ test("a control people type in holds text to edit, its placeholder is not text, 
   assert.equal(story(control("n1", false, [paragraph("n2", [])], "read_only")).firstChild!.type, schema.nodes.block_atom);
 
   const inline = (placeholder: boolean) => story(paragraph("n1", [control("n2", placeholder, [run("n3", "Ada")])])).firstChild!.firstChild!;
-  assert.equal(inline(false).type.name, "field");
+  assert.equal(inline(false).type.name, "inline_control");
   assert.equal(inline(false).firstChild?.text, "Ada");
-  assert.equal(inline(true).type.name, "field");
+  assert.equal(inline(true).type.name, "inline_control");
   assert.equal(inline(true).content.size, 0);
   assert.equal(inline(true).attrs.id, "n2");
 

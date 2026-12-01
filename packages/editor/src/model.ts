@@ -90,11 +90,11 @@ export const schema = new Schema({
       attrs: { id: {} },
       toDOM: (node) => ["div", { "data-node": node.attrs.id }, 0],
     },
-    field: {
+    inline_control: {
       group: "inline", inline: true, content: "(text | inline_atom)*", selectable: false,
       attrs: { id: {}, prompt: { default: null } },
-      toDOM: (node) => ["span", { class: "field", "data-node": node.attrs.id }, 0],
-      parseDOM: [{ tag: "span.field[data-node]", getAttrs: (dom) => ({ id: dom.dataset.node }) }],
+      toDOM: (node) => ["span", { class: "inline-control", "data-node": node.attrs.id }, 0],
+      parseDOM: [{ tag: "span.inline-control[data-node]", getAttrs: (dom) => ({ id: dom.dataset.node }) }],
     },
     block_atom: { group: "block", atom: true, selectable: false, attrs: { id: {}, node: {} }, toDOM: atomDOM("div") },
     inline_atom: {
@@ -163,7 +163,7 @@ export const drawn = (node: InspectNode): boolean => node.type === "content_cont
 /** Kinds that hold nothing a reader sees: they get no position in the view. */
 export const invisibleInline = (node: InspectNode): boolean => node.type === "marker" || node.type === "field_code";
 
-/** The paragraph containing a position, including one inside an inline field. */
+/** The paragraph containing a position, including one inside an inline control. */
 export function paragraphDepth($pos: ResolvedPos): number | null {
   for (let depth = $pos.depth; depth > 0; depth--) {
     if ($pos.node(depth).type === schema.nodes.paragraph) return depth;
@@ -191,7 +191,7 @@ export function blocks() {
         if (!typedIn(node)) break;
         const value: PMNode[] = [];
         if (!node.placeholder) node.children?.forEach((child) => inline(child, outer, value));
-        out.push(nodes.field.create({ id: node.id, prompt: value.length ? null : node }, value));
+        out.push(nodes.inline_control.create({ id: node.id, prompt: value.length ? null : node }, value));
         return;
       }
       case "run":

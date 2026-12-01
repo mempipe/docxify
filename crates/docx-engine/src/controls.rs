@@ -366,7 +366,7 @@ impl Document {
         base: &Document,
         paragraph: NodeId,
         paragraph_format: Format,
-        field_formats: &[(NodeId, Format)],
+        control_formats: &[(NodeId, Format)],
     ) -> Result<(), EditError> {
         let typed = |node: &crate::Node| {
             node.support == Support::Editable
@@ -410,7 +410,7 @@ impl Document {
                     Format::default()
                 }
             } else {
-                field_formats
+                control_formats
                     .iter()
                     .find(|(field, _)| *field == id)
                     .map(|(_, f)| *f)
