@@ -323,7 +323,12 @@ export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) =
   }
   const visible: PMNode[] = [];
   content.forEach((node) => {
-    if (node.attrs.node?.placeholder_content || schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) return;
+    if (schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) return;
+    if (node.type === schema.nodes.field && node.attrs.prompt?.placeholder) {
+      const prompt = atomText(displayed(node.attrs.prompt), true);
+      visible.push(prompt ? node.copy(Fragment.from(schema.text(prompt))) : node);
+      return;
+    }
     if (fieldText && node.attrs.node) {
       visible.push(node.type.create({ ...node.attrs, node: displayed(node.attrs.node) }, null, node.marks));
     } else {

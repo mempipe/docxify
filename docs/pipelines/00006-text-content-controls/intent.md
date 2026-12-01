@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 ---
 
 # Editing Word text content controls

@@ -172,22 +172,16 @@ export async function run(mode, a, b) {
     return [data.getData("text/plain"), html.body.textContent];
   })()`);
   for (const [index, format] of ["plain text", "HTML"].entries()) {
-    check(`${mode} copying the form as ${format} includes values and omits prompts`,
-      copied[index].includes("Ada") && copied[index].includes("City:") && !copied[index].includes("Enter "), copied[index]);
+    check(`${mode} copying the form as ${format} includes its value and visible prompts`,
+      ["Ada", "Enter a city.", "Enter notes.", "Enter the product.", "Enter a country."].every(text => copied[index].includes(text)), copied[index]);
   }
-  for (const alias of ["Notes", "Product"]) {
-    await a.ev(`{
+  for (const [alias, prompt] of [["Notes", "Enter notes."], ["Product", "Enter the product."]]) {
+    const selected = await a.ev(`(() => {
       const { to, kinds } = field("${alias}");
       select(to - kinds.length, to);
-      const data = copySelection();
-      select(to, to);
-      pm().dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-    }`);
-    await a.paint();
-    check(`${mode} pasting the copied ${alias} prompt leaves the export unchanged`, (await a.digest()) === original);
-    const message = await notice();
-    check(`${mode} pasting the empty ${alias} clipboard explains the refusal`, message.startsWith("Nothing on the clipboard"), message);
-    await a.ev('document.getElementById("notice").textContent = ""');
+      return copySelection().getData("text/plain");
+    })()`);
+    check(`${mode} copying the selected ${alias} prompt preserves its text`, selected === prompt, selected);
   }
 
   await checkFieldDeletion(mode, a);
