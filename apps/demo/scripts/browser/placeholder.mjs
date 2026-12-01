@@ -57,6 +57,28 @@ async function paste(tab, text) {
   })()`);
 }
 
+async function checkLockedCell(mode, tab) {
+  const original = await tab.digest();
+  for (const target of ["label", "blank space"]) {
+    await tab.ev('select(field("Name").to, field("Name").to)');
+    const [x, y] = await tab.ev(`(() => {
+      const [x, y] = center("Product");
+      if (${target === "label"}) return [x, y];
+      const hits = document.elementsFromPoint(x, y);
+      const label = hits.find(e => e.textContent === "Product" && e.matches(".line > span"));
+      const cell = hits.find(e => e.matches(".cell"));
+      return [(label.getBoundingClientRect().right + cell.getBoundingClientRect().right) / 2, y];
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await tab.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    }
+    await tab.send("Input.dispatchKeyEvent", { type: "keyDown", key: "x", code: "KeyX", text: "x", windowsVirtualKeyCode: 88 });
+    await tab.send("Input.dispatchKeyEvent", { type: "keyUp", key: "x", code: "KeyX", windowsVirtualKeyCode: 88 });
+    await tab.paint();
+    check(`${mode} typing after clicking the locked cell's ${target} leaves the export untouched`, await tab.digest() === original);
+  }
+}
+
 async function checkWrappedControlCaret(mode, tab) {
   const name = "Long name ".repeat(24);
   const country = "International".repeat(18);
@@ -301,6 +323,7 @@ export async function run(mode, a, b) {
     const before = await a.ev(`field("${alias}")`);
     check(`${mode} ${alias}: the placeholder is drawn, and is not text to edit`, before.placeholder && atoms(before), before);
 
+    if (alias === "Product") await checkLockedCell(mode, a);
     await click(a, word); await a.paint();
     await a.send("Input.insertText", { text: "Ada" }); await a.paint();
     let now = await a.ev(`field("${alias}")`);
@@ -454,14 +477,6 @@ export async function run(mode, a, b) {
   await a.send("Input.insertText", { text: "NZ" }); await a.paint();
   check(`${mode} tracked retyping stays in Country beside Name`,
     (await a.ev('field("Country")')).text === "NZ" && (await a.ev('field("Name")')).text === "Ada");
-
-  const beforeLockedClick = await a.digest();
-  await a.ev('select(field("Name").to, field("Name").to)');
-  await click(a, "Product");
-  await a.send("Input.dispatchKeyEvent", { type: "keyDown", key: "x", code: "KeyX", text: "x", windowsVirtualKeyCode: 88 });
-  await a.send("Input.dispatchKeyEvent", { type: "keyUp", key: "x", code: "KeyX", windowsVirtualKeyCode: 88 });
-  await a.paint();
-  check(`${mode} typing after clicking the locked cell leaves the export untouched`, await a.digest() === beforeLockedClick);
 
   const errors = [...a.errors, ...(b?.errors ?? [])];
   check(`${mode}: no exceptions`, errors.length === 0, errors);

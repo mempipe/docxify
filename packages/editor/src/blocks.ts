@@ -141,6 +141,7 @@ export interface Row {
 }
 
 export interface Cell {
+  readOnly?: boolean;
   column: number;
   span: number;
   rowspan: number;
@@ -374,7 +375,7 @@ export class Blocks {
         row.forEach((cell, cellOffset) => {
           if (cell.type === schema.nodes.read_only_cell) {
             const held = cell.attrs.node as Extract<InspectNode, { type: "cell" }>;
-            cells.push(this.cell(held, cell.attrs.column, cell.attrs.rowspan, this.readOnly(held)));
+            cells.push({ ...this.cell(held, cell.attrs.column, cell.attrs.rowspan, this.readOnly(held)), readOnly: true });
             return;
           }
           if (cell.type !== schema.nodes.cell) return;

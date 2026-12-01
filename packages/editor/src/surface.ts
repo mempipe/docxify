@@ -834,13 +834,13 @@ export class Surface {
     if (this.balloonClick(at.page, at.x, at.y)) return;
     // The painted text is under the page's other layers, so the event's target is never it.
     if (!event.shiftKey) {
-      const piece = document.elementsFromPoint(event.clientX, event.clientY)
-        .find((e): e is HTMLElement => e instanceof HTMLElement && e.matches(".line > *"));
-      if (piece?.dataset.control && this.onControl) {
-        const control = this.control(piece.dataset.control as NodeId);
-        if (control && !typedIn(control)) return this.onControl(control, piece.getBoundingClientRect());
+      const hits = document.elementsFromPoint(event.clientX, event.clientY);
+      const clicked = hits.find((e): e is HTMLElement => e instanceof HTMLElement && !!e.dataset.control);
+      if (clicked && this.onControl) {
+        const control = this.control(clicked.dataset.control as NodeId);
+        if (control && !typedIn(control)) return this.onControl(control, clicked.getBoundingClientRect());
       }
-      if (piece?.parentElement?.classList.contains("read-only")) {
+      if (hits.some(e => e.closest(".pages .read-only"))) {
         // Typing after this click must reach neither the previous caret nor a nearby cell.
         this.active.view.dom.blur();
         this.schedule();

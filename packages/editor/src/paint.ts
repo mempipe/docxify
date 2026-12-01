@@ -382,6 +382,7 @@ export class Painter {
   private box(f: Extract<Fragment, { kind: "cell" | "rule" }>): HTMLElement[] {
     if (f.kind === "rule") return [el("edge", `left:${f.x}pt;top:${f.y}pt;width:${f.width}pt;border-top:0.5pt solid #000`)];
     const out = [el("cell", `left:${f.x}pt;top:${f.y}pt;width:${f.width}pt;height:${f.height}pt;${f.shading ? `background:${hex(f.shading, "transparent")}` : ""}`)];
+    if (f.readOnly) out[0].classList.add("read-only");
     // Word centres a border on the cell's edge.
     const edge = (side: "top" | "bottom" | "left" | "right", border: Border | undefined) => {
       if (!border || border.style === "nil" || border.style === "none") return;
