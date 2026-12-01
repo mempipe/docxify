@@ -73,6 +73,33 @@ test("an empty editable text leaf resolves to its visible edge for a held caret"
   }
 });
 
+test("typing at a restored marker stays on its side of an inline control", () => {
+  const marker = (id: NodeId) => ({ id, type: "marker", support: "read_only" });
+  const source = {
+    id: "n1", type: "paragraph", support: "editable", children: [
+      marker("n2"),
+      { id: "n3", type: "content_control", support: "editable", children: [
+        marker("n4"),
+        { id: "n5", type: "run", support: "editable", children: [{ id: "n6", type: "text", text: "Ada", support: "editable" }] },
+        marker("n7"),
+      ] },
+      marker("n8"),
+    ],
+  } as InspectNode;
+  const doc = buildDoc({ children: [source] } as InspectNode);
+  const state = EditorState.create({ doc });
+  for (const [id, value, paragraph] of [
+    ["n2", "Ada", "XAda"], ["n4", "XAda", "XAda"],
+    ["n7", "AdaX", "AdaX"], ["n8", "Ada", "AdaX"],
+  ] as const) {
+    const pos = inParagraph(doc.firstChild!, 1, { after: id }, { inspectNode: () => source });
+    assert.ok(pos !== null, id);
+    const edited = state.tr.insertText("X", pos).doc.firstChild!;
+    const control = edited.children.find((node) => node.type === schema.nodes.inline_control);
+    assert.deepEqual([control?.textContent, edited.textContent], [value, paragraph], id);
+  }
+});
+
 test("Select All uses paragraph endpoints and includes a table or control at a story edge", () => {
   const p = view("abc").firstChild!;
   const block = (type: string) => schema.node("block_atom", { id: "n9", node: { type } });

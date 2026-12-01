@@ -697,10 +697,13 @@ export function inParagraph(paragraph: PMNode, start: number, point: Point, sess
   if ("start" in point || "end" in point || at !== null || ("node" in point && point.offset !== 0)) return at;
 
   // An empty text leaf, field delimiter or bookmark can sit at a visible edge.
-  // Walk the source in order, counting only children the paragraph actually drew.
+  // Walk the source in order. A marker inside a control and one just outside
+  // it can adjoin the same text leaf on different sides of the control edge.
   const target = "node" in point ? point.node : "after" in point ? point.after : point.before;
-  const ends = new Map<NodeId, number>();
-  paragraph.descendants((child, offset) => { if (child.isLeaf) ends.set(leafOf(child) ?? child.attrs.id, start + offset + child.nodeSize); });
+  const drawn = new Map<NodeId, Located>();
+  paragraph.descendants((node, offset) => {
+    drawn.set(leafOf(node) ?? node.attrs.id, { node, pos: start + offset });
+  });
   let edge = start;
   const find = (node: InspectNode): boolean => {
     if (node.id === target) {
@@ -708,9 +711,13 @@ export function inParagraph(paragraph: PMNode, start: number, point: Point, sess
         ? node.type === "text" && node.support === "editable" && node.text === ""
         : invisibleInline(node);
     }
-    const end = ends.get(node.id);
-    if (end === undefined) return node.children?.some(find) ?? false;
-    edge = end;
+    const visible = drawn.get(node.id);
+    if (!visible) return node.children?.some(find) ?? false;
+    if (!visible.node.isLeaf) {
+      edge = visible.pos + 1;
+      if (node.children?.some(find)) return true;
+    }
+    edge = visible.pos + visible.node.nodeSize;
     return false;
   };
   return find(session.inspectNode(paragraph.attrs.id)) ? edge : null;
