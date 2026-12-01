@@ -271,7 +271,11 @@ impl Document {
     pub fn export(&self) -> Result<Vec<u8>, ExportError> {
         let mut dirty = HashMap::new();
         let mut additions = Additions::default();
-        for (part, change) in self.changed_parts() {
+        let changes = self.changed_parts();
+        if changes.is_empty() {
+            return Ok(self.package.original_bytes().to_vec());
+        }
+        for (part, change) in changes {
             match change {
                 PartChange::Story(story) if story.added => {
                     additions.added.push((part, self.serialize_story(story)))

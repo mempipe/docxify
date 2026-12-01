@@ -5,17 +5,13 @@ use common::*;
 use docx_engine::{Command, Document, NodeKind, TextRange};
 
 #[test]
-fn no_op_export_copies_every_entry_raw() {
+fn no_op_export_preserves_the_entire_package() {
     for (name, bytes) in all_fixtures() {
         let doc = Document::open(&bytes).unwrap();
         assert!(!doc.is_dirty());
         let out = doc.export().unwrap();
         assert_valid(&name, &out);
-        assert_eq!(
-            raw_entries(&out),
-            raw_entries(&bytes),
-            "{name}: compressed entries differ"
-        );
+        assert!(out == bytes, "{name}: unchanged package differs");
     }
 }
 
