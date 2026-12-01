@@ -2067,3 +2067,85 @@ fn a_field_that_stays_in_its_namespace_preserves_its_bytes() {
         original
     );
 }
+
+#[test]
+fn generated_field_markup_reopens_in_the_word_namespace() {
+    const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let rich = SCOPED_FIELD
+        .replace(
+            "<w:sdtContent ",
+            r#"<q:sdtContent xmlns:w="urn:other" xmlns:r="urn:other" "#,
+        )
+        .replace("</w:sdtContent>", "</q:sdtContent>");
+    let plain = rich.replace("<w:richText/>", "<w:text/>");
+    for (source, kind) in [
+        (&rich, "anchor"),
+        (&rich, "url"),
+        (&rich, "ins"),
+        (&rich, "del"),
+        (&rich, "comment"),
+        (&plain, "comment"),
+    ] {
+        let mut writer = Replica::seed(1, &with_body(source)).unwrap();
+        let leaf = text_in(writer.view().unwrap(), "Name");
+        let (from, to) = (at(leaf, 0), at(leaf, 1));
+        let command = match kind {
+            "comment" => comment(from, to),
+            "anchor" | "url" => Command::SetLink {
+                from,
+                to,
+                target: Some(
+                    if kind == "url" {
+                        "https://example.org"
+                    } else {
+                        "#place"
+                    }
+                    .into(),
+                ),
+            },
+            _ => Command::ReplaceRange {
+                from,
+                to: if kind == "ins" { from } else { to },
+                text: if kind == "ins" {
+                    "X".into()
+                } else {
+                    String::new()
+                },
+                track: Some(docx_engine::Track {
+                    author: "Ada".into(),
+                    date: "2026-01-01T00:00:00Z".into(),
+                }),
+            },
+        };
+        writer.apply(&command).unwrap();
+        let out = writer.export().unwrap();
+        let xml = part(&out, "word/document.xml");
+        let tree = roxmltree::Document::parse(&xml).unwrap();
+        let expected: &[(&str, &str, &str)] = match kind {
+            "comment" => &[
+                ("commentRangeStart", W, "id"),
+                ("commentRangeEnd", W, "id"),
+                ("commentReference", W, "id"),
+            ],
+            "url" => &[("hyperlink", R, "id")],
+            "anchor" => &[("hyperlink", W, "anchor")],
+            _ => &[(kind, W, "id")],
+        };
+        for &(name, ns, attr) in expected {
+            let node = tree
+                .descendants()
+                .find(|n| n.has_tag_name((W, name)))
+                .expect(name);
+            assert!(node.attribute((ns, attr)).is_some(), "{name} {xml}");
+            let inside = node.ancestors().any(|n| n.has_tag_name((W, "sdtContent")));
+            assert_eq!(
+                inside,
+                !(source == &plain && name == "commentReference"),
+                "{xml}"
+            );
+        }
+        let mut reopened = Replica::seed(2, &out).unwrap();
+        assert_eq!(reopened.export().unwrap(), out);
+    }
+}

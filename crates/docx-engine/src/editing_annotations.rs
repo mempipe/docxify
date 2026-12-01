@@ -334,13 +334,13 @@ impl Comments {
         &self,
         document: &mut Document,
         places: &mut Places,
-        paragraph: NodeId,
+        parent: NodeId,
         range: std::ops::Range<usize>,
     ) -> Vec<NodeId> {
         let mut out = Vec::new();
         for (&at, edges) in self.edges.range(range) {
             for &(id, end) in edges {
-                let nodes = document.loose_comment_marks(paragraph, id, end);
+                let nodes = document.loose_comment_marks(parent, id, end);
                 for &node in &nodes {
                     places.items.insert(node, (at, 0));
                     for child in document.descendants(node) {

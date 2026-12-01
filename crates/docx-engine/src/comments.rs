@@ -420,9 +420,10 @@ impl Document {
         end: bool,
     ) -> Vec<NodeId> {
         let story = self.n(container).story;
-        let id = self.w_attr_name(container, "id");
+        let scope = self.content_scope(container);
+        let id = scope.attribute(W, "w", "id");
         let marker = |doc: &mut Self, local: &str| {
-            let element = doc.w_name(container, local);
+            let element = doc.word_child_name(container, local);
             let made = Made {
                 head: format!("<{element} {id}=\"{comment}\"/>"),
                 tail: String::new(),
@@ -446,7 +447,7 @@ impl Document {
         let mut nodes = vec![first];
         if end {
             let reference = marker(self, "commentReference");
-            let name = self.w_name(container, "r");
+            let name = self.word_child_name(container, "r");
             let made = Made {
                 head: format!("<{name}>"),
                 tail: format!("</{name}>"),

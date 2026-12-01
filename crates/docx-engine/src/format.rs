@@ -325,16 +325,33 @@ impl Document {
         scope
     }
 
-    fn declare_content_scope(&self, id: NodeId, scope: &mut Scope) {
+    fn control_content_tag(&self, id: NodeId) -> Option<&str> {
         let node = self.n(id);
-        if let NodeKind::ContentControl {
+        let NodeKind::ContentControl {
             content_start: Some(start),
             ..
         } = node.kind
-        {
-            let text = self.story_text(node);
-            let end = tag_end(text, start).expect("parsed control content tag");
-            scope.declare(&text[start..end]);
+        else {
+            return None;
+        };
+        let text = self.story_text(node);
+        let end = tag_end(text, start).expect("parsed control content tag");
+        Some(&text[start..end])
+    }
+
+    fn declare_content_scope(&self, id: NodeId, scope: &mut Scope) {
+        if let Some(tag) = self.control_content_tag(id) {
+            scope.declare(tag);
+        }
+    }
+
+    pub(crate) fn word_child_name(&self, parent: NodeId, local: &str) -> String {
+        let Some(tag) = self.control_content_tag(parent) else {
+            return self.w_name(parent, local);
+        };
+        match qname(tag).split_once(':') {
+            Some((prefix, _)) => format!("{prefix}:{local}"),
+            None => local.to_owned(),
         }
     }
 

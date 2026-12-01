@@ -656,6 +656,7 @@ fn attach_runs(
         placed.extend(comments.marks(document, places, node, at..chunk[0].first));
         at = chunk[0].first;
         let control = chunk[0].control;
+        let parent = control.unwrap_or(node);
         let mut wrappers = Vec::new();
         let mut references = Vec::new();
         // Each structural half occupies one position but contributes no run.
@@ -676,7 +677,7 @@ fn attach_runs(
                     .next()
                     .is_none()
         }) {
-            wrappers.extend(comments.marks(document, places, node, at..group[0].first + 1));
+            wrappers.extend(comments.marks(document, places, parent, at..group[0].first + 1));
             let last = group.last().unwrap();
             at = last.first + last.len;
             let mut runs: Vec<_> = group.iter().map(|c| c.node).collect();
@@ -685,10 +686,10 @@ fn attach_runs(
                     Link::Source(source) => {
                         let copy = edges.copy(document, *source).map_err(unbuilt)?;
                         edges.placed(document, *source, copy).map_err(unbuilt)?;
-                        carry(document, *source, copy, control.unwrap_or(node));
+                        carry(document, *source, copy, parent);
                         copy
                     }
-                    Link::Target(target) => document.make_link(node, target).map_err(unbuilt)?,
+                    Link::Target(target) => document.make_link(parent, target).map_err(unbuilt)?,
                 };
                 document.arrange(link, &runs).map_err(unbuilt)?;
                 places
@@ -698,7 +699,7 @@ fn attach_runs(
             }
             if let Some(track) = &group[0].deletion {
                 let wrapper = document
-                    .loose_revision(node, Change::Deletion, track)
+                    .loose_revision(parent, Change::Deletion, track)
                     .map_err(unbuilt)?;
                 document.arrange(wrapper, &runs).map_err(unbuilt)?;
                 places
@@ -708,7 +709,7 @@ fn attach_runs(
             }
             if let Some(track) = &group[0].insertion {
                 let wrapper = document
-                    .loose_revision(node, Change::Insertion, track)
+                    .loose_revision(parent, Change::Insertion, track)
                     .map_err(unbuilt)?;
                 document.arrange(wrapper, &runs).map_err(unbuilt)?;
                 wrappers.push(wrapper);
@@ -718,7 +719,7 @@ fn attach_runs(
         }
         if let Some(control) = control {
             let last = chunk.last().unwrap();
-            wrappers.extend(comments.marks(document, places, node, at..last.first + 1));
+            wrappers.extend(comments.marks(document, places, parent, at..last.first + 1));
             at = last.first + 1;
             if matches!(
                 document.n(control).kind,
@@ -728,12 +729,22 @@ fn attach_runs(
                 }
             ) {
                 wrappers.retain(|id| {
-                    let reference = matches!(document.n(*id).children.as_slice(), [child]
-                        if matches!(document.comment_mark(*child),Some((crate::comments::Mark::Reference,_))));
-                    if reference {
-                        references.push(*id);
+                    let [child] = document.n(*id).children.as_slice() else {
+                        return true;
+                    };
+                    if !matches!(
+                        document.comment_mark(*child),
+                        Some((crate::comments::Mark::Reference, _))
+                    ) {
+                        return true;
                     }
-                    !reference
+                    document.declare_namespaces(
+                        *id,
+                        &document.content_scope(control),
+                        &document.content_scope(node),
+                    );
+                    references.push(*id);
+                    false
                 });
             }
             if !wrappers.is_empty() || !document.n(control).kind.showing_placeholder() {
