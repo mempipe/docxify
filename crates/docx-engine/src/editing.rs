@@ -1171,7 +1171,7 @@ impl View {
         &self,
         from: &Point,
         to: &Point,
-        text: &str,
+        text: Option<&str>,
         tracked: bool,
     ) -> Option<(usize, usize, Point)> {
         if self.document.fields.fields.is_empty() {
@@ -1179,7 +1179,7 @@ impl View {
         }
         let a = self.position(from).ok()?;
         let b = self.position(to).ok()?;
-        if a > b || (a == b && text.contains('\n')) {
+        if a > b || (a == b && text.is_some_and(|s| s.contains('\n'))) {
             return None;
         }
         self.places
@@ -1190,7 +1190,11 @@ impl View {
                 let end = open + size - 1;
                 let span = if first <= a && b <= end {
                     (a, b, *from)
-                } else if !tracked && !text.is_empty() && a == open && b == end + 1 {
+                } else if !tracked
+                    && text.is_some_and(|s| !s.is_empty())
+                    && a == open
+                    && b == end + 1
+                {
                     (first, end, Point::Start { start: id })
                 } else {
                     return None;
@@ -2799,11 +2803,9 @@ impl Working {
         tracked: bool,
     ) -> Result<(usize, usize, Option<InsertionBasis>), SessionError> {
         let unsupported = |reason| SessionError::Unsupported { command, reason };
-        if let Some(text) = text {
-            if let Some((a, b, point)) = self.built()?.field_result_edit(from, to, text, tracked) {
-                let (_, basis) = self.insertion(&point).map_err(unsupported)?;
-                return Ok((a, b, basis));
-            }
+        if let Some((a, b, point)) = self.built()?.field_result_edit(from, to, text, tracked) {
+            let (_, basis) = self.insertion(&point).map_err(unsupported)?;
+            return Ok((a, b, basis));
         }
         // A caret beside a field looks past the field's end first. A range
         // that starts at a result's first character takes the field's start.

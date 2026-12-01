@@ -2327,6 +2327,36 @@ fn unsupported_field_result_controls_refuse_inside_edits_without_removing_the_fi
 }
 
 #[test]
+fn a_soft_break_inside_a_field_result_obeys_the_controls_line_mode() {
+    for multiline in [false, true] {
+        let mut source = CONTROL_IN_FIELD.to_owned();
+        if multiline {
+            source = source.replace("<w:text/>", r#"<w:text w:multiLine="1"/>"#);
+        }
+        let bytes = with_body(&source);
+        let mut r = Replica::seed(1, &bytes).unwrap();
+        let id = control(r.view().unwrap(), "Title");
+        let result = r.apply(&Command::InsertBreak {
+            at: Point::Start { start: id },
+            to: Some(Point::End { end: id }),
+        });
+        if multiline {
+            result.unwrap();
+            let saved = r.export().unwrap();
+            assert!(exported_control(&saved).contains("<w:br"));
+            assert!(part(&saved, "word/document.xml").contains("DOCPROPERTY Title"));
+            r.undo().unwrap();
+        } else {
+            assert!(
+                result.is_err(),
+                "a single-line control accepted a soft break"
+            );
+        }
+        assert_eq!(r.export().unwrap(), bytes);
+    }
+}
+
+#[test]
 fn a_paragraph_break_cannot_replace_a_field_result_control() {
     let bytes = with_body(CONTROL_IN_FIELD);
     let mut r = Replica::seed(1, &bytes).unwrap();
