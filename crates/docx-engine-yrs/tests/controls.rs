@@ -1283,7 +1283,7 @@ fn a_comment_on_control_text_goes_with_its_text_in_a_row_of_the_file_and_in_a_ne
 }
 
 #[test]
-fn clearing_and_retyping_a_saved_inline_value_keeps_its_field() {
+fn clearing_and_retyping_a_saved_inline_value_keeps_its_control() {
     for kind in ["<w:text/>", "<w:richText/>"] {
         let source = INLINE.replace("<w:text/>", &format!(r#"<w:tag w:val="name"/>{kind}"#));
         let mut a = Replica::seed(1, &with_body(&source)).unwrap();
@@ -1292,15 +1292,16 @@ fn clearing_and_retyping_a_saved_inline_value_keeps_its_field() {
         let mut b = Replica::seed(2, &saved).unwrap();
         empty(&mut b, "Name");
         let cleared = b.export().unwrap();
-        let field = exported_control(&cleared);
+        let control = exported_control(&cleared);
         assert!(
-            field.contains(r#"<w:tag w:val="name"/>"#) && field.contains(r#"<w:id w:val="9"/>"#)
+            control.contains(r#"<w:tag w:val="name"/>"#)
+                && control.contains(r#"<w:id w:val="9"/>"#)
         );
-        assert!(!field.contains("Ada") && !field.contains("showingPlcHdr"));
+        assert!(!control.contains("Ada") && !control.contains("showingPlcHdr"));
         let mut reopened = Replica::seed(3, &cleared).unwrap();
         for r in [&mut b, &mut reopened] {
             type_in(r, "Name", "Bob");
-            assert_valid("retyped saved field", &r.export().unwrap());
+            assert_valid("retyped saved control", &r.export().unwrap());
             assert!(exported_control(&r.export().unwrap()).contains(">Bob</w:t>"));
             r.undo().unwrap();
             let id = control(r.view().unwrap(), "Name");
@@ -1326,7 +1327,7 @@ fn replacing_at_a_named_labels_end_leaves_the_adjacent_prompt_alone() {
 }
 
 #[test]
-fn a_named_field_edge_keeps_its_owner_after_reopening_a_comment() {
+fn a_named_control_edge_keeps_its_owner_after_reopening_a_comment() {
     let mut a = Replica::seed(1, &with_body(INLINE)).unwrap();
     type_in(&mut a, "Name", "Hello");
     let node = text_in(a.view().unwrap(), "Name");
@@ -1338,12 +1339,12 @@ fn a_named_field_edge_keeps_its_owner_after_reopening_a_comment() {
         text: "X".into(),
     })
     .unwrap();
-    let field = exported_control(&b.export().unwrap());
+    let control = exported_control(&b.export().unwrap());
     assert!(
-        field
+        control
             .find(">X</w:t>")
-            .is_some_and(|x| x < field.find("commentRangeStart").unwrap()),
-        "{field}"
+            .is_some_and(|x| x < control.find("commentRangeStart").unwrap()),
+        "{control}"
     );
     let before = b.export().unwrap();
     assert!(b
@@ -1370,7 +1371,7 @@ fn a_text_fill_can_replace_a_value_with_a_session_comment() {
 }
 
 #[test]
-fn a_self_closing_word_field_reopens_with_the_new_value_inside_its_content() {
+fn a_self_closing_inline_control_reopens_with_the_new_value_inside_its_content() {
     let bytes = with_body(
         r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:text/></w:sdtPr><w:sdtEndPr/><w:sdtContent/></w:sdt></w:p>"#,
     );
@@ -1387,7 +1388,7 @@ fn a_self_closing_word_field_reopens_with_the_new_value_inside_its_content() {
 }
 
 #[test]
-fn concurrent_deletions_keep_a_prefilled_field_available_to_both_people() {
+fn concurrent_deletions_keep_a_prefilled_control_available_to_both_people() {
     let mut template = Replica::seed(1, &with_body(INLINE)).unwrap();
     type_in(&mut template, "Name", "Ada");
     let bytes = template.export().unwrap();
@@ -1420,7 +1421,7 @@ fn concurrent_deletions_keep_a_prefilled_field_available_to_both_people() {
 }
 
 #[test]
-fn a_cleared_commented_field_reopens_editable_with_its_own_formatting() {
+fn a_cleared_commented_control_reopens_editable_with_its_own_formatting() {
     let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
     type_in(&mut r, "Name", "Ada");
     let value = text_in(r.view().unwrap(), "Name");
@@ -1431,22 +1432,22 @@ fn a_cleared_commented_field_reopens_editable_with_its_own_formatting() {
     let mut reopened = Replica::seed(3, &bytes).unwrap();
     type_in(&mut reopened, "Name", "Bob");
     let out = reopened.export().unwrap();
-    let field = exported_control(&out);
+    let control = exported_control(&out);
     assert!(
-        field.contains("<w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Bob</w:t>"),
-        "{field}"
+        control.contains("<w:rPr><w:b/></w:rPr><w:t xml:space=\"preserve\">Bob</w:t>"),
+        "{control}"
     );
     let xml = part(&out, "word/document.xml");
     for marker in ["commentRangeStart", "commentRangeEnd", "commentReference"] {
         assert_eq!(xml.matches(marker).count(), 1, "{xml}");
     }
-    assert_valid("retyped commented field", &out);
+    assert_valid("retyped commented control", &out);
     reopened.undo().unwrap();
     assert_eq!(reopened.export().unwrap(), bytes);
 }
 
 #[test]
-fn removing_an_inline_field_concurrently_with_typing_keeps_the_text_outside_it() {
+fn removing_an_inline_control_concurrently_with_typing_keeps_the_text_outside_it() {
     for remove_node in [true, false] {
         let bytes = with_body(
             &INLINE
@@ -1504,7 +1505,7 @@ fn removing_an_inline_field_concurrently_with_typing_keeps_the_text_outside_it()
 }
 
 #[test]
-fn splitting_before_an_empty_field_moves_it_to_the_next_paragraph() {
+fn splitting_before_an_empty_control_moves_it_to_the_next_paragraph() {
     let bytes = with_body(
         r#"<w:p><w:r><w:t>Label</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:text/></w:sdtPr><w:sdtContent/></w:sdt></w:p>"#,
     );
@@ -1521,7 +1522,7 @@ fn splitting_before_an_empty_field_moves_it_to_the_next_paragraph() {
 }
 
 #[test]
-fn deleting_an_empty_formatted_inline_field_removes_the_field_in_one_edit() {
+fn deleting_an_empty_formatted_inline_control_removes_the_control_in_one_edit() {
     let bytes = with_body(
         r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:rPr><w:i/></w:rPr></w:r></w:sdtContent></w:sdt></w:p>"#,
     );
@@ -1540,7 +1541,7 @@ fn deleting_an_empty_formatted_inline_field_removes_the_field_in_one_edit() {
 }
 
 #[test]
-fn text_at_a_saved_comment_reference_uses_the_fields_formatting() {
+fn text_at_a_saved_comment_reference_uses_the_controls_formatting() {
     let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
     type_in(&mut r, "Name", "Ada");
     let value = text_in(r.view().unwrap(), "Name");
@@ -1565,7 +1566,7 @@ fn text_at_a_saved_comment_reference_uses_the_fields_formatting() {
 }
 
 #[test]
-fn an_empty_inline_field_has_an_inside_and_two_outside_positions() {
+fn an_empty_inline_control_has_an_inside_and_two_outside_positions() {
     for (edge, expected) in [
         ("before", false),
         ("start", true),
@@ -1592,7 +1593,7 @@ fn an_empty_inline_field_has_an_inside_and_two_outside_positions() {
 }
 
 #[test]
-fn undoing_one_of_two_field_removals_leaves_the_other_removal_in_effect() {
+fn undoing_one_of_two_control_removals_leaves_the_other_removal_in_effect() {
     let bytes = with_body(INLINE);
     let mut a = Replica::seed(1, &bytes).unwrap();
     let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
@@ -1610,7 +1611,7 @@ fn undoing_one_of_two_field_removals_leaves_the_other_removal_in_effect() {
 }
 
 #[test]
-fn undo_restores_one_field_when_its_surviving_text_was_split_while_outside() {
+fn undo_restores_one_control_when_its_surviving_text_was_split_while_outside() {
     let bytes = with_body(INLINE);
     let mut a = Replica::seed(1, &bytes).unwrap();
     let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
@@ -1650,7 +1651,7 @@ fn undo_restores_one_field_when_its_surviving_text_was_split_while_outside() {
 }
 
 #[test]
-fn a_saved_field_comment_and_its_thread_survive_clearing_the_text() {
+fn a_saved_control_comment_and_its_thread_survive_clearing_the_text() {
     let mut writer = Replica::seed(1, &with_body(INLINE)).unwrap();
     type_in(&mut writer, "Name", "Ada");
     let leaf = text_in(writer.view().unwrap(), "Name");
@@ -1689,7 +1690,7 @@ fn a_saved_field_comment_and_its_thread_survive_clearing_the_text() {
 }
 
 #[test]
-fn a_linked_field_reopens_and_accepts_the_same_edit() {
+fn a_linked_control_reopens_and_accepts_the_same_edit() {
     let mut writer =
         Replica::seed(1, &with_body(&INLINE.replace("<w:text/>", "<w:richText/>"))).unwrap();
     type_in(&mut writer, "Name", "Ada");
@@ -1711,17 +1712,17 @@ fn a_linked_field_reopens_and_accepts_the_same_edit() {
         })
         .unwrap();
         let bytes = r.export().unwrap();
-        let field = exported_control(&bytes);
+        let control = exported_control(&bytes);
         assert!(
-            field.contains("<w:hyperlink") && field.contains("AXda"),
-            "{field}"
+            control.contains("<w:hyperlink") && control.contains("AXda"),
+            "{control}"
         );
         assert_eq!(r.view().unwrap().export().unwrap(), bytes);
     }
 }
 
 #[test]
-fn retyping_beside_a_tracked_field_deletion_preserves_formatting_after_reopen() {
+fn retyping_beside_a_tracked_control_deletion_preserves_formatting_after_reopen() {
     let mut writer = Replica::seed(1, &with_body(INLINE)).unwrap();
     type_in(&mut writer, "Name", "Ada");
     let leaf = text_in(writer.view().unwrap(), "Name");
@@ -1739,9 +1740,9 @@ fn retyping_beside_a_tracked_field_deletion_preserves_formatting_after_reopen() 
     let bytes = writer.export().unwrap();
     let mut reopened = Replica::seed(2, &bytes).unwrap();
     for r in [&mut writer, &mut reopened] {
-        let field = control(r.view().unwrap(), "Name");
+        let control = control(r.view().unwrap(), "Name");
         r.apply(&Command::InsertText {
-            at: Point::End { end: field },
+            at: Point::End { end: control },
             text: "X".into(),
         })
         .unwrap();
@@ -1760,12 +1761,12 @@ fn editing_the_label_keeps_distinct_saved_revisions_intact() {
             r#"<w:ins w:id="{id}" w:author="R" w:date="2026-01-01T00:00:00Z"><w:r><w:t>{text}</w:t></w:r></w:ins>"#
         )
     };
-    let field = format!(
+    let control = format!(
         "<w:sdt><w:sdtPr><w:richText/></w:sdtPr><w:sdtContent>{}{}</w:sdtContent></w:sdt>",
         revision(7, "apple"),
         revision(8, "pie")
     );
-    let bytes = with_body(&format!("<w:p><w:r><w:t>Label</w:t></w:r>{field}</w:p>"));
+    let bytes = with_body(&format!("<w:p><w:r><w:t>Label</w:t></w:r>{control}</w:p>"));
     let mut r = Replica::seed(1, &bytes).unwrap();
     let label = text_node(r.view().unwrap(), "Label");
     r.apply(&Command::InsertText {
@@ -1773,7 +1774,7 @@ fn editing_the_label_keeps_distinct_saved_revisions_intact() {
         text: "X".into(),
     })
     .unwrap();
-    assert_eq!(exported_control(&r.export().unwrap()), field);
+    assert_eq!(exported_control(&r.export().unwrap()), control);
 }
 
 #[test]
@@ -1822,7 +1823,7 @@ fn formatting_plain_control_text_applies_to_the_value_including_concurrent_typin
 }
 
 #[test]
-fn formatting_across_a_field_edge_includes_only_selected_label_text() {
+fn formatting_across_a_control_edge_includes_only_selected_label_text() {
     let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
     type_in(&mut r, "Name", "Ada");
     let label = text_node(r.view().unwrap(), "Name: ");
@@ -1870,13 +1871,13 @@ fn a_link_cannot_be_added_to_plain_control_text() {
 }
 
 #[test]
-fn a_link_cannot_span_the_typing_position_of_an_empty_plain_text_field() {
+fn a_link_cannot_span_the_typing_position_of_an_empty_plain_text_control() {
     let bytes = with_body(INLINE);
     let mut r = Replica::seed(1, &bytes).unwrap();
     let doc = r.view().unwrap();
     let label = text_node(doc, "Name: ");
     let after = text_node(doc, " today.");
-    let field = control(doc, "Name");
+    let control = control(doc, "Name");
     let link = |from, to| Command::SetLink {
         from,
         to,
@@ -1884,8 +1885,8 @@ fn a_link_cannot_span_the_typing_position_of_an_empty_plain_text_field() {
     };
     for (from, to) in [
         (at(label, 2), at(after, 2)),
-        (at(label, 2), Point::Start { start: field }),
-        (Point::End { end: field }, at(after, 2)),
+        (at(label, 2), Point::Start { start: control }),
+        (Point::End { end: control }, at(after, 2)),
     ] {
         let error = r.apply(&link(from, to)).unwrap_err();
         assert!(
@@ -1894,14 +1895,14 @@ fn a_link_cannot_span_the_typing_position_of_an_empty_plain_text_field() {
         );
         assert_eq!(r.export().unwrap(), bytes);
     }
-    r.apply(&link(at(label, 2), Point::Before { before: field }))
+    r.apply(&link(at(label, 2), Point::Before { before: control }))
         .unwrap();
-    r.apply(&link(Point::After { after: field }, at(after, 2)))
+    r.apply(&link(Point::After { after: control }, at(after, 2)))
         .unwrap();
 }
 
 #[test]
-fn editing_the_label_after_field_removal_redraws_only_its_paragraph() {
+fn editing_the_label_after_control_removal_redraws_only_its_paragraph() {
     let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
     let id = control(r.view().unwrap(), "Name");
     r.apply(&Command::RemoveNode { node: id }).unwrap();
@@ -1936,12 +1937,12 @@ fn a_tracked_replacement_entering_plain_text_uses_the_destination_run() {
     })
     .unwrap();
     let out = r.export().unwrap();
-    let field = exported_control(&out);
+    let control = exported_control(&out);
     for value in ["X", "ris"] {
-        let before = field.split_once(&format!(">{value}</w:t>")).unwrap().0;
+        let before = control.split_once(&format!(">{value}</w:t>")).unwrap().0;
         assert!(
             before.rsplit_once("<w:r>").unwrap().1.contains("<w:i/>"),
-            "{field}"
+            "{control}"
         );
     }
     assert_eq!(r.view().unwrap().export().unwrap(), out);
@@ -1985,10 +1986,10 @@ fn a_comment_expires_only_when_its_text_was_selected_within_one_control() {
 const SCOPED_FIELD: &str = r#"<w:p><w:r><w:t>Label</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:richText/></w:sdtPr><w:sdtContent xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:r><q:t>Ada</q:t></q:r></w:sdtContent></w:sdt></w:p>"#;
 
 #[test]
-fn paste_at_a_field_edge_carries_its_content_namespace() {
+fn paste_at_a_control_edge_carries_its_content_namespace() {
     let mut replica = Replica::seed(1, &with_body(SCOPED_FIELD)).unwrap();
-    let field = control(replica.view().unwrap(), "Name");
-    let end = Point::End { end: field };
+    let control = control(replica.view().unwrap(), "Name");
+    let end = Point::End { end: control };
     replica
         .apply(&Command::ReplaceRange {
             from: end,
@@ -1998,7 +1999,7 @@ fn paste_at_a_field_edge_carries_its_content_namespace() {
         })
         .unwrap();
     let out = replica.export().unwrap();
-    assert_valid("paste outside field", &out);
+    assert_valid("paste outside control", &out);
     assert_eq!(
         texts(&Document::open(&out).unwrap()),
         ["LabelAdaone", "two"]
@@ -2006,12 +2007,12 @@ fn paste_at_a_field_edge_carries_its_content_namespace() {
 }
 
 #[test]
-fn typing_that_outlives_a_field_keeps_its_content_namespace() {
+fn typing_that_outlives_a_control_keeps_its_content_namespace() {
     let bytes = with_body(SCOPED_FIELD);
     let mut a = Replica::seed(1, &bytes).unwrap();
     let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
-    let field = control(a.view().unwrap(), "Name");
-    a.apply(&Command::RemoveNode { node: field }).unwrap();
+    let control = control(a.view().unwrap(), "Name");
+    a.apply(&Command::RemoveNode { node: control }).unwrap();
     type_in(&mut b, "Name", "X");
     sync(&mut a, &mut b);
     assert_eq!(
@@ -2021,7 +2022,7 @@ fn typing_that_outlives_a_field_keeps_its_content_namespace() {
 }
 
 #[test]
-fn a_field_moving_to_another_paragraph_carries_its_namespace() {
+fn a_control_moving_to_another_paragraph_carries_its_namespace() {
     let bytes = with_body(
         r#"<w:p><w:r><w:t>Label</w:t></w:r></w:p><w:p xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:sdt><q:sdtPr><q:alias q:val="Name"/></q:sdtPr><q:sdtContent><q:r><q:t>Ada</q:t></q:r></q:sdtContent></q:sdt></w:p>"#,
     );
@@ -2031,7 +2032,7 @@ fn a_field_moving_to_another_paragraph_carries_its_namespace() {
         .apply(&Command::MergeParagraphs { paragraph })
         .unwrap();
     let out = replica.export().unwrap();
-    assert_valid("moved field", &out);
+    assert_valid("moved control", &out);
     let reopened = Document::open(&out).unwrap();
     assert_eq!(texts(&reopened), ["LabelAda"]);
     assert_eq!(
@@ -2041,7 +2042,7 @@ fn a_field_moving_to_another_paragraph_carries_its_namespace() {
 }
 
 #[test]
-fn a_field_that_stays_in_its_namespace_preserves_its_bytes() {
+fn a_control_that_stays_in_its_namespace_preserves_its_bytes() {
     let body = SCOPED_FIELD.replace("<w:sdt>", r#"<w:sdt xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#)
         .replace(r#"<w:sdtContent xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main">"#, "<w:sdtContent>");
     let bytes = with_body(&body);
@@ -2069,7 +2070,7 @@ fn a_field_that_stays_in_its_namespace_preserves_its_bytes() {
 }
 
 #[test]
-fn generated_field_markup_reopens_in_the_word_namespace() {
+fn generated_control_markup_reopens_in_the_word_namespace() {
     const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
     const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     let rich = SCOPED_FIELD
