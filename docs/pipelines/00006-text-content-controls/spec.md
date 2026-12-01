@@ -12,8 +12,6 @@ Clearing and reopening preserves the format for the next character. The exporter
 
 ### D3 — Edit the value within its original control
 
-Proposed: awaiting operator approval.
-
 A fill of an editable text control replaces its text and merges with concurrent typing. Check boxes, lists, dates and inline text controls locked against deletion still take fills as assignments. Typing at the end of a named label extends that label, even when the next control starts there. A wrapped cell occupies its table position, including when it is read-only or spans rows.
 
 The opening edge of an inline control or the paragraph mark of a block value carries the plain-text control’s explicit formatting changes. Tracked replacement text inside a plain-text control takes the destination run’s formatting. Creating a hyperlink in the value or across either edge is refused, including when the control is empty.
@@ -26,15 +24,11 @@ The opening edge of an inline control or the paragraph mark of a block value car
 
 ### D4 — Derive prompts from the source document
 
-Proposed: awaiting operator approval.
-
 Clearing a control that originally showed a prompt restores the prompt from the opened DOCX. Joining paragraphs in a block or cell control keeps the source paragraph that can restore it. Clearing a prefilled inline control with no source prompt exports an empty value.
 
 In Word 16.109.1 for Mac, clearing `Ada` with Backspace or by selecting its three characters and pressing Delete kept both plain and rich inline controls. Word saved an empty value with the caret inside and five placeholder spaces after it left. Shared export derives one result regardless of the collaborators’ caret locations. The engine uses the saved prompt content and does not resolve the glossary building block.
 
 ### D5 — Preserve imported annotations and undo session comments
-
-Proposed: awaiting operator approval.
 
 Deleting the last selected character of a session comment made entirely on text in one control removes its thread. Undo can restore both. The comment payload records where the selection was made. A point comment or a selection extending outside the control can keep an anchor there after clearing. The anchor can suppress the prompt. The control still accepts typing.
 
