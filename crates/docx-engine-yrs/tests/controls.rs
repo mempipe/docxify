@@ -2244,3 +2244,54 @@ fn removing_a_control_in_a_word_field_removes_the_complete_field() {
     r.undo().unwrap();
     assert_eq!(r.export().unwrap(), bytes);
 }
+
+#[test]
+fn whole_value_formatting_preserves_protected_revision_text_atomically() {
+    for (source, alias) in [
+        (INLINE.to_owned(), "Name"),
+        (
+            PLACEHOLDER.replace("<w:showingPlcHdr/>", "<w:showingPlcHdr/><w:text/>"),
+            "Product",
+        ),
+    ] {
+        let mut live = Replica::seed(1, &with_body(&source)).unwrap();
+        type_in(&mut live, alias, "Ada");
+        let leaf = text_in(live.view().unwrap(), alias);
+        live.apply(&Command::ReplaceRange {
+            from: at(leaf, 3),
+            to: at(leaf, 3),
+            text: "B".into(),
+            track: Some(docx_engine::Track {
+                author: "Pat".into(),
+                date: "2026-01-01T00:00:00Z".into(),
+            }),
+        })
+        .unwrap();
+        let saved = live.export().unwrap();
+        let mut reopened = Replica::seed(2, &saved).unwrap();
+        let format = |r: &mut Replica| {
+            let leaf = text_node(r.view().unwrap(), "Ada");
+            r.apply(&Command::FormatRange {
+                from: at(leaf, 0),
+                to: at(leaf, 1),
+                format: docx_engine::Format {
+                    italic: Some(true),
+                    ..Default::default()
+                },
+            })
+        };
+        let refusal = format(&mut reopened).unwrap_err();
+        assert!(refusal.to_string().contains("protected text"), "{refusal}");
+        assert_eq!(reopened.export().unwrap(), saved);
+        format(&mut live).unwrap();
+        let formatted = live.export().unwrap();
+        let xml = exported_control(&formatted);
+        assert!(
+            xml.split("<w:ins ").nth(1).unwrap().contains("<w:i/>"),
+            "{xml}"
+        );
+        let mut already_italic = Replica::seed(3, &formatted).unwrap();
+        format(&mut already_italic).unwrap();
+        assert_eq!(already_italic.export().unwrap(), formatted);
+    }
+}

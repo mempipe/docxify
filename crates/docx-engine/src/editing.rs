@@ -1051,6 +1051,18 @@ impl View {
         Ok(any)
     }
 
+    /// Runs inside preserved XML have no editable span of their own.
+    fn protected_value_runs(&self, owner: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.document.descendant_ids(owner).filter(|&id| {
+            let node = self.document.n(id);
+            matches!(node.kind, NodeKind::Run(_))
+                && !self.places.runs.contains_key(&id)
+                && node.children.iter().any(|&child| {
+                    matches!(&self.document.n(child).kind, NodeKind::Text { text } if !text.is_empty())
+                })
+        })
+    }
+
     /// Character formatting in a plain-text control belongs to its opening
     /// edge (or paragraph mark). Text inserted concurrently reads that same property.
     fn formatting_targets(
@@ -1058,7 +1070,7 @@ impl View {
         ranges: &[std::ops::Range<usize>],
         paragraphs: &[NodeId],
         include_control_edges: bool,
-    ) -> (Vec<std::ops::Range<usize>>, Vec<usize>) {
+    ) -> (Vec<std::ops::Range<usize>>, Vec<(NodeId, usize)>) {
         let mut ordinary = Vec::new();
         let mut marks = Vec::new();
         let mut selected = ranges.iter().peekable();
@@ -1075,7 +1087,7 @@ impl View {
                 .is_some()
             {
                 if let Some(mark) = first.checked_sub(1) {
-                    marks.push(mark);
+                    marks.push((paragraph, mark));
                 }
                 continue;
             }
@@ -1099,7 +1111,7 @@ impl View {
                 if start < at {
                     ordinary.push(start..at);
                 }
-                marks.push(open);
+                marks.push((id, open));
                 start = end.min(range.end);
             }
             if start < range.end {
@@ -3236,7 +3248,7 @@ impl Working {
                     (UNDERLINE, PLAIN_UNDERLINE, format.underline),
                 ] {
                     let Some(wanted) = wanted else { continue };
-                    let changes = view.changes_runs(&paragraphs, &ranges, |run| {
+                    let changes = |run| {
                         let props = view.document.effective_run_props(run);
                         let current = match key {
                             BOLD => props.bold.unwrap_or(false),
@@ -3244,13 +3256,22 @@ impl Working {
                             _ => props.underline.as_deref().is_some_and(|u| u != "none"),
                         };
                         current != wanted
-                    })?;
+                    };
+                    if plain
+                        .iter()
+                        .any(|&(owner, _)| view.protected_value_runs(owner).any(changes))
+                    {
+                        return Err(unsupported(
+                            "formatting the whole plain-text control would change protected text",
+                        ));
+                    }
+                    let changes = view.changes_runs(&paragraphs, &ranges, changes)?;
                     // A command that changes something states its whole
                     // selection, so it holds where another replica's format
                     // is later taken back.
                     if changes {
                         writes.extend(ordinary.iter().map(|r| (r.clone(), key, wanted)));
-                        writes.extend(plain.iter().map(|&at| (at..at + 1, plain_key, wanted)));
+                        writes.extend(plain.iter().map(|&(_, at)| (at..at + 1, plain_key, wanted)));
                     }
                 }
                 for (range, key, wanted) in writes {
