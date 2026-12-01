@@ -209,7 +209,7 @@ The source is the prototype at revision `2210c69073059d82b4bba72b1349fbbed49169c
 A git tree hash covers the bytes, name and mode of every file below a directory. The prototype's directory has this hash at that revision. To check this repository's side:
 
 ```bash
-git rev-parse HEAD:crates/docx-engine-yrs
+git rev-parse 7498199:crates/docx-engine-yrs
 ```
 
 The replica and the core move together from now on, for two reasons:

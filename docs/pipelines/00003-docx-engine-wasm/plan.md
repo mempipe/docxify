@@ -11,12 +11,12 @@
 
 ## Verification
 
-Verified on macOS, by the command named:
+Verified at the move commit `90d22dd` on macOS.
 
 | What | Command | Result |
 | --- | --- | --- |
-| The moved directory is the source's | `git rev-parse HEAD:crates/docx-engine-wasm` | The hash equals the prototype's at the D2 revision. The prototype's was read from its repository at that revision |
-| The other crates and the fixtures are at the same revision | `git rev-parse HEAD:crates/docx-engine HEAD:crates/docx-engine-yrs HEAD:fixtures` | All three hashes equal the ones in 00001 D4 and 00002 D4 |
+| The moved directory is the source's | `git rev-parse 90d22dd:crates/docx-engine-wasm` | The hash equals the prototype's at the D2 revision. The prototype's was read from its repository at that revision |
+| The other crates and the fixtures are at the same revision | `git rev-parse 90d22dd:crates/docx-engine 90d22dd:crates/docx-engine-yrs 90d22dd:fixtures` | All three hashes equal the ones in 00001 D4 and 00002 D4 |
 | The lockfile is the prototype's | `cmp` between `Cargo.lock` and the prototype's lockfile | No difference |
 | Format, lint, tests and the WebAssembly check | `moon check --all` | All 12 tasks pass, four in each crate. The bindings have no tests |
 | The `wasm` task can fail | A temporary `compile_error!` on `wasm32` only in the core, then `moon run docx-engine:wasm docx-engine-wasm:wasm` | The bindings' task failed with exit code 101. The line is not in the branch, and the core's hash was checked again after it was removed |

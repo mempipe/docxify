@@ -62,7 +62,7 @@ The source is the prototype at revision `2210c69073059d82b4bba72b1349fbbed49169c
 A git tree hash covers the bytes, name and mode of every file below a directory. The prototype's two directories have these hashes at that revision. To check this repository's side:
 
 ```bash
-git rev-parse HEAD:crates/docx-engine HEAD:fixtures
+git rev-parse 8f4ff92:crates/docx-engine 8f4ff92:fixtures
 ```
 
 The hashes change as soon as a moved file is edited here, so they describe the commit that last copied the files.

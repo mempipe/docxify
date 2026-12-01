@@ -10,11 +10,11 @@
 
 ## Verification
 
-Verified on macOS, by the command named:
+Verified at the move commit `8f4ff92` on macOS.
 
 | What | Command | Result |
 | --- | --- | --- |
-| The moved directories are the source's | `git rev-parse HEAD:crates/docx-engine HEAD:fixtures` | Both hashes equal the prototype's at the D4 revision. The prototype's were read from its repository at that revision |
+| The moved directories are the source's | `git rev-parse 8f4ff92:crates/docx-engine 8f4ff92:fixtures` | Both hashes equal the prototype's at the D4 revision. The prototype's were read from its repository at that revision |
 | No file differs | `diff -r` between the prototype's two directories and this repository's | No output |
 | Dependency versions | A comparison of every package in `Cargo.lock` with the prototype's lockfile | 49 kept, none at a different version |
 | Format, lint and tests | `moon check --all` | All three tasks pass. 258 tests pass in release |

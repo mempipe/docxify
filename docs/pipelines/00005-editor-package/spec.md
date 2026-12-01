@@ -49,7 +49,7 @@ To check the 19 files, list their hashes beside those of the prototype's `web` t
 
 ```bash
 git ls-tree 76c36b7f0ee062888fe8f204fa5612336607b2ec
-git ls-tree HEAD:packages/editor/src
+git ls-tree ada50c7:packages/editor/src
 ```
 
 Each of the 19 names has the same hash in both lists.

@@ -11,12 +11,12 @@
 
 ## Verification
 
-Verified on macOS, by the command named:
+Verified at the move commit `ada50c7` on macOS.
 
 | What | Command | Result |
 | --- | --- | --- |
 | The editor's files are unchanged | Each file's hash in `packages/editor/src`, against the prototype's `web/` file of the same name | All 19 equal. The prototype's were read from its repository at the revision in 00004 D3, and again from the tree that 00004 D3 records, with the commands in D2 |
-| The scripts are unchanged | `git rev-parse HEAD:apps/demo/scripts` | Equals the hash in 00004 D3 |
+| The scripts are unchanged | `git rev-parse ada50c7:apps/demo/scripts` | Equals the hash in 00004 D3 |
 | The crates and the fixtures are unchanged | `git rev-parse` on the three crates and `fixtures` | All four equal the hashes in 00001 D4, 00002 D4 and 00003 D2 |
 | npm dependency versions | A comparison of every package in `pnpm-lock.yaml` with the prototype's lockfile | 67 kept, none at a different version. One added, `typescript` 5.9.3 |
 | The sources pass a strict type check | `moon run editor:build`, which runs the TypeScript compiler | No errors, and no source was edited to get there |

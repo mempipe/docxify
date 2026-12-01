@@ -9,13 +9,13 @@
 
 ## Verification
 
-Verified on macOS, by the command named:
+Verified at the move commit `7498199` on macOS.
 
 | What | Command | Result |
 | --- | --- | --- |
-| The moved directory is the source's | `git rev-parse HEAD:crates/docx-engine-yrs` | The hash equals the prototype's at the D4 revision. The prototype's was read from its repository at that revision |
+| The moved directory is the source's | `git rev-parse 7498199:crates/docx-engine-yrs` | The hash equals the prototype's at the D4 revision. The prototype's was read from its repository at that revision |
 | No file differs | `diff -r` between the prototype's directory and this repository's | No output |
-| The core and the fixtures are at the same revision | `git rev-parse HEAD:crates/docx-engine HEAD:fixtures` | Both hashes equal the ones in 00001 D4 |
+| The core and the fixtures are at the same revision | `git rev-parse 7498199:crates/docx-engine 7498199:fixtures` | Both hashes equal the ones in 00001 D4 |
 | Dependency versions | A comparison of every package in `Cargo.lock` with the prototype's lockfile | 77 here, none at a different version. The prototype has one more, its WebAssembly bindings crate |
 | Dependency licenses | `cargo metadata`, read for the 27 new third-party packages | Each declares MIT, Apache-2.0, or a choice of the two |
 | Format, lint and tests | `moon check --all` | All six tasks pass. In release, 258 tests pass in the core and 175 in the replica |

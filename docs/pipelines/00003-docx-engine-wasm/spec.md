@@ -39,7 +39,7 @@ The source is the prototype at revision `2210c69073059d82b4bba72b1349fbbed49169c
 A git tree hash covers the bytes, name and mode of every file below a directory. The prototype's directory has this hash at that revision. To check this repository's side:
 
 ```bash
-git rev-parse HEAD:crates/docx-engine-wasm
+git rev-parse 90d22dd:crates/docx-engine-wasm
 ```
 
 The bindings call both other crates, so all three crates and the fixtures move together from now on. A later sync copies them at one revision and records it in each spec.

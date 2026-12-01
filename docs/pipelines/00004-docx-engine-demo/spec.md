@@ -56,7 +56,7 @@ The source is the prototype at revision `2210c69073059d82b4bba72b1349fbbed49169c
 The first two are tree hashes. A git tree hash covers the bytes, name and mode of every file below a directory. The third is one file's hash. The prototype has these hashes at that revision. To check this repository's side:
 
 ```bash
-git rev-parse HEAD:apps/demo/web HEAD:apps/demo/scripts HEAD:apps/demo/.gitignore
+git rev-parse 4b36055:apps/demo/web 4b36055:apps/demo/scripts 4b36055:apps/demo/.gitignore
 ```
 
 Two things follow from keeping the bytes:
