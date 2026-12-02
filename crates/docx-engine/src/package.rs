@@ -351,6 +351,10 @@ impl Package {
             .flat_map(|(source, rels)| rels.iter().map(move |r| (source.as_str(), r)))
     }
 
+    pub(crate) fn original_bytes(&self) -> &[u8] {
+        &self.zip
+    }
+
     pub fn len_bytes(&self) -> usize {
         self.zip.len()
     }

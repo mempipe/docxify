@@ -11,11 +11,11 @@
 
 ## Verification
 
-Verified on macOS, by the command named:
+Verified at the move commit `4b36055` on macOS.
 
 | What | Command | Result |
 | --- | --- | --- |
-| The moved files are the source's | `git rev-parse HEAD:apps/demo/web HEAD:apps/demo/scripts HEAD:apps/demo/.gitignore` | Each hash equals the prototype's at the D3 revision. The prototype's were read from its repository at that revision |
+| The moved files are the source's | `git rev-parse 4b36055:apps/demo/web 4b36055:apps/demo/scripts 4b36055:apps/demo/.gitignore` | Each hash equals the prototype's at the D3 revision. The prototype's were read from its repository at that revision |
 | The crates and the fixtures are at the same revision | `git rev-parse` on the three crates and `fixtures` | All four hashes equal the ones in 00001 D4, 00002 D4 and 00003 D2 |
 | Everything `moon check` runs | `moon check --all` | All 19 tasks pass: the crates' 12 and the demo's seven |
 | The demo builds through the links | `moon run demo:build` | Wrote `web/pkg/` and `web/dist/`. The module is 3,739 KiB raw and 891 KiB with gzip |

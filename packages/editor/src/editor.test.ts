@@ -73,6 +73,33 @@ test("an empty editable text leaf resolves to its visible edge for a held caret"
   }
 });
 
+test("typing at a restored marker stays on its side of an inline control", () => {
+  const marker = (id: NodeId) => ({ id, type: "marker", support: "read_only" });
+  const source = {
+    id: "n1", type: "paragraph", support: "editable", children: [
+      marker("n2"),
+      { id: "n3", type: "content_control", support: "editable", children: [
+        marker("n4"),
+        { id: "n5", type: "run", support: "editable", children: [{ id: "n6", type: "text", text: "Ada", support: "editable" }] },
+        marker("n7"),
+      ] },
+      marker("n8"),
+    ],
+  } as InspectNode;
+  const doc = buildDoc({ children: [source] } as InspectNode);
+  const state = EditorState.create({ doc });
+  for (const [id, value, paragraph] of [
+    ["n2", "Ada", "XAda"], ["n4", "XAda", "XAda"],
+    ["n7", "AdaX", "AdaX"], ["n8", "Ada", "AdaX"],
+  ] as const) {
+    const pos = inParagraph(doc.firstChild!, 1, { after: id }, { inspectNode: () => source });
+    assert.ok(pos !== null, id);
+    const edited = state.tr.insertText("X", pos).doc.firstChild!;
+    const control = edited.children.find((node) => node.type === schema.nodes.inline_control);
+    assert.deepEqual([control?.textContent, edited.textContent], [value, paragraph], id);
+  }
+});
+
 test("Select All uses paragraph endpoints and includes a table or control at a story edge", () => {
   const p = view("abc").firstChild!;
   const block = (type: string) => schema.node("block_atom", { id: "n9", node: { type } });
@@ -137,4 +164,36 @@ test("the style picker reads the style in effect, not the ID a paragraph writes"
   const normal = [{ style: "Normal", effective_style: "Normal" }, { effective_style: "Normal" }, { style: "Missing", effective_style: "Normal" }];
   assert.equal(picked(...normal), "Normal");
   assert.equal(picked(...normal, { style: "Title", effective_style: "Title" }), null);
+});
+
+test("a control people type in holds text to edit, its placeholder is not text, and its cells are the row's", () => {
+  const node = (type: string, id: string, rest: object = {}, children?: object[]) => ({ type, id, support: "editable", ...rest, children });
+  const run = (id: string, text: string, support = "editable") => node("run", id, { support }, [node("text", `${id}t`, { text, support })]);
+  const control = (id: string, placeholder: boolean, children: object[], support = "editable") =>
+    node("content_control", id, { support, placeholder, control: { type: "rich_text" } }, children);
+  const paragraph = (id: string, children: object[]) => node("paragraph", id, {}, children);
+  const story = (...children: object[]) => buildDoc({ children } as unknown as InspectNode);
+
+  const typing = story(control("n1", false, [paragraph("n2", [run("n3", "Ada")])])).firstChild!;
+  assert.equal(typing.type, schema.nodes.control);
+  assert.equal(typing.firstChild!.firstChild!.text, "Ada");
+  // The engine gives a placeholder as content nobody edits, so it is an atom wherever it is drawn again.
+  const placeholder = story(control("n1", true, [paragraph("n2", [run("n3", "Click here", "read_only")])])).firstChild!;
+  assert.equal(placeholder.firstChild!.firstChild!.type, schema.nodes.inline_atom);
+  assert.equal(story(control("n1", false, [paragraph("n2", [])], "read_only")).firstChild!.type, schema.nodes.block_atom);
+
+  const inline = (placeholder: boolean) => story(paragraph("n1", [control("n2", placeholder, [run("n3", "Ada")])])).firstChild!.firstChild!;
+  assert.equal(inline(false).type.name, "inline_control");
+  assert.equal(inline(false).firstChild?.text, "Ada");
+  assert.equal(inline(true).type.name, "inline_control");
+  assert.equal(inline(true).content.size, 0);
+  assert.equal(inline(true).attrs.id, "n2");
+
+  const cell = (id: string) => node("cell", id, { grid_span: 1 }, [paragraph(`${id}p`, [])]);
+  const row = node("row", "n5", {}, [cell("n6"), control("n7", false, [cell("n8")])]);
+  const cells = { n6: { column: 0, rows: 1 }, n8: { column: 1, rows: 1 } };
+  const table = story(node("table", "n4", { cells }, [row])).firstChild!;
+  const drawn: string[] = [];
+  table.firstChild!.forEach((c) => void drawn.push(`${c.type.name} ${c.attrs.id} ${c.attrs.column}`));
+  assert.deepEqual(drawn, ["cell n6 0", "cell n8 1"]);
 });

@@ -30,6 +30,7 @@ import { FontResolver, installed } from "./fonts.ts";
 import { caretX, extent, type Line, offsetAt } from "./lines.ts";
 import { ARROW_WIDTH, type Balloon, BALLOON_FONT, markup, MARKUP_WIDTH, NO_MARKUP } from "./markup.ts";
 import { CanvasMeasurer } from "./measure.ts";
+import { paragraphDepth, typedIn } from "./model.ts";
 import { formatNumber } from "./numbering.ts";
 import { type Fragment, type Page, Paginator } from "./paginate.ts";
 import { type Caret, PAINT_CSS, Painter, type Rect } from "./paint.ts";
@@ -682,19 +683,29 @@ export class Surface {
    * to be this paragraph's by where it starts.
    */
   private linesAt($pos: ResolvedPos): Placed[] {
-    const $text = $pos.parent.isTextblock ? $pos : (Selection.findFrom($pos, 1, true) ?? Selection.findFrom($pos, -1, true))?.$head;
+    const $text = $pos.parent.isInline || $pos.parent.isTextblock
+      ? $pos : (Selection.findFrom($pos, 1, true) ?? Selection.findFrom($pos, -1, true))?.$head;
     if (!$text) return [];
-    const start = $text.start();
-    return (this.index.get($text.parent) ?? []).filter((p) => p.fragment.paragraph.start === start);
+    const depth = paragraphDepth($text);
+    if (depth === null) return [];
+    const start = $text.start(depth);
+    return (this.index.get($text.node(depth)) ?? []).filter((p) => p.fragment.paragraph.start === start);
   }
 
   /** The painted line holding a position, preferring the caret's page for a repeated header. */
   private locate(story: Edited, pos: number, bias = this.bias): Placed | undefined {
     const lines = this.linesAt(story.view.state.doc.resolve(pos));
-    const holding = lines.filter((p) => p.from <= pos && pos <= p.to);
-    if (!holding.length) return lines[0];
+    // An undrawn control edge can fall between lines. Use the closest painted
+    // position, keeping the earlier one on a tie, for line lookup only.
+    let nearest = Infinity;
+    for (const line of lines) {
+      const at = Math.max(line.from, Math.min(pos, line.to));
+      if (Math.abs(at - pos) < Math.abs(nearest - pos)) nearest = at;
+      if (nearest === pos) break;
+    }
+    const holding = lines.filter((p) => p.from <= nearest && nearest <= p.to);
     // At a wrap the position ends one line and starts the next.
-    const preferred = holding.filter((p) => (bias < 0 ? p.to === pos : p.from === pos));
+    const preferred = holding.filter((p) => (bias < 0 ? p.to === nearest : p.from === nearest));
     const pick = preferred.length ? preferred : holding;
     return pick.find((p) => p.page === this.page) ?? pick[0];
   }
@@ -822,11 +833,20 @@ export class Surface {
     this.flush();
     if (this.balloonClick(at.page, at.x, at.y)) return;
     // The painted text is under the page's other layers, so the event's target is never it.
-    const clicked = document.elementsFromPoint(event.clientX, event.clientY).find((e) => e instanceof HTMLElement && e.dataset.control) as
-      | HTMLElement
-      | undefined;
-    const control = clicked && this.onControl && !event.shiftKey && this.control(clicked.dataset.control as NodeId);
-    if (control) return this.onControl!(control, clicked.getBoundingClientRect());
+    if (!event.shiftKey) {
+      const hits = document.elementsFromPoint(event.clientX, event.clientY);
+      const clicked = hits.find((e): e is HTMLElement => e instanceof HTMLElement && !!e.dataset.control);
+      if (clicked && this.onControl) {
+        const control = this.control(clicked.dataset.control as NodeId);
+        if (control && !typedIn(control)) return this.onControl(control, clicked.getBoundingClientRect());
+      }
+      if (hits.some(e => e.matches(".pages .cell.read-only"))) {
+        // Typing after this click must reach neither the previous caret nor a nearby cell.
+        this.active.view.dom.blur();
+        this.schedule();
+        return;
+      }
+    }
     const anywhere = this.hit(at.page, at.x, at.y);
     if (event.detail >= 2 && anywhere && anywhere.story !== this.active) this.activate(anywhere.story);
     const story = this.active;
@@ -845,7 +865,9 @@ export class Surface {
       this.select(story, from, to);
     } else if (event.detail >= 3) {
       const $pos = doc.resolve(target.pos);
-      this.select(story, $pos.start(), $pos.end());
+      const depth = paragraphDepth($pos);
+      if (depth === null) return;
+      this.select(story, $pos.start(depth), $pos.end(depth));
     } else {
       const anchor = event.shiftKey ? story.view.state.selection.anchor : target.pos;
       this.select(story, anchor, target.pos, target.bias);
@@ -915,7 +937,12 @@ export class Surface {
   private word(doc: PMNode, pos: number): [number, number] {
     const $pos = doc.resolve(pos);
     const start = $pos.start();
-    const text = doc.textBetween(start, $pos.end(), undefined, "￼");
+    let text = "";
+    $pos.parent.forEach((child) => {
+      if (child.isText) text += child.text;
+      else if (child.isLeaf) text += "\uFFFC";
+      else text += " ".repeat(child.nodeSize);
+    });
     for (const { index, segment } of words.segment(text)) {
       if (start + index <= pos && pos <= start + index + segment.length && segment.trim()) {
         return [start + index, start + index + segment.length];

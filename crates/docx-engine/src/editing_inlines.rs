@@ -33,6 +33,10 @@ pub(super) struct InlineWriter<'a> {
 }
 
 impl<'a> InlineWriter<'a> {
+    pub(super) fn base(&self) -> &'a Document {
+        self.base
+    }
+
     pub(super) fn new(
         base: &'a Document,
         seeded: &'a HashMap<NodeId, Vec<Run>>,
@@ -148,15 +152,22 @@ impl<'a> InlineWriter<'a> {
     ) -> Result<(), SessionError> {
         let (document, places, comments) =
             (&mut *target.document, &mut *target.places, target.comments);
-        let carry = |doc: &mut Document, source: NodeId, placed: NodeId| {
-            let inherited = if matches!(self.base.n(source).kind, NodeKind::Paragraph(_)) {
-                source // A run generated from this paragraph's mark.
+        let carry = |doc: &mut Document, source: NodeId, placed: NodeId, target: NodeId| {
+            let generated_from_owner = placed != source
+                && matches!(
+                    self.base.n(source).kind,
+                    NodeKind::Paragraph(_) | NodeKind::ContentControl { .. }
+                );
+            let from = if generated_from_owner {
+                self.base.scope(source)
             } else {
-                self.base.n(source).parent.expect("an inline has a parent")
+                let parent = self.base.n(source).parent.expect("an inline has a parent");
+                if parent == target {
+                    return;
+                }
+                self.base.content_scope(parent)
             };
-            if inherited != node {
-                doc.declare_namespaces(placed, &self.base.scope(inherited), &doc.scope(node));
-            }
+            doc.declare_namespaces(placed, &from, &doc.content_scope(target));
         };
         let paragraph = &located.paragraph;
         let mut unit = located.first;
@@ -187,7 +198,7 @@ impl<'a> InlineWriter<'a> {
                 .map(Link::Source),
         };
         let alike = |a: &Inline, b: &Inline| {
-            matches!(a, Inline::HiddenBoundary) == matches!(b, Inline::HiddenBoundary)
+            matches!(a, Inline::HiddenBoundary { .. }) == matches!(b, Inline::HiddenBoundary { .. })
                 && a.basis() == b.basis()
                 && a.paragraph_child(base).is_none()
                 && b.paragraph_child(base).is_none()
@@ -197,16 +208,49 @@ impl<'a> InlineWriter<'a> {
                 && stated_link(base, a) == stated_link(base, b)
         };
         let first = unit;
+        let mut open_control = None;
         let indices: Vec<_> = (0..paragraph.text.len()).collect();
         for group in indices.chunk_by(|a, b| {
-            alike(&paragraph.text[*a], &paragraph.text[*b])
+            !matches!(paragraph.text[*a], Inline::ControlEdge { .. })
+                && !matches!(paragraph.text[*b], Inline::ControlEdge { .. })
+                && alike(&paragraph.text[*a], &paragraph.text[*b])
                 && !comments.edges.contains_key(&(first + *b))
         }) {
             let stretch = &paragraph.text[group[0]..=group[group.len() - 1]];
-            if matches!(stretch[0], Inline::HiddenBoundary) {
+            if let Inline::ControlEdge { id, end } = stretch[0] {
+                if !base.node(id).is_some_and(|node| {
+                    matches!(node.kind, NodeKind::ContentControl { .. })
+                        && node.support == Support::Editable
+                }) {
+                    return Err(corrupt("invalid inline control identity".into()));
+                }
+                if end {
+                    if let Some((control, open)) = open_control.take() {
+                        if control != id {
+                            return Err(unbuilt("crossed inline control edges"));
+                        }
+                        places.controls.insert(id, (open, unit + 1 - open));
+                    }
+                } else {
+                    open_control = Some((id, unit));
+                }
+                children.push(BuiltRun {
+                    node: id,
+                    insertion: None,
+                    deletion: None,
+                    link: None,
+                    control: Some(id),
+                    first: unit,
+                    len: 1,
+                });
+                unit += 1;
+                continue;
+            }
+            if matches!(stretch[0], Inline::HiddenBoundary { .. }) {
                 unit += stretch.len();
                 continue;
             }
+            let container = open_control.map_or(node, |(id, _)| id);
             if let Some(source) = stretch[0].paragraph_child(base) {
                 if self.shown_sources.insert(source) {
                     let wrapper = self
@@ -216,7 +260,7 @@ impl<'a> InlineWriter<'a> {
                         .filter(|p| matches!(self.base.n(*p).kind, NodeKind::Hyperlink(_)))
                         .map(Link::Source);
                     if wrapper.is_none() {
-                        carry(document, source, source);
+                        carry(document, source, source, container);
                     }
                     places.items.insert(source, (unit, 1));
                     let original = self.base.n(source);
@@ -228,9 +272,10 @@ impl<'a> InlineWriter<'a> {
                     }
                     children.push(BuiltRun {
                         node: source,
-                        insertion: None,
+                        insertion: stretch[0].revision().cloned(),
                         deletion: None,
                         link: wrapper,
+                        control: open_control.map(|(id, _)| id),
                         first: unit,
                         len: 1,
                     });
@@ -241,7 +286,9 @@ impl<'a> InlineWriter<'a> {
             let (basis, format) = (stretch[0].basis(), stated_format(base, &stretch[0]));
             let link = stated_link(base, &stretch[0]);
             let wrapper = link_of(&stretch[0]);
-            let run = basis.and_then(|basis| self.runs.get(&basis));
+            // A control can supply run properties, but only a run can be copied whole.
+            let run = (basis.and_then(|basis| self.runs.get(&basis)))
+                .filter(|run| matches!(base.n(run.id).kind, NodeKind::Run(_)));
             let own = run.is_some_and(|run| self.owns(unit, run.id));
             let kept = run.filter(|run| {
                 own && format == plain && run.text == stretch && !self.has_repeat(stretch)
@@ -270,13 +317,14 @@ impl<'a> InlineWriter<'a> {
                     .placed(document, run.id, run.id)
                     .map_err(unbuilt)?;
                 if !matches!(wrapper, Some(Link::Source(_))) {
-                    carry(document, run.id, run.id);
+                    carry(document, run.id, run.id, container);
                 }
                 children.push(BuiltRun {
                     node: run.id,
                     insertion: stretch[0].revision().cloned(),
                     deletion: None,
                     link: wrapper,
+                    control: open_control.map(|(id, _)| id),
                     first: unit,
                     len: stretch.len(),
                 });
@@ -303,18 +351,28 @@ impl<'a> InlineWriter<'a> {
                     (None, Some(basis))
                         if matches!(
                             self.base.node(basis).map(|n| &n.kind),
-                            Some(NodeKind::Paragraph(_))
+                            Some(NodeKind::Paragraph(_) | NodeKind::ContentControl { .. })
                         ) =>
                     {
                         (document.empty_run(basis, Some(basis)))
                             .or_else(|_| document.empty_run(basis, None))
+                    }
+                    // A saved deletion supplies formatting at its edge. Its runs
+                    // stay in the original revision and are never placed as live text.
+                    (None, Some(basis))
+                        if matches!(
+                            self.base.node(basis).map(|n| &n.kind),
+                            Some(NodeKind::Run(_))
+                        ) =>
+                    {
+                        document.empty_run(node, Some(basis))
                     }
                     (None, None) => document.empty_run(node, None),
                     _ => return Err(unbuilt(format!("{basis:?} is not a run of the file"))),
                 };
                 let run = copy.map_err(unbuilt)?;
                 if let Some(basis) = basis.filter(|_| !matches!(wrapper, Some(Link::Source(_)))) {
-                    carry(document, basis, run);
+                    carry(document, basis, run, container);
                 }
                 let mut run_children = Vec::new();
                 let mut at = unit;
@@ -322,7 +380,7 @@ impl<'a> InlineWriter<'a> {
                     stretch.chunk_by(|a, b| matches!((a, b), (Inline::Char(x), Inline::Char(y)) if x.source_text == y.source_text))
                 {
                     match &pieces[0] {
-                        Inline::HiddenBoundary => {
+                        Inline::HiddenBoundary { .. } | Inline::ControlEdge {..} => {
                             unreachable!("hidden boundaries are skipped above")
                         }
                         Inline::Char(first_char) => {
@@ -446,6 +504,7 @@ impl<'a> InlineWriter<'a> {
                     insertion: stretch[0].revision().cloned(),
                     deletion: stretch[0].deletion().cloned(),
                     link: wrapper,
+                    control: open_control.map(|(id, _)| id),
                     first: unit,
                     len: stretch.len(),
                 });
@@ -454,7 +513,7 @@ impl<'a> InlineWriter<'a> {
         }
         if !unchanged {
             let end = first + paragraph.text.len();
-            attach_runs(target, node, &children, end, carry, &mut self.edges)?;
+            attach_runs(target, node, &children, first..end, carry, &mut self.edges)?;
         }
         // Run styles inherit from their paragraph and any enclosing hyperlink.
         let document = &mut *target.document;
@@ -574,6 +633,7 @@ struct BuiltRun {
     insertion: Option<Track>,
     deletion: Option<Track>,
     link: Option<Link>,
+    control: Option<NodeId>,
     first: usize,
     len: usize,
 }
@@ -582,60 +642,124 @@ fn attach_runs(
     target: &mut Target,
     node: NodeId,
     children: &[BuiltRun],
-    end: usize,
-    carry: impl Fn(&mut Document, NodeId, NodeId),
+    paragraph: std::ops::Range<usize>,
+    carry: impl Fn(&mut Document, NodeId, NodeId, NodeId),
     edges: &mut Edges,
 ) -> Result<(), SessionError> {
     let (document, places, comments) =
         (&mut *target.document, &mut *target.places, target.comments);
-    let mut wrappers = Vec::new();
-    for group in children.chunk_by(|a, b| {
-        a.insertion == b.insertion
-            && a.deletion == b.deletion
-            && a.link == b.link
-            && !comments.edges.contains_key(&b.first)
-    }) {
-        wrappers.extend(comments.marks(document, places, node, group[0].first));
-        let mut runs: Vec<_> = group.iter().map(|c| c.node).collect();
-        if let Some(link) = &group[0].link {
-            let link = match link {
-                Link::Source(source) => {
-                    let copy = edges.copy(document, *source).map_err(unbuilt)?;
-                    edges.placed(document, *source, copy).map_err(unbuilt)?;
-                    carry(document, *source, copy);
-                    copy
-                }
-                Link::Target(target) => document.make_link(node, target).map_err(unbuilt)?,
-            };
-            document.arrange(link, &runs).map_err(unbuilt)?;
-            places
-                .runs
-                .insert(link, (group[0].first, group.iter().map(|c| c.len).sum()));
-            runs = vec![link];
-        }
-        if let Some(track) = &group[0].deletion {
-            let wrapper = document
-                .loose_revision(node, Change::Deletion, track)
-                .map_err(unbuilt)?;
-            document.arrange(wrapper, &runs).map_err(unbuilt)?;
-            places
-                .items
-                .insert(wrapper, (group[0].first, group.iter().map(|c| c.len).sum()));
-            runs = vec![wrapper];
-        }
-        if let Some(track) = &group[0].insertion {
-            let wrapper = document
-                .loose_revision(node, Change::Insertion, track)
-                .map_err(unbuilt)?;
-            document.arrange(wrapper, &runs).map_err(unbuilt)?;
-            wrappers.push(wrapper);
+    let mut placed = Vec::new();
+
+    let mut at = paragraph.start;
+    for chunk in children.chunk_by(|a, b| a.control == b.control) {
+        // A hidden item still has two sides where a comment can begin or end.
+        placed.extend(comments.marks(document, places, node, at..chunk[0].first, None));
+        at = chunk[0].first;
+        let control = chunk[0].control;
+        let parent = control.unwrap_or(node);
+        let mut wrappers = Vec::new();
+        let mut references = Vec::new();
+        let plain = document.n(parent).kind.plain_text_multiline().is_some();
+        // Each structural half occupies one position but contributes no run.
+        let content = if control.is_some() {
+            placed.extend(comments.marks(document, places, node, at..at + 1, None));
+            at += 1;
+            &chunk[1..chunk.len() - 1]
         } else {
-            wrappers.extend(runs);
+            chunk
+        };
+        for group in content.chunk_by(|a, b| {
+            a.insertion == b.insertion
+                && a.deletion == b.deletion
+                && a.link == b.link
+                && comments
+                    .edges
+                    .range(a.first + a.len..=b.first)
+                    .next()
+                    .is_none()
+        }) {
+            wrappers.extend(comments.marks(
+                document,
+                places,
+                parent,
+                at..group[0].first + 1,
+                plain.then_some((node, &mut references)),
+            ));
+            let last = group.last().unwrap();
+            at = last.first + last.len;
+            let mut runs: Vec<_> = group.iter().map(|c| c.node).collect();
+            if let Some(link) = &group[0].link {
+                let link = match link {
+                    Link::Source(source) => {
+                        let copy = edges.copy(document, *source).map_err(unbuilt)?;
+                        edges.placed(document, *source, copy).map_err(unbuilt)?;
+                        carry(document, *source, copy, parent);
+                        copy
+                    }
+                    Link::Target(target) => document.make_link(parent, target).map_err(unbuilt)?,
+                };
+                document.arrange(link, &runs).map_err(unbuilt)?;
+                places
+                    .runs
+                    .insert(link, (group[0].first, group.iter().map(|c| c.len).sum()));
+                runs = vec![link];
+            }
+            if let Some(track) = &group[0].deletion {
+                let wrapper = document
+                    .loose_revision(parent, Change::Deletion, track)
+                    .map_err(unbuilt)?;
+                document.arrange(wrapper, &runs).map_err(unbuilt)?;
+                places
+                    .items
+                    .insert(wrapper, (group[0].first, group.iter().map(|c| c.len).sum()));
+                runs = vec![wrapper];
+            }
+            if let Some(track) = &group[0].insertion {
+                let wrapper = document
+                    .loose_revision(parent, Change::Insertion, track)
+                    .map_err(unbuilt)?;
+                document.arrange(wrapper, &runs).map_err(unbuilt)?;
+                wrappers.push(wrapper);
+            } else {
+                wrappers.extend(runs);
+            }
+        }
+        if let Some(control) = control {
+            let last = chunk.last().unwrap();
+            wrappers.extend(comments.marks(
+                document,
+                places,
+                parent,
+                at..last.first + 1,
+                plain.then_some((node, &mut references)),
+            ));
+            at = last.first + 1;
+            if !wrappers.is_empty() || !document.n(control).kind.showing_placeholder() {
+                document.arrange(control, &wrappers).map_err(unbuilt)?;
+            }
+            carry(document, control, control, node);
+            placed.push(control);
+            placed.extend(references);
+        } else {
+            placed.extend(wrappers);
         }
     }
-    wrappers.extend(comments.marks(document, places, node, end));
-    document.arrange(node, &wrappers).map_err(unbuilt)?;
+    placed.extend(comments.marks(document, places, node, at..paragraph.end + 1, None));
+    document.arrange(node, &placed).map_err(unbuilt)?;
     Ok(())
+}
+
+pub(super) fn control_for_source(base: &Document, source: NodeId) -> Option<NodeId> {
+    let node = base.node(source)?;
+    let holder = match node.kind {
+        NodeKind::ContentControl { .. } => source,
+        _ => node.parent?,
+    };
+    let node = base.node(holder)?;
+    (matches!(node.kind, NodeKind::ContentControl { .. })
+        && node.support == Support::Editable
+        && base.paragraph_of(holder).is_some())
+    .then_some(holder)
 }
 
 fn copy_text_leaf(

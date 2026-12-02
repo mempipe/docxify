@@ -108,7 +108,10 @@ fn restructure(
     let reading = |strands: &[Strand]| Reading::from_strands(strands.iter().map(|s| (s, None)));
     let (old_units, new_units) = (reading(old)?, reading(new)?);
     let end = start + old_units.len();
-    let (before, after) = (group(&old_units)?, group(&new_units)?);
+    let (before, after) = (
+        group(base, &old_units, &previous.state)?,
+        group(base, &new_units, &view.state)?,
+    );
     let within = |id| {
         seeded.contains_key(&id)
             || base
@@ -116,8 +119,15 @@ fn restructure(
                 .is_some_and(|p| seeded.contains_key(&p))
     };
     // Text typed in a created cell is like a paragraph of the file, which a
-    // run is made from without reading any other strand.
-    let based = |id| within(id) || (!cells.is_empty() && is_paragraph(id));
+    // run is made from without reading any other strand. So is text like a
+    // content control's own run properties.
+    let is_control = |id| {
+        matches!(
+            base.node(id).map(|n| &n.kind),
+            Some(NodeKind::ContentControl { .. })
+        )
+    };
+    let based = |id| within(id) || is_control(id) || (!cells.is_empty() && is_paragraph(id));
     let own = |p: &Located| {
         let marked = match &p.paragraph.mark {
             Mark::Base(id) => seeded.contains_key(id),
@@ -130,7 +140,8 @@ fn restructure(
                 Inline::Char(c) => c.basis.is_none_or(based) && c.source_text.is_none_or(within),
                 Inline::Source { node, basis, .. } => within(*node) && within(*basis),
                 Inline::Object { basis, .. } => basis.is_none_or(based),
-                Inline::HiddenBoundary => false,
+                Inline::ControlEdge { id, .. } => within(*id),
+                Inline::HiddenBoundary { owner } => owner.is_some_and(within),
             })
     };
     if before.is_empty() || !before.iter().chain(&after).all(own) {
@@ -180,6 +191,7 @@ fn restructure(
         let old_at = start + a.first;
         let new_at = start + b.first;
         a.paragraph == b.paragraph
+            && a.inline_controls == b.inline_controls
             && old_units[a.first - 1].over == new_units[b.first - 1].over
             && previous
                 .comments
@@ -218,6 +230,19 @@ fn restructure(
             .iter()
             .chain(&after)
             .any(|p| p.paragraph.revision.is_some() || p.paragraph.deletion.is_some());
+    // Adding or removing a paragraph can hide or restore the source placeholder
+    // in an otherwise unchanged paragraph of the same control.
+    let placeholder_may_change = before.len() != after.len()
+        && std::iter::successors(Some(parent), |&id| view.document.n(id).parent).any(|id| {
+            matches!(
+                base.node(id).map(|n| &n.kind),
+                Some(NodeKind::ContentControl {
+                    placeholder: true,
+                    ..
+                })
+            )
+        });
+    let independent = independent && !placeholder_may_change;
     let (prefix, suffix) = if independent {
         (prefix, suffix)
     } else {
@@ -237,6 +262,7 @@ fn restructure(
     let delta = new_units.len() as isize - old_units.len() as isize;
     for map in [
         &mut view.places.texts,
+        &mut view.places.controls,
         &mut view.places.runs,
         &mut view.places.items,
         &mut view.places.paragraphs,

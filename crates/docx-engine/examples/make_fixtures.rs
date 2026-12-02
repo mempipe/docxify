@@ -410,6 +410,47 @@ fn content_controls() -> String {
     .concat()
 }
 
+/// Text controls that show their placeholders: one in a line, one around a
+/// paragraph, and one around a table cell, whose placeholder is in three runs.
+fn control_placeholders() -> String {
+    let placeholder = |text: &str| {
+        format!(
+            r#"<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#
+        )
+    };
+    let sdt = |alias: &str, id: u32, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:rPr><w:b/></w:rPr><w:alias w:val="{alias}"/><w:id w:val="{id}"/><w:showingPlcHdr/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let cell = |content: &str| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>{content}</w:tc>"#)
+    };
+    let label = cell(&p("Product"));
+    let locked = format!(
+        r#"<w:sdt><w:sdtPr><w:lock w:val="contentLocked"/><w:richText/></w:sdtPr><w:sdtContent>{label}</w:sdtContent></w:sdt>"#
+    );
+    let pieces = [
+        placeholder("Enter "),
+        placeholder("the "),
+        placeholder("product."),
+    ]
+    .concat();
+    [
+        p("A form whose text controls show their placeholders."),
+        format!(r#"<w:p><w:r><w:t xml:space="preserve">City: </w:t></w:r>{}</w:p>"#, sdt("City", 201, &placeholder("Enter a city."))),
+        sdt("Notes", 202, &format!("<w:p>{}</w:p>", placeholder("Enter notes."))),
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#,
+            locked,
+            sdt("Product", 203, &cell(&format!("<w:p>{pieces}</w:p>"))),
+        ),
+        format!(r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:tag w:val="name"/><w:id w:val="204"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt>{}</w:p>"#, sdt("Country", 205, &placeholder("Enter a country."))),
+        p("After the form."),
+    ]
+    .concat()
+}
+
 fn unknown() -> String {
     concat!(
         r#"<w:p x:paraFlag="keep"><w:r><w:t>Before the unknown block.</w:t></w:r></w:p>"#,
@@ -974,6 +1015,7 @@ fn main() {
         ("table-layout", table_layout()),
         ("anchored-image", anchored_image()),
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),
+        ("control-placeholders", Fixture::new(format!("{}{SECT}", control_placeholders()))),
         ("fields", Fixture::new(fields())),
     ];
 

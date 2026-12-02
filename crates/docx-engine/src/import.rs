@@ -40,6 +40,8 @@ struct OpenField {
 const IN_REVISION: &str = "inside a tracked change; accept or reject it first";
 pub(crate) const IN_FIELD: &str = "field result; the field regenerates it";
 pub(crate) const IN_CONTENT_CONTROL: &str = "inside a content control, which may be data-bound";
+pub(crate) const PLACEHOLDER: &str =
+    "a content control's placeholder; type in the control to replace it";
 const IN_NOTE: &str = "inside a footnote or endnote; no command edits notes yet";
 pub(crate) const IN_COMMENT: &str = "inside a comment; no command edits comments yet";
 const FIELD_CODE: &str = "field instruction";
@@ -153,7 +155,7 @@ impl<'a> Importer<'a> {
             match el.tag_name().name() {
                 "p" => return self.paragraph(parent, el, ro),
                 "tbl" => return self.table(parent, el, ro),
-                "sdt" => return self.content_control(parent, el, true),
+                "sdt" => return self.content_control(parent, el, true, ro),
                 "sectPr" => {
                     let info = self.section(el);
                     self.push(
@@ -293,7 +295,7 @@ impl<'a> Importer<'a> {
                 self.fields.truncate(depth);
                 self.close(id, el);
             }
-            "sdt" => self.content_control(parent, el, false),
+            "sdt" => self.content_control(parent, el, false, ro),
             _ if is_marker(el) => {
                 self.marker(parent, el);
             }
@@ -521,6 +523,7 @@ impl<'a> Importer<'a> {
             match (c.tag_name().namespace() == Some(W), c.tag_name().name()) {
                 (true, "trPr" | "tblPrEx") => {}
                 (true, "tc") => spans += self.cell(id, c, row_ro),
+                (true, "sdt") if wraps_cells(c) => self.cell_control(id, c, row_ro),
                 (true, _) if is_marker(c) => {
                     self.marker(id, c);
                 }
@@ -567,10 +570,112 @@ impl<'a> Importer<'a> {
         span
     }
 
-    fn content_control(&mut self, parent: NodeId, el: X, block: bool) {
+    fn content_control(&mut self, parent: NodeId, el: X, block: bool, ro: Option<&'static str>) {
+        let id = self.control_node(parent, el, block, ro);
+        let inside = match self.nodes[id.index()].support {
+            Support::Editable => None,
+            _ => Some(IN_CONTENT_CONTROL),
+        };
+        let content = child(el, W, "sdtContent");
+        if let Some(content) = content {
+            for c in elements(content) {
+                if block {
+                    self.block(id, c, inside);
+                } else {
+                    self.inline(id, c, inside);
+                }
+            }
+        }
+        if !block
+            && self.nodes[id.index()].support == Support::Editable
+            && self.nodes[id.index()].children.iter().any(|&child| {
+                match &self.nodes[child.index()].kind {
+                    NodeKind::Run(_) | NodeKind::Hyperlink(_) | NodeKind::Revision(_) => false,
+                    NodeKind::Marker { element, .. }
+                        if matches!(
+                            element.rsplit(':').next(),
+                            Some("commentRangeStart" | "commentRangeEnd")
+                        ) =>
+                    {
+                        false
+                    }
+                    _ => true,
+                }
+            })
+        {
+            for index in id.index()..self.nodes.len() {
+                if self.nodes[index].support == Support::Editable {
+                    self.nodes[index].support = Support::ReadOnly(IN_CONTENT_CONTROL);
+                }
+            }
+        }
+        self.placeholder(id);
+        self.close(id, content.unwrap_or(el));
+    }
+
+    /// What a control people type in shows as its placeholder is not text.
+    /// The paragraph and cell that hold it stay editable, to be typed in.
+    fn placeholder(&mut self, control: NodeId) {
+        let node = &self.nodes[control.index()];
+        if node.support != Support::Editable || !node.kind.showing_placeholder() {
+            return;
+        }
+        // A protected part of a placeholder cannot give way to typing.
+        // The control was read last, so the remaining nodes are its subtree.
+        let protected = (control.index() + 1..self.nodes.len()).any(|index| {
+            let n = &self.nodes[index];
+            let ordinary_leaf = match &n.kind {
+                NodeKind::Tab | NodeKind::Break { .. } => true,
+                NodeKind::Drawing(info) => info.holds.is_none(),
+                _ => false,
+            } && n.support == Support::ReadOnly(NO_EDIT);
+            (!ordinary_leaf && n.support != Support::Editable)
+                || matches!(&n.kind, NodeKind::Run(r) if r.format_revision)
+        });
+        if protected {
+            for index in control.index()..self.nodes.len() {
+                let node = &mut self.nodes[index];
+                if node.support == Support::Editable {
+                    node.support = Support::ReadOnly(IN_CONTENT_CONTROL);
+                }
+            }
+            return;
+        }
+        for index in control.index() + 1..self.nodes.len() {
+            let node = &mut self.nodes[index];
+            let holder = matches!(node.kind, NodeKind::Paragraph(_) | NodeKind::Cell(_));
+            if !holder {
+                node.support = Support::ReadOnly(PLACEHOLDER);
+            }
+        }
+    }
+
+    /// The node of a content control, editable when people type in it.
+    fn control_node(
+        &mut self,
+        parent: NodeId,
+        el: X,
+        block: bool,
+        ro: Option<&'static str>,
+    ) -> NodeId {
         let props = child(el, W, "sdtPr");
         let (control, placeholder, data_bound, lock) = crate::controls::read_control(el);
         let content = child(el, W, "sdtContent");
+        let inline_typed = || {
+            matches!(self.nodes[parent.index()].kind, NodeKind::Paragraph(_))
+                && !crate::controls::deletion_locked(lock.as_deref())
+                && content.is_some()
+        };
+        // A placeholder is one paragraph. A block control that shows
+        // anything else in its place stays a whole too.
+        let shape = match block {
+            true => !placeholder || content.is_some_and(holds_one_paragraph),
+            false => inline_typed(),
+        };
+        let typed = shape
+            && self.fields.is_empty()
+            && ro.is_none()
+            && crate::controls::typed_in_place(&control, data_bound, lock.as_deref());
         let kind = NodeKind::ContentControl {
             content_start: content.map(|el| el.range().start),
             tag: props.and_then(|p| w_val(p, "tag")).map(str::to_string),
@@ -580,22 +685,30 @@ impl<'a> Importer<'a> {
             control,
             placeholder,
         };
-        let id = self.push(
-            Some(parent),
-            kind,
-            Support::ReadOnly(IN_CONTENT_CONTROL),
-            el,
-        );
-        if let Some(content) = content {
-            for c in elements(content) {
-                if block {
-                    self.block(id, c, Some(IN_CONTENT_CONTROL));
-                } else {
-                    self.inline(id, c, Some(IN_CONTENT_CONTROL));
-                }
-            }
+        let support = match typed {
+            true => Support::Editable,
+            false => Support::ReadOnly(IN_CONTENT_CONTROL),
+        };
+        self.push(Some(parent), kind, support, el)
+    }
+
+    /// A content control around cells. It keeps the cells' geometry, as
+    /// any wrapper in a row does, so the table rules treat it as one; its
+    /// cells are read as cells, editable when people type in the control.
+    fn cell_control(&mut self, row: NodeId, el: X, ro: Option<&'static str>) {
+        let id = self.control_node(row, el, true, ro);
+        let inside = match self.nodes[id.index()].support {
+            Support::Editable => None,
+            _ => Some(IN_CONTENT_CONTROL),
+        };
+        let mut cells = Vec::new();
+        for tc in child(el, W, "sdtContent").into_iter().flat_map(elements) {
+            cells.push(cell_geometry(child(tc, W, "tcPr")));
+            self.cell(id, tc, inside);
         }
-        self.close(id, content.unwrap_or(el));
+        self.nodes[id.index()].preserved_cells = Some(Arc::new(cells));
+        self.placeholder(id);
+        self.close(id, child(el, W, "sdtContent").unwrap_or(el));
     }
 
     fn drawing(&mut self, el: X) -> DrawingInfo {
@@ -795,6 +908,28 @@ impl<'a> Importer<'a> {
             }
         }
     }
+}
+
+/// Whether a content control in a row holds cells only, which the engine
+/// reads as cells. Anything else in it keeps the whole control opaque.
+fn wraps_cells(sdt: X) -> bool {
+    let mut cells = child(sdt, W, "sdtContent")
+        .into_iter()
+        .flat_map(elements)
+        .peekable();
+    cells.peek().is_some() && cells.all(|c| is(c, W, "tc"))
+}
+
+/// Whether a control's content is one paragraph, alone or in one cell.
+fn holds_one_paragraph(content: X) -> bool {
+    fn only<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+        items.next().filter(|_| items.next().is_none())
+    }
+    let Some(block) = only(elements(content)) else {
+        return false;
+    };
+    let in_cell = || only(elements(block).filter(|e| !is(*e, W, "tcPr")));
+    is(block, W, "p") || (is(block, W, "tc") && in_cell().is_some_and(|p| is(p, W, "p")))
 }
 
 pub(crate) fn grid_columns(grid: X) -> Vec<u32> {

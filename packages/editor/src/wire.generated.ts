@@ -531,6 +531,10 @@ export interface NodeFields {
    * A paragraph's text with tracked insertions shown and deletions hidden.
    */
   paragraph_text?: string | null;
+  /**
+   * This node displays part of an editable control's source placeholder.
+   */
+  placeholder_content?: boolean;
   reason?: string | null;
   support: string;
 }
@@ -839,8 +843,8 @@ export interface UnsupportedSummary {
   support: string;
 }
 /**
- * Children `at..at + removed` of `flow`, a story or table cell of `story`,
- * are now `blocks`.
+ * Children `at..at + removed` of `flow`, a story of `story`, or a table
+ * cell or content control in it, are now `blocks`.
  */
 export interface Splice {
   at: number;

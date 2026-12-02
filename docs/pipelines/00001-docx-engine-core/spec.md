@@ -34,7 +34,7 @@ Proposed: awaiting operator approval.
 - **A command on anything that is not editable is refused.** A read-only or opaque node may be removed whole, never changed inside.
 - **A place in text is a text node's ID and offsets in Unicode scalar values,** so no range can cut a character in two.
 - **Undo belongs to the editing session.** A split keeps the first half's identity. Splits and merges refuse edits that would discard protected content.
-- **Built:** typing, line breaks, splitting and merging paragraphs, removing items, replacing a range across paragraphs, bold, italic and underline, paragraph styles, lists, links, table rows and columns, pictures, tracked typing, comments and replies, filling content controls, and updating fields on command and on open.
+- **Built:** typing, line breaks, splitting and merging paragraphs, removing items, replacing a range across paragraphs, bold, italic and underline, paragraph styles, lists, links, table rows and columns, pictures, tracked typing, comments and replies, typing in plain-text and rich-text content controls, filling the other content controls, and updating fields on command and on open.
 - **A refusal settles one person's command on one document.** It is never how a merge of two people's edits is settled. The rules for that are in [00002](../00002-docx-engine-replica/spec.md).
 
 ### D3 — Tracked changes and comments are content
@@ -62,7 +62,7 @@ The source is the prototype at revision `2210c69073059d82b4bba72b1349fbbed49169c
 A git tree hash covers the bytes, name and mode of every file below a directory. The prototype's two directories have these hashes at that revision. To check this repository's side:
 
 ```bash
-git rev-parse HEAD:crates/docx-engine HEAD:fixtures
+git rev-parse 8f4ff92:crates/docx-engine 8f4ff92:fixtures
 ```
 
 The hashes change as soon as a moved file is edited here, so they describe the commit that last copied the files.

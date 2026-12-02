@@ -3,7 +3,7 @@
 // data, so the layout reads the same resolved properties the engine gives,
 // and nothing here decides how anything is drawn.
 
-import { DOMSerializer, type Mark, type Node as PMNode, Schema } from "prosemirror-model";
+import { DOMSerializer, type DOMOutputSpec, type Mark, type Node as PMNode, type ResolvedPos, Schema } from "prosemirror-model";
 import type { InspectNode, NodeId } from "./types.ts";
 
 /** The engine's view of a node, without its children. */
@@ -41,6 +41,28 @@ export const atomText = (node: InspectNode, body = false): string => {
   return children.map((child) => atomText(child, body)).join(separator);
 };
 
+const cellAttrs = (node: PMNode) => ({
+  "data-node": node.attrs.id,
+  ...(node.attrs.colspan > 1 && { colspan: node.attrs.colspan }),
+  ...(node.attrs.rowspan > 1 && { rowspan: node.attrs.rowspan }),
+});
+
+const readOnlyCellDOM = (body = false) => (node: PMNode): DOMOutputSpec =>
+  ["td", { ...cellAttrs(node), contenteditable: "false" }, atomText(node.attrs.node, body)];
+
+const inlineControlDOM = (input: boolean) => (node: PMNode): DOMOutputSpec => {
+  const attrs = { class: "inline-control", "data-node": node.attrs.id };
+  if (!input) return ["span", attrs, 0];
+  const prompt = node.attrs.prompt;
+  const label = prompt?.placeholder
+    ? [prompt.alias, atomText(prompt, true)].filter(Boolean).join(", ")
+    : "";
+  // Native composition can cross an inline span boundary. An uneditable
+  // character on each side keeps the browser inside the chosen text container.
+  const edge: DOMOutputSpec = ["span", { contenteditable: "false", "aria-hidden": "true" }, "\u200b"];
+  return ["span", { ...attrs, ...(label && { role: "group", "aria-label": label }) }, edge, ["span", { class: "control-value" }, 0], edge];
+};
+
 const atomDOM = (tag: "div" | "span", body = false) => (node: PMNode) => {
   const dom = document.createElement(tag);
   dom.dataset.node = node.attrs.id;
@@ -72,7 +94,7 @@ export const schema = new Schema({
       toDOM: (node) => ["table", { "data-node": node.attrs.id }, ["tbody", 0]],
     },
     row: {
-      content: "(cell | block_atom)*",
+      content: "(cell | read_only_cell | block_atom)*",
       attrs: { id: {}, info: {} },
       toDOM: (node) => ["tr", { "data-node": node.attrs.id }, 0],
     },
@@ -80,7 +102,31 @@ export const schema = new Schema({
       content: "block*",
       isolating: true,
       attrs: { id: {}, info: {}, column: {}, colspan: { default: 1 }, rowspan: { default: 1 } },
-      toDOM: (node) => ["td", { "data-node": node.attrs.id }, 0],
+      toDOM: (node) => ["td", cellAttrs(node), 0],
+    },
+    read_only_cell: {
+      atom: true, selectable: false,
+      attrs: { id: {}, node: {}, column: {}, colspan: {}, rowspan: {} },
+      toDOM: readOnlyCellDOM(),
+    },
+    // A content control people type in, around blocks.
+    control: {
+      group: "block",
+      content: "block*",
+      isolating: true,
+      attrs: { id: {} },
+      toDOM: (node) => ["div", { "data-node": node.attrs.id }, 0],
+    },
+    inline_control: {
+      group: "inline", inline: true, content: "(text | inline_atom)*", selectable: false,
+      attrs: { id: {}, prompt: { default: null } },
+      toDOM: inlineControlDOM(true),
+      parseDOM: [{
+        tag: "span.inline-control[data-node]",
+        getAttrs: (dom) => ({ id: dom.dataset.node }),
+        // A browser-rebuilt span still holds the noneditable edge characters outside its value.
+        contentElement: (dom) => dom.querySelector<HTMLElement>(".control-value") ?? dom,
+      }],
     },
     block_atom: { group: "block", atom: true, selectable: false, attrs: { id: {}, node: {} }, toDOM: atomDOM("div") },
     inline_atom: {
@@ -128,7 +174,13 @@ export const schema = new Schema({
 
 /** Serialize the same table and paragraph structure, with only the body text of preserved atoms. */
 export const clipboardSerializer = new DOMSerializer(
-  { ...DOMSerializer.nodesFromSchema(schema), block_atom: atomDOM("div", true), inline_atom: atomDOM("span", true) },
+  {
+    ...DOMSerializer.nodesFromSchema(schema),
+    inline_control: inlineControlDOM(false),
+    read_only_cell: readOnlyCellDOM(true),
+    block_atom: atomDOM("div", true),
+    inline_atom: atomDOM("span", true),
+  },
   DOMSerializer.marksFromSchema(schema),
 );
 
@@ -149,10 +201,23 @@ export const drawn = (node: InspectNode): boolean => node.type === "content_cont
 /** Kinds that hold nothing a reader sees: they get no position in the view. */
 export const invisibleInline = (node: InspectNode): boolean => node.type === "marker" || node.type === "field_code";
 
+/** The paragraph containing a position, including one inside an inline control. */
+export function paragraphDepth($pos: ResolvedPos): number | null {
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    if ($pos.node(depth).type === schema.nodes.paragraph) return depth;
+  }
+  return null;
+}
+
+/** Whether people type in a content control. */
+export const typedIn = (node: InspectNode): node is Extract<InspectNode, { type: "content_control" }> =>
+  node.type === "content_control" && node.support === "editable";
+
 /**
- * Builds blocks as ProseMirror nodes. Every block of a story or table cell
- * becomes one node, an atom if it is not a paragraph or table, so a
- * container's children are the engine's and a splice of them applies by index.
+ * Builds blocks as ProseMirror nodes. Every block of a story, table cell or
+ * content control people type in becomes one node, an atom if it is not a
+ * paragraph, table or such a control, so a container's children are the
+ * engine's and a splice of them applies by index.
  */
 export function blocks() {
   const { nodes, marks } = schema;
@@ -160,6 +225,13 @@ export function blocks() {
   const inline = (node: InspectNode, outer: readonly Mark[], out: PMNode[]) => {
     const kids = (m: readonly Mark[]) => node.children?.forEach((c) => inline(c, m, out));
     switch (node.type) {
+      case "content_control": {
+        if (!typedIn(node)) break;
+        const value: PMNode[] = [];
+        if (!node.placeholder) node.children?.forEach((child) => inline(child, outer, value));
+        out.push(nodes.inline_control.create({ id: node.id, prompt: value.length ? null : node }, value));
+        return;
+      }
       case "run":
         return kids(marks.run.create({ info: info(node) }).addToSet(outer));
       case "hyperlink":
@@ -192,17 +264,31 @@ export function blocks() {
         };
         return nodes.paragraph.create(attrs, content);
       }
+      case "content_control":
+        if (!typedIn(node)) break;
+        return nodes.control.create({ id: node.id }, (node.children ?? []).map(block));
       case "table": {
         const rows = (node.children ?? []).map((row) => {
           if (row.type !== "row") return block(row);
-          const cells = (row.children ?? []).map((cell) => {
-            if (cell.type !== "cell") return block(cell);
+          const cells: PMNode[] = [];
+          const add = (cell: InspectNode, readOnly: boolean) => {
+            if (cell.type !== "cell") {
+              cells.push(block(cell));
+              return;
+            }
             const { column, rows: rowspan } = node.cells[cell.id];
-            if (rowspan === 0) return null;
-            const content = (cell.children ?? []).map(block);
-            return nodes.cell.create({ id: cell.id, info: info(cell), colspan: cell.grid_span, rowspan, column }, content);
-          });
-          return nodes.row.create({ id: row.id, info: info(row) }, cells.filter((c) => c !== null));
+            if (rowspan === 0) return;
+            const attrs = { id: cell.id, colspan: cell.grid_span, rowspan, column };
+            cells.push(readOnly
+              ? nodes.read_only_cell.create({ ...attrs, node: cell })
+              : nodes.cell.create({ ...attrs, info: info(cell) }, (cell.children ?? []).map(block)));
+          };
+          for (const child of row.children ?? []) {
+            if (child.type === "content_control") {
+              for (const cell of child.children ?? []) add(cell, child.support !== "editable");
+            } else add(child, false);
+          }
+          return nodes.row.create({ id: row.id, info: info(row) }, cells);
         });
         return nodes.table.create({ id: node.id, info: info(node) }, rows);
       }

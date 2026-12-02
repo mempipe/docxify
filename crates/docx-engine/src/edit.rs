@@ -28,9 +28,9 @@ pub enum Point {
     Before { before: NodeId },
     /// Just after a node, in its parent.
     After { after: NodeId },
-    /// At the start of a paragraph, run or hyperlink.
+    /// At the start of a paragraph, run, hyperlink or editable inline content control.
     Start { start: NodeId },
-    /// At the end of a paragraph, run or hyperlink.
+    /// At the end of a paragraph, run, hyperlink or editable inline content control.
     End { end: NodeId },
 }
 
@@ -318,8 +318,8 @@ command_names! {
     SetFieldResult => "set_field_result",
 }
 
-/// Children `at..at + removed` of `flow`, a story or table cell of `story`,
-/// are now `blocks`.
+/// Children `at..at + removed` of `flow`, a story of `story`, or a table
+/// cell or content control in it, are now `blocks`.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Splice {

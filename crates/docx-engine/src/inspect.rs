@@ -62,6 +62,9 @@ pub struct NodeView<'a> {
     pub support: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
+    /// This node displays part of an editable control's source placeholder.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub placeholder_content: bool,
     /// A paragraph's text with tracked insertions shown and deletions hidden.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paragraph_text: Option<String>,
@@ -369,8 +372,13 @@ impl Document {
         // Rows and cells need their enclosing table's geometry. Inline nodes
         // need offsets from their enclosing paragraph. Siblings share both.
         let parent = self.n(first).parent;
+        let in_table = |p: &NodeId| {
+            let parent = self.n(*p);
+            matches!(parent.kind, NodeKind::Table(_) | NodeKind::Row(_))
+                || parent.preserved_cells.is_some()
+        };
         let cells = parent
-            .filter(|&p| matches!(self.n(p).kind, NodeKind::Table(_) | NodeKind::Row(_)))
+            .filter(in_table)
             .and_then(|p| self.ancestor(p, |kind| matches!(kind, NodeKind::Table(_))))
             .map(|table| self.cell_placements(table))
             .unwrap_or_default();
@@ -393,12 +401,39 @@ impl Document {
         }
     }
 
+    /// A cell's row, what holds its slot in that row, and which of that
+    /// holder's slots it is: a cell holds its own, and a content control
+    /// around cells holds one for each.
+    fn cell_owner(&self, cell: NodeId) -> (NodeId, NodeId, usize) {
+        let parent = self.n(cell).parent.expect("a cell is in a row");
+        match self.n(parent).kind {
+            NodeKind::ContentControl { .. } => {
+                let row = self
+                    .n(parent)
+                    .parent
+                    .expect("a control around cells is in a row");
+                let nth = self.n(parent).children.iter().position(|&c| c == cell);
+                (row, parent, nth.unwrap_or(0))
+            }
+            _ => (parent, cell, 0),
+        }
+    }
+
     fn cell_placements(&self, table: NodeId) -> BTreeMap<NodeId, CellPlacement> {
         let mut cells = BTreeMap::<NodeId, CellPlacement>::new();
         let mut above = BTreeMap::new();
         for row in self.rows(table) {
             let mut ongoing = BTreeMap::new();
-            for cell in self.row_geometry(row) {
+            let mut inside = BTreeMap::<NodeId, usize>::new();
+            for mut cell in self.row_geometry(row) {
+                // A content control's slots are the cells it holds, in order.
+                if matches!(self.n(cell.owner).kind, NodeKind::ContentControl { .. }) {
+                    let at = inside.entry(cell.owner).or_default();
+                    if let Some(&held) = self.n(cell.owner).children.get(*at) {
+                        cell.owner = held;
+                    }
+                    *at += 1;
+                }
                 let coverage = (cell.start, cell.span);
                 let visible = matches!(self.n(cell.owner).kind, NodeKind::Cell(_));
                 let mut rows = 1;
@@ -514,6 +549,7 @@ impl Document {
             kind: &node.kind,
             support: node.support.label(),
             reason: node.support.reason(),
+            placeholder_content: node.support.is_placeholder_content(),
             paragraph_text: None,
             offset: offsets.and_then(|o| o.get(&id).copied()),
             heading_level: None,
@@ -643,7 +679,7 @@ impl Document {
         self.descendant_ids(id).collect()
     }
 
-    fn descendant_ids(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+    pub(crate) fn descendant_ids(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
         let mut stack = vec![self.n(id).children.iter()];
         std::iter::from_fn(move || loop {
             if let Some(&next) = stack.last_mut()?.next() {
@@ -778,7 +814,7 @@ impl Document {
     }
 
     /// The nearest ancestor of a kind, `id` included.
-    fn ancestor(&self, id: NodeId, kind: fn(&NodeKind) -> bool) -> Option<NodeId> {
+    pub(crate) fn ancestor(&self, id: NodeId, kind: fn(&NodeKind) -> bool) -> Option<NodeId> {
         std::iter::successors(Some(id), |id| self.nodes[id.index()].parent)
             .find(|id| kind(&self.nodes[id.index()].kind))
     }
@@ -903,13 +939,13 @@ impl Document {
         let NodeKind::Cell(info) = &self.nodes[cell.index()].kind else {
             unreachable!("a cell");
         };
-        let row = self.nodes[cell.index()].parent.expect("a cell is in a row");
+        let (row, owner, nth) = self.cell_owner(cell);
         let table = self.nodes[row.index()].parent.expect("a row is in a table");
         let table_props = self.table_props(table);
         // The row's columns as every table reader counts them, so a cell
         // inside a content control takes its columns here too.
         let slots = self.row_geometry(row);
-        let slot = slots.iter().find(|slot| slot.owner == cell);
+        let slot = slots.iter().filter(|slot| slot.owner == owner).nth(nth);
         let (start, end) = slot.map_or((0, 0), |slot| (slot.start, slot.start + slot.span));
         let mut columns = slots.last().map_or(0, |slot| slot.start + slot.span);
         if let NodeKind::Row(row_info) = &self.nodes[row.index()].kind {
@@ -935,13 +971,14 @@ impl Document {
             },
         };
         borders.overlay(&info.props.borders);
-        // A wrapped continuation supplies its row but has no modelled cell borders.
+        // A continuation inside an opaque wrapper supplies its row but has no
+        // modelled cell borders.
         let bottom = match &self.n(terminal).kind {
             NodeKind::Cell(end) => &end.props.borders.bottom,
             _ => &info.props.borders.bottom,
         };
         borders.bottom = bottom.clone().or_else(|| {
-            if self.n(terminal).parent == self.rows(table).next_back() {
+            if Some(self.cell_owner(terminal).0) == self.rows(table).next_back() {
                 table_borders.outer.bottom.clone()
             } else {
                 table_borders.inside_h.clone()

@@ -39,13 +39,15 @@ import {
   type Transaction,
 } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, removedRevision, schema } from "./model.ts";
+import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, paragraphDepth, removedRevision, schema } from "./model.ts";
 import type { Resolution, Command, EffectiveRun, Fill, InspectNode, NodeId, Pages, Point, Settings, Splice, Style, Track } from "./types.ts";
 
 const STRUCTURE =
   "That edit adds or removes paragraphs or table parts in a way the editor cannot apply. Select text within the paragraphs you want to change.";
 const ORDER = "That edit would move text or items between places, which the engine cannot express yet.";
 const TABLE = "A table is next to this paragraph. No command joins a paragraph with a table yet.";
+const CONTROL = "A content control is next to this paragraph. Text is not joined across its edge.";
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const UNSELECTED = "Select the text to format first. Formatting the text you type next is not built yet.";
 export const UNLINKED = "Select the text to link first.";
 const UNTABLED = "Put the caret in a table cell first.";
@@ -113,7 +115,7 @@ const linkOf = (node: PMNode | null | undefined) => (node ? schema.marks.link.is
  * where they are one position, the link on either side of it.
  */
 export function linkAround($from: ResolvedPos, $to: ResolvedPos = $from): Link | null {
-  if (!$from.sameParent($to) || $from.parent.type !== schema.nodes.paragraph) return null;
+  if (!$from.sameParent($to) || !$from.parent.inlineContent) return null;
   const mark = $from.pos === $to.pos ? (linkOf($from.nodeAfter) ?? linkOf($from.nodeBefore)) : linkOf($from.nodeAfter);
   if (!mark) return null;
   // A link's content is the paragraph's children that carry its mark, side by side.
@@ -264,6 +266,18 @@ export function storySelection(all: AllSelection): Selection {
   return TextSelection.create(doc, Selection.atStart(doc).from, Selection.atEnd(doc).to);
 }
 
+/** Names the inside or outside of a control edge, including an empty control's typing position. */
+function controlPoint($pos: ResolvedPos): Point | null {
+  const control = schema.nodes.inline_control;
+  if ($pos.parent.type === control) {
+    if (!$pos.nodeBefore) return { start: $pos.parent.attrs.id };
+    if (!$pos.nodeAfter) return { end: $pos.parent.attrs.id };
+  }
+  if ($pos.nodeAfter?.type === control) return { before: $pos.nodeAfter.attrs.id };
+  if ($pos.nodeBefore?.type === control) return { after: $pos.nodeBefore.attrs.id };
+  return null;
+}
+
 /** The engine's name for a paragraph caret or the boundary of a whole story. */
 export function pointAt($pos: ResolvedPos, after = false): Point | null {
   const paragraph = $pos.parent;
@@ -271,7 +285,9 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
     if (!$pos.nodeBefore && $pos.nodeAfter) return { before: $pos.nodeAfter.attrs.id };
     if (!$pos.nodeAfter && $pos.nodeBefore) return { after: $pos.nodeBefore.attrs.id };
   }
-  if (paragraph.type !== schema.nodes.paragraph) return null;
+  if (paragraph.type !== schema.nodes.paragraph && paragraph.type !== schema.nodes.inline_control) return null;
+  const sided = controlPoint($pos);
+  if (sided) return sided;
   const [first, second] = after ? [$pos.nodeAfter, $pos.nodeBefore] : [$pos.nodeBefore, $pos.nodeAfter];
   const leaf = leafOf(first) ?? leafOf(second);
   if (leaf) {
@@ -292,6 +308,11 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
   return { after: nodeBefore.attrs.id };
 }
 
+function rangePoints($from: ResolvedPos, $to: ResolvedPos): [Point | null, Point | null] {
+  const from = pointAt($from, $from.pos !== $to.pos);
+  return [from, $from.pos === $to.pos ? from : pointAt($to)];
+}
+
 /** Build the slice shared by the plain-text and HTML clipboard writers. */
 export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) => string | undefined): Fragment {
   function displayed(node: InspectNode): InspectNode {
@@ -302,12 +323,16 @@ export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) =
   }
   const visible: PMNode[] = [];
   content.forEach((node) => {
-    if (!schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) {
-      if (fieldText && node.attrs.node) {
-        visible.push(node.type.create({ ...node.attrs, node: displayed(node.attrs.node) }, null, node.marks));
-      } else {
-        visible.push(node.isLeaf ? node : node.copy(clipboardContent(node.content, fieldText)));
-      }
+    if (schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) return;
+    if (node.type === schema.nodes.inline_control && node.attrs.prompt?.placeholder) {
+      const prompt = atomText(displayed(node.attrs.prompt), true);
+      visible.push(prompt ? node.copy(Fragment.from(schema.text(prompt))) : node);
+      return;
+    }
+    if (fieldText && node.attrs.node) {
+      visible.push(node.type.create({ ...node.attrs, node: displayed(node.attrs.node) }, null, node.marks));
+    } else {
+      visible.push(node.isLeaf ? node : node.copy(clipboardContent(node.content, fieldText)));
     }
   });
   return Fragment.fromArray(visible);
@@ -316,7 +341,7 @@ export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) =
 export const copiedText = (content: Fragment): string =>
   content.textBetween(0, content.size, "\n", (leaf) => atomText(leaf.attrs.node, true));
 
-/** Whether the selection goes beyond one paragraph, which typing cannot change. */
+/** A selection crossing inline-content parents needs an explicit range replacement. */
 function spans(state: EditorState): boolean {
   const { $from, $to, empty } = state.selection;
   return !empty && (state.selection instanceof AllSelection || !$from.sameParent($to));
@@ -355,13 +380,12 @@ export function textChange(before: PMNode, after: PMNode, caret: number): (Span 
   const { start, endA, endB } = range;
   const [$from, $to] = [before.resolve(start), before.resolve(endA)];
   const [$start, $end] = [after.resolve(start), after.resolve(endB)];
-  if (!$from.sameParent($to) || !$start.sameParent($end) || $from.parent.type !== schema.nodes.paragraph) return STRUCTURE;
+  if (!$from.sameParent($to) || !$start.sameParent($end) || !$from.parent.inlineContent) return STRUCTURE;
   const added = $start.parent.content.cut($start.parentOffset, $end.parentOffset);
   let text = true;
   added.forEach((node) => void (text &&= node.isText));
   if (!text) return ORDER;
-  const from = pointAt($from, endA > start);
-  const to = pointAt($to);
+  const [from, to] = rangePoints($from, $to);
   if (!from || !to) return STRUCTURE;
   return { from, to, at: [start, endA], text: added.textBetween(0, added.size) };
 }
@@ -515,6 +539,30 @@ export function hold(selection: Selection, session: Pick<Session, "sticky">): He
 
 const SYNC = "docx-engine-sync";
 
+/** Locate the end of an edit from the suffix it left alone. A placeholder
+ * after the edit can give way to it, which shortens that suffix by the
+ * placeholder's atoms. */
+function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, doc: PMNode): number {
+  const splitsParagraph = command.command === "split_paragraph" ||
+    (command.command === "replace_range" && command.text.includes("\n"));
+  if (splitsParagraph && $from.pos === $to.pos && $to.parent.type === schema.nodes.inline_control) {
+    // The engine splits outside the control. Its position after redraw tells
+    // which side it chose, even when the value is empty at a paragraph end.
+    const before = $to.before();
+    const stayed = doc.nodeAt(before)?.attrs.id === $to.parent.attrs.id;
+    const outside = stayed ? $to.after() : before;
+    return doc.content.size - ($to.doc.content.size - outside);
+  }
+  const suffix = doc.content.size - ($to.doc.content.size - $to.pos);
+  if (command.command === "replace_range" && !command.text) return suffix;
+  let end = suffix;
+  for (let i = $to.index(); i < $to.parent.childCount; i++) {
+    if (!$to.parent.child(i).attrs.node?.placeholder_content) break;
+    end++;
+  }
+  return end;
+}
+
 /** A copy with only node types and text: no attributes or marks. */
 function shape(node: PMNode): PMNode {
   if (node.isText) return schema.text(node.text!);
@@ -539,7 +587,7 @@ function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start:
       a += overlap;
       b += overlap;
     }
-    tr.replaceWith(start + from, start + a, fresh.content.cut(from, b));
+    tr.replace(start + from, start + a, fresh.slice(from, b));
     return;
   }
   const same = (i: number, j: number) => now.child(i).eq(want.child(j));
@@ -610,27 +658,32 @@ function relabel(tr: Transaction, fresh: PMNode, start = 0) {
   for (const change of changes) change();
 }
 
-/** The story, or the table cell in it, a splice names, and where its content starts. */
+/** The story, or the table cell or content control in it, a splice names, and where its content starts. */
 function container(doc: PMNode, story: NodeId, flow: NodeId): Located | null {
   if (flow === story) return { node: doc, pos: 0 };
+  const { table, row, cell, control } = schema.nodes;
   let found: Located | null = null;
   doc.descendants((node, pos) => {
     if (found) return false;
-    if (node.type === schema.nodes.cell && node.attrs.id === flow) found = { node, pos: pos + 1 };
-    return node.type === schema.nodes.table || node.type === schema.nodes.row || node.type === schema.nodes.cell;
+    if ((node.type === cell || node.type === control) && node.attrs.id === flow) found = { node, pos: pos + 1 };
+    return node.type === table || node.type === row || node.type === cell || node.type === control;
   });
   return found;
 }
 
 /** Where `point` is in `paragraph`, whose content starts at `start`. */
 export function inParagraph(paragraph: PMNode, start: number, point: Point, session: Pick<Session, "inspectNode">): number | null {
-  if ("start" in point) return start;
-  if ("end" in point) return start + paragraph.content.size;
+  if ("start" in point && point.start === paragraph.attrs.id) return start;
+  if ("end" in point && point.end === paragraph.attrs.id) return start + paragraph.content.size;
   let at: number | null = null;
   let left = "node" in point ? point.offset : 0;
-  paragraph.forEach((child, offset) => {
+  paragraph.descendants((child, offset) => {
     if (at !== null) return;
-    if ("node" in point) {
+    if ("start" in point && child.attrs.id === point.start) {
+      at = start + offset + 1;
+    } else if ("end" in point && child.attrs.id === point.end) {
+      at = start + offset + child.nodeSize - 1;
+    } else if ("node" in point) {
       if (leafOf(child) !== point.node) return;
       const chars = [...child.text!];
       if (left <= chars.length) at = start + offset + chars.slice(0, left).join("").length;
@@ -641,13 +694,16 @@ export function inParagraph(paragraph: PMNode, start: number, point: Point, sess
       at = start + offset;
     }
   });
-  if (at !== null || ("node" in point && point.offset !== 0)) return at;
+  if ("start" in point || "end" in point || at !== null || ("node" in point && point.offset !== 0)) return at;
 
   // An empty text leaf, field delimiter or bookmark can sit at a visible edge.
-  // Walk the source in order, counting only children the paragraph actually drew.
+  // Walk the source in order. A marker inside a control and one just outside
+  // it can adjoin the same text leaf on different sides of the control edge.
   const target = "node" in point ? point.node : "after" in point ? point.after : point.before;
-  const ends = new Map<NodeId, number>();
-  paragraph.forEach((child, offset) => ends.set(leafOf(child) ?? child.attrs.id, start + offset + child.nodeSize));
+  const drawn = new Map<NodeId, Located>();
+  paragraph.descendants((node, offset) => {
+    drawn.set(leafOf(node) ?? node.attrs.id, { node, pos: start + offset });
+  });
   let edge = start;
   const find = (node: InspectNode): boolean => {
     if (node.id === target) {
@@ -655,9 +711,13 @@ export function inParagraph(paragraph: PMNode, start: number, point: Point, sess
         ? node.type === "text" && node.support === "editable" && node.text === ""
         : invisibleInline(node);
     }
-    const end = ends.get(node.id);
-    if (end === undefined) return node.children?.some(find) ?? false;
-    edge = end;
+    const visible = drawn.get(node.id);
+    if (!visible) return node.children?.some(find) ?? false;
+    if (!visible.node.isLeaf) {
+      edge = visible.pos + 1;
+      if (node.children?.some(find)) return true;
+    }
+    edge = visible.pos + visible.node.nodeSize;
     return false;
   };
   return find(session.inspectNode(paragraph.attrs.id)) ? edge : null;
@@ -683,6 +743,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   // The last document the engine agrees with. Edits made while an IME is
   // composing are committed against it when the composition ends.
   let synced = buildDoc(story);
+  let composingOver: EditorState | null = null;
 
   /** Replaces what differs from the session's story, and places the caret at `select` if given. */
   const redraw: Redraw = (select) => {
@@ -763,6 +824,25 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     return true;
   };
 
+  const placeCaret = (at: number) => {
+    const { doc } = view.state;
+    const pos = Math.max(0, Math.min(at, doc.content.size));
+    view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(pos))).scrollIntoView());
+  };
+
+  const insert = (command: Command, $from: ResolvedPos, $to: ResolvedPos, media?: Uint8Array) => {
+    if (!untracked()) return;
+    // A surviving control edge inside the selection changes the size of the suffix.
+    const crossesControl = !$from.sameParent($to) &&
+      ($from.parent.type === schema.nodes.inline_control || $to.parent.type === schema.nodes.inline_control);
+    const start = crossesControl && pointAt($from, true);
+    const token = start && session.sticky(start);
+    if (!apply([command], undefined, media)) return;
+    const caret = token && session.resolve(token);
+    const pos = caret ? position(caret.paragraph, caret.point) : null;
+    placeCaret(pos ?? replacementEnd(command, $from, $to, view.state.doc));
+  };
+
   /**
    * Replaces the selection, or `start` to `stop`, with text whose line feeds
    * start paragraphs. Text typed over a selection takes the formatting of its
@@ -771,13 +851,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
    */
   const replace = (state: EditorState, text: string, start = state.selection.from, stop = state.selection.to): boolean => {
     const [$from, $to] = [state.doc.resolve(start), state.doc.resolve(stop)];
-    const from = pointAt($from, start !== stop);
-    const to = pointAt($to);
+    const [from, to] = rangePoints($from, $to);
     if (!from || !to) return false;
-    const lines = text.split("\n");
-    // Each line feed closes one paragraph and opens the next.
-    const end = $from.pos + lines.reduce((n, line) => n + line.length, 0) + 2 * (lines.length - 1);
-    run({ command: "replace_range", from, to, text }, end);
+    insert({ command: "replace_range", from, to, text }, $from, $to);
     return true;
   };
 
@@ -838,13 +914,16 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     (by: 1 | -1): PMCommand =>
     (state) => {
       const { $from, $to, from: start, to: end, empty } = state.selection;
+      const depth = paragraphDepth($from);
+      if (empty && (depth === null || start !== $from.start(depth))) return false;
+      if (!empty && depth !== null && end <= $from.end(depth)) return false;
       let listed = false;
       state.doc.nodesBetween(start, end, (node) => {
         if (node.type !== schema.nodes.paragraph) return true;
         listed ||= listOf(node) !== null;
         return false;
       });
-      if (!listed || !(spans(state) || (empty && $from.parentOffset === 0))) return false;
+      if (!listed) return false;
       const from = pointAt($from, true);
       const to = pointAt($to);
       if (from && to) run({ command: "change_list_level", from, to, by });
@@ -871,9 +950,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   const comment =
     (text: string, by: Track): PMCommand =>
     (state) => {
-      const { $from, $to, empty } = state.selection;
-      const from = pointAt($from, !empty);
-      const to = pointAt($to);
+      const { $from, $to } = state.selection;
+      const [from, to] = rangePoints($from, $to);
       if (from && to) return apply([{ command: "add_comment", from, to, text, by }]);
       events.refused(UNPLACED);
       return false;
@@ -920,8 +998,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (!untracked()) return true;
       const selection = TextSelection.create(state.doc, range.anchor, range.head);
       const { $from, $to, empty } = selection;
-      const from = pointAt($from, !empty);
-      const to = pointAt($to);
+      const [from, to] = rangePoints($from, $to);
       if (!from || !to) {
         events.refused(UNPLACED);
         return true;
@@ -933,10 +1010,11 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         events.refused(explain(e));
         return true;
       }
-      const insert: Command = { command: "insert_picture", at: from, ...(empty ? {} : { to }), media, width_emu, height_emu };
-      // A picture is one atom wide. A selection that is no longer the range
-      // is where the person works now, so it stays.
-      apply([insert], selection.eq(state.selection) ? $from.pos + 1 : undefined, bytes);
+      const command: Command = { command: "insert_picture", at: from, ...(empty ? {} : { to }), media, width_emu, height_emu };
+      // A selection that is no longer the range is where the person works
+      // now, so it stays.
+      if (selection.eq(state.selection)) insert(command, $from, $to, bytes);
+      else apply([command], undefined, bytes);
       return true;
     };
 
@@ -956,30 +1034,30 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const author = session.tracking!;
     const [$from, $to] = [before.resolve(at[0]), before.resolve(at[1])];
     const date = dated(author, [$from.nodeBefore, $to.nodeAfter, $from.nodeAfter, $to.nodeBefore]);
-    // Nothing after the range changes, so its distance from the end holds.
-    const tail = before.content.size - at[1];
+    const command: Command = { command: "replace_range", from, to, text, track: { author, date } };
     try {
-      session.apply([{ command: "replace_range", from, to, text, track: { author, date } }]);
+      session.apply([command]);
     } catch (e) {
       events.refused(explain(e));
       if (!view.state.doc.eq(synced)) redraw();
       return;
     }
     session.record(editor);
-    const { doc } = view.state;
-    const caret = Math.max(0, Math.min(back ? at[0] : doc.content.size - tail, doc.content.size));
-    view.dispatch(view.state.tr.setSelection(Selection.near(doc.resolve(caret))).scrollIntoView());
+    const pos = back ? at[0] : replacementEnd(command, $from, $to, view.state.doc);
+    placeCaret(pos);
   };
 
   /** Replaces `from`..`to` of the view with `text` as a tracked change, if the engine has names for both ends. */
   const typed = (from: number, to: number, text: string, back = false): boolean => {
     const { doc } = view.state;
-    const start = pointAt(doc.resolve(from), from !== to);
-    const end = pointAt(doc.resolve(to));
+    const [start, end] = rangePoints(doc.resolve(from), doc.resolve(to));
     if (!start || !end) return false;
     track(doc, { from: start, to: end, at: [from, to] }, text, back);
     return true;
   };
+
+  const replaceInput = (from: number, to: number, text: string, back = false) =>
+    session.tracking ? typed(from, to, text, back) : replace(view.state, text, from, to);
 
   /** Backspace, or Delete going `forward`: deletes the selection, or what is beside the caret, as a tracked change. */
   const erase =
@@ -1041,6 +1119,36 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return erase(forward)(state, dispatch, view);
     };
 
+  const controlArrow = (step: -1 | 1, extend = false): PMCommand => (state) => {
+    const { $head, empty, anchor } = state.selection;
+    if (!empty && !extend) return false;
+    const next = step < 0 ? $head.nodeBefore : $head.nodeAfter;
+    if (next?.type !== schema.nodes.inline_control && !(next === null && $head.parent.type === schema.nodes.inline_control)) return false;
+    const pos = $head.pos + step;
+    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, extend ? anchor : pos, pos)).scrollIntoView());
+    return true;
+  };
+  const deleteInlineControl = (forward: boolean): PMCommand => (state) => {
+    const { $head, empty } = state.selection;
+    if (!empty) return false;
+    const inside = $head.parent.type === schema.nodes.inline_control;
+    const adjacent = forward ? $head.nodeAfter : $head.nodeBefore;
+    if (inside && adjacent?.isText) {
+      const value = $head.parent.textBetween(0, $head.parent.content.size, undefined, "￼");
+      const cluster = graphemes.segment(value).containing($head.parentOffset - (forward ? 0 : 1))!;
+      const edge = $head.start() + cluster.index + (forward ? cluster.segment.length : 0);
+      const from = Math.min(edge, $head.pos), to = Math.max(edge, $head.pos);
+      return replaceInput(from, to, "", !forward);
+    }
+    if (inside && adjacent !== null) return false;
+    if (inside && $head.parent.content.size) return controlArrow(forward ? 1 : -1)(state);
+    if (!inside && adjacent?.type !== schema.nodes.inline_control) return false;
+    if (!inside && adjacent!.content.size) return controlArrow(forward ? 1 : -1)(state);
+    const start = inside ? $head.before() : forward ? $head.pos : $head.pos - adjacent!.nodeSize;
+    const control = inside ? $head.parent : adjacent!;
+    return replaceInput(start, start + control.nodeSize, "", !forward);
+  };
+
   /** The keys below, while Track Changes is on. */
   const whileTracking = (command: PMCommand): PMCommand => (state, dispatch, view) =>
     !!session.tracking && command(state, dispatch, view);
@@ -1074,6 +1182,10 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     view.updateState(next);
     synced = next.doc;
     session.record(editor);
+    // The engine answers a change by drawing what it changed. Where it drew
+    // nothing, it changed nothing, and the view goes back to what it holds.
+    if (change && view.state === next) redraw();
+
   };
 
   /** Enter and Shift+Enter: split the paragraph, or break the line, at the caret. */
@@ -1092,13 +1204,12 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         const { $from, $to } = state.selection;
         const from = pointAt($from, true);
         const to = pointAt($to);
-        if (from && to) run({ command: "insert_break", at: from, to }, $from.pos + 1);
+        if (from && to) insert({ command: "insert_break", at: from, to }, $from, $to);
         return true;
       }
       const { $from } = view.state.selection;
       const at = pointAt($from);
-      // A split closes one paragraph and opens another; a break is one atom wide.
-      if (at) run({ command, at }, $from.pos + (command === "split_paragraph" ? 2 : 1));
+      if (at) insert({ command, at }, $from, $from);
       return true;
     };
 
@@ -1122,6 +1233,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (neighbour.type === schema.nodes.block_atom) {
         // An atom nothing of which is drawn, such as a section's properties, is not removed unseen.
         if (drawn(neighbour.attrs.node)) run({ command: "remove_node", node: neighbour.attrs.id });
+      } else if (neighbour.type === schema.nodes.control) {
+        events.refused(CONTROL);
       } else if (neighbour.type !== schema.nodes.paragraph) {
         events.refused(TABLE);
       } else if (forward) {
@@ -1137,6 +1250,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     state: EditorState.create({
       doc: synced,
       plugins: [
+        keymap({ ArrowLeft: controlArrow(-1), ArrowRight: controlArrow(1),
+          "Shift-ArrowLeft": controlArrow(-1, true), "Shift-ArrowRight": controlArrow(1, true) }),
         keymap(
           Object.fromEntries(
             Object.entries({
@@ -1178,6 +1293,17 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         ...(options.plugins ?? []),
       ],
     }),
+    handleKeyDown(view, event) {
+      const forward = event.key === "Delete";
+      if (!forward && event.key !== "Backspace") return false;
+      const { $head } = view.state.selection;
+      const modified = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+      if (modified && session.tracking) return false;
+      // Inside text, the native word or line command supplies its range in beforeinput.
+      // Beside a control, ProseMirror would delete the entire node for an unhandled key.
+      if ($head.parent.type === schema.nodes.inline_control && (event.altKey || event.ctrlKey || event.metaKey)) return false;
+      return deleteInlineControl(forward)(view.state);
+    },
     // A tab is an OOXML element, not text, so a pasted one becomes a space, and
     // characters XML cannot hold are dropped.
     handlePaste(view, event) {
@@ -1234,13 +1360,16 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         }
         if (!event.cancelable || event.isComposing || view.composing) return false;
 
-        let { from, to, empty } = view.state.selection;
-        const deleting = inputType === "deleteContentBackward" || inputType === "deleteContentForward";
+        const selection = view.state.selection;
+        let { from, to } = selection;
+        const characterDeletion = inputType === "deleteContentBackward" || inputType === "deleteContentForward";
+        const deleting = characterDeletion || /^delete(Word|SoftLine|HardLine)(Backward|Forward)$/.test(inputType);
         let text = "";
         if (deleting) {
-          if (!session.tracking) return false;
+          if (session.tracking && !characterDeletion) return false;
         } else {
-          if (empty || (inputType !== "insertText" && inputType !== "insertReplacementText")) return false;
+          if (selection.empty && !controlPoint(selection.$head)) return false;
+          if (inputType !== "insertText" && inputType !== "insertReplacementText") return false;
           const data = event.data ?? event.dataTransfer?.getData("text/plain");
           if (!data) return false;
           text = data;
@@ -1248,20 +1377,55 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
         // Plain typing replaces the selection whole, even if every letter is
         // identical. For a correction or deletion the browser names its target.
-        if (inputType !== "insertText") {
+        const nativeDeletion = deleting && !session.tracking;
+        if (inputType !== "insertText" && (!nativeDeletion || selection.empty)) {
           const [range] = event.getTargetRanges();
           if (!range) return false;
-          from = view.posAtDOM(range.startContainer, range.startOffset);
-          to = view.posAtDOM(range.endContainer, range.endOffset);
+          // The native range can put the caret just outside a control it would empty.
+          if (!nativeDeletion || inputType.endsWith("Backward"))
+            from = view.posAtDOM(range.startContainer, range.startOffset);
+          if (!nativeDeletion || inputType.endsWith("Forward"))
+            to = view.posAtDOM(range.endContainer, range.endOffset);
+        }
+        if (nativeDeletion) {
+          const inControl = (pos: number) => view.state.doc.resolve(pos).parent.type === schema.nodes.inline_control;
+          if (!inControl(from) && !inControl(to)) return false;
         }
         event.preventDefault();
-        const handled = session.tracking
-          ? typed(from, to, text, inputType === "deleteContentBackward")
-          : replace(view.state, text, from, to);
+        const handled = replaceInput(from, to, text, inputType === "deleteContentBackward");
         if (!handled) events.refused(STRUCTURE);
         return true;
       },
-      compositionend(view) {
+      compositionstart(view) {
+        const { state } = view;
+        const { from, to, empty } = state.selection;
+        if (empty) return false;
+        // Compose at the original start. Removing a selection across a control
+        // can leave its closing edge between that position and the remaining text.
+        const tr = state.tr.deleteRange(from, to);
+        const caret = Selection.near(tr.doc.resolve(tr.mapping.map(from, -1)));
+        if (!(caret instanceof TextSelection)) {
+          events.refused(STRUCTURE);
+          view.dom.blur();
+          return true;
+        }
+        // Only the input view changes until the engine replaces the range on commit.
+        composingOver = state;
+        view.updateState(state.apply(tr.setSelection(caret)));
+        return false;
+      },
+      compositionend(view, event) {
+        if (composingOver) {
+          const before = composingOver;
+          composingOver = null;
+          view.updateState(before);
+          // ProseMirror clears its composing flag after this handler. The normal
+          // replacement can then publish its final caret to collaborators.
+          if (event.data) queueMicrotask(() => {
+            const { from, to } = before.selection;
+            if (!replaceInput(from, to, event.data)) events.refused(STRUCTURE);
+          });
+        }
         // ProseMirror reads the composed text after this event.
         setTimeout(() => {
           if (view.composing) return;

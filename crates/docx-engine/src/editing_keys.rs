@@ -14,13 +14,21 @@ pub(super) const DELETION: &str = "deletion";
 
 pub(super) const STYLE: &str = "style";
 pub(super) const NUMBERING: &str = "numbering";
+pub(super) const PLAIN_BOLD: &str = "plain-b";
+pub(super) const PLAIN_ITALIC: &str = "plain-i";
+pub(super) const PLAIN_UNDERLINE: &str = "plain-u";
 pub(super) const LINK: &str = "link";
 /// A stated empty target removes the source link. Absence keeps it.
 pub(super) const UNLINKED: &str = "";
 
 /// Shared editing state understood by the reader and writer.
-pub const FORMAT: &str = "docx-engine.yrs/9";
+pub const FORMAT: &str = "docx-engine.yrs/19";
 pub(super) const MEDIA: &str = "media/";
+pub(crate) const CONTROL_START: &str = "sdt-start";
+pub(crate) const CONTROL_END: &str = "sdt-end";
+pub(crate) const CONTROL_OWNER: &str = "sdt";
+pub(crate) const CONTROL_PAIR_PREFIX: &str = "sdt/";
+pub(super) const REMOVED_CONTROL: &str = "sdt-removed/";
 pub(super) const CONTROL: &str = "control/";
 pub(super) const FIELD: &str = "field/";
 pub(super) const UPDATE_FIELDS: &str = "settings/updateFields";

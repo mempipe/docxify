@@ -668,3 +668,22 @@ test("an insertion an edit made is text to edit, drawn as inserted, and a deleti
   const anchor = paragraph.inlines.find((i) => i.kind === "anchor");
   assert.equal(anchor?.kind === "anchor" && anchor.removed.revision.change, "del");
 });
+
+test("a read-only wrapped merge start draws both rows without a typing position", () => {
+  const paragraph = {
+    type: "paragraph", id: "p", effective: PROPS, mark: {},
+    children: [{ type: "run", id: "run", effective: {}, children: [{ type: "text", id: "text", support: "read_only", text: "Locked" }] }],
+  };
+  const cell = { type: "cell", id: "head", grid_span: 1, margins_twips: { left: 0, right: 0, top: 0, bottom: 0 }, children: [paragraph] };
+  const wrapper = { type: "content_control", id: "wrap", support: "read_only", control: { type: "rich_text" }, children: [cell] };
+  const table = {
+    type: "table", id: "table", grid: [2000], cells: { head: { column: 0, rows: 2 }, tail: { column: 0, rows: 0 } },
+    children: [{ type: "row", id: "first", children: [wrapper] }, { type: "row", id: "second", children: [{ ...cell, id: "tail" }] }],
+  };
+  const doc = buildDoc({ children: [table] } as unknown as InspectNode);
+  const [layout] = blocks.fromDoc(doc) as Table[];
+  assert.deepEqual(layout.rows.map(row => row.cells.map(c => [c.column, c.rowspan])), [[[0, 2]], []]);
+  const [locked] = layout.rows[0].cells[0].blocks as Paragraph[];
+  assert.equal(locked.start, null);
+  assert.equal(locked.inlines.map(i => i.kind === "text" && i.text).join(""), "Locked");
+});

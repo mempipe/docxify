@@ -139,9 +139,9 @@ fn the_engine_reports_the_fill_as_it_does_an_edit() {
     let command = fill(&doc, "Start date", Fill::Date("2026-01-02".into()));
     edit(&mut doc, command);
 
-    // What a fill makes stays out of other commands' reach, as the
-    // control's content did.
-    let text = text_node(&doc, "Ada");
+    // What a form fill makes stays out of other commands' reach, as the
+    // control's content did. A text control's content is typed in.
+    let text = text_node(&doc, "Friday, January 2, 2026");
     let refused = doc.run(Command::ReplaceText {
         node: text,
         range: None,
@@ -150,6 +150,15 @@ fn the_engine_reports_the_fill_as_it_does_an_edit() {
     assert!(
         matches!(refused, Err(SessionError::Edit(EditError::ReadOnly { .. }))),
         "{refused:?}"
+    );
+    let text = text_node(&doc, "Ada");
+    edit(
+        &mut doc,
+        Command::ReplaceText {
+            node: text,
+            range: None,
+            text: "Bob".into(),
+        },
     );
 
     // A filled control fills again, its run formatted like the last fill.
@@ -242,12 +251,6 @@ fn a_fill_refuses_what_a_form_would_not_allow() {
             ..
         }))
     ));
-    // A control inside another is as read-only as the rest of its content.
-    let command = fill(&doc, "Signature", text("Ada"));
-    assert!(matches!(
-        doc.run(command),
-        Err(SessionError::Edit(EditError::ReadOnly { .. }))
-    ));
     let paragraph = paragraph_with(&doc, "A form");
     let refused = doc.run(Command::FillContentControl {
         control: paragraph,
@@ -262,6 +265,14 @@ fn a_fill_refuses_what_a_form_would_not_allow() {
     );
     assert!(doc.dirty_parts().is_empty());
     assert_eq!(stories(&doc), stories(&Document::open(&base).unwrap()));
+    // A control inside one people type in is filled like any other.
+    let command = fill(&doc, "Signature", text("Ada"));
+    edit(&mut doc, command);
+    assert!(
+        texts(&doc).contains(&"Signed: Ada".to_string()),
+        "{:?}",
+        texts(&doc)
+    );
 }
 
 #[test]

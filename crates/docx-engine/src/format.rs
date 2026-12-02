@@ -325,16 +325,33 @@ impl Document {
         scope
     }
 
-    fn declare_content_scope(&self, id: NodeId, scope: &mut Scope) {
+    fn control_content_tag(&self, id: NodeId) -> Option<&str> {
         let node = self.n(id);
-        if let NodeKind::ContentControl {
+        let NodeKind::ContentControl {
             content_start: Some(start),
             ..
         } = node.kind
-        {
-            let text = self.story_text(node);
-            let end = tag_end(text, start).expect("parsed control content tag");
-            scope.declare(&text[start..end]);
+        else {
+            return None;
+        };
+        let text = self.story_text(node);
+        let end = tag_end(text, start).expect("parsed control content tag");
+        Some(&text[start..end])
+    }
+
+    fn declare_content_scope(&self, id: NodeId, scope: &mut Scope) {
+        if let Some(tag) = self.control_content_tag(id) {
+            scope.declare(tag);
+        }
+    }
+
+    pub(crate) fn word_child_name(&self, parent: NodeId, local: &str) -> String {
+        let Some(tag) = self.control_content_tag(parent) else {
+            return self.w_name(parent, local);
+        };
+        match qname(tag).split_once(':') {
+            Some((prefix, _)) => format!("{prefix}:{local}"),
+            None => local.to_owned(),
         }
     }
 
@@ -467,9 +484,61 @@ impl Document {
                 ..RunInfo::default()
             }),
         );
-        let name = self.w_name(run, "rPr");
+        self.formatted_properties(run, self.properties(run, "rPr")?, change, Some(&styled))
+    }
+
+    pub(crate) fn with_entry_format(
+        &self,
+        owner: NodeId,
+        name: &str,
+        order: &[&str],
+        props: &str,
+        change: Format,
+    ) -> Result<String, EditError> {
+        let scope = self.scope(owner);
+        let open = tag_end(props, 0).unwrap_or(0);
+        let inside = scope.within(&props[..open]);
+        let rpr = child(props, &scope, "rPr")
+            .map_err(|e| e.on(owner))?
+            .unwrap_or_default();
+        let rpr = self.formatted_properties(owner, inside.carried_to(&scope, rpr), change, None)?;
+        rewrite(
+            props,
+            &scope,
+            &self.w_name(owner, name),
+            order,
+            &["rPr"],
+            vec![rpr],
+        )
+        .map_err(|e| e.on(owner))
+    }
+
+    pub(crate) fn format_paragraph_mark(
+        &mut self,
+        paragraph: NodeId,
+        change: Format,
+    ) -> Result<(), EditError> {
+        let current = self.properties(paragraph, "pPr")?;
+        let props = self.with_entry_format(paragraph, "pPr", &PPR_ORDER, &current, change)?;
+        self.replace_properties(
+            paragraph,
+            "pPr",
+            &props,
+            |e| w_local(e) == Some("rPr"),
+            "only the paragraph mark's entry format can change this way",
+        )
+    }
+
+    fn formatted_properties(
+        &self,
+        owner: NodeId,
+        mut rpr: String,
+        change: Format,
+        inherited: Option<&RunProps>,
+    ) -> Result<String, EditError> {
+        let name = self.w_name(owner, "rPr");
         let prefix = name.strip_suffix("rPr").unwrap_or_default();
-        let val = self.w_attr_name(run, "val");
+        let val = self.w_attr_name(owner, "val");
         let toggle = |on: bool, names: &[&str]| -> Vec<String> {
             names
                 .iter()
@@ -479,30 +548,30 @@ impl Document {
                 })
                 .collect()
         };
-        let scope = &self.scope(run);
-        let mut rpr = self.properties(run, "rPr")?;
+        let scope = &self.scope(owner);
         let mut set = |names: &[&str], set: Option<Vec<String>>| {
             let set = set.unwrap_or_default();
-            rpr = rewrite(&rpr, scope, &name, &ORDER, names, set).map_err(|e| e.on(run))?;
+            rpr = rewrite(&rpr, scope, &name, &ORDER, names, set).map_err(|e| e.on(owner))?;
             Ok::<_, EditError>(())
         };
         if let Some(on) = change.bold {
             set(
                 &BOLD,
-                (on != styled.bold.unwrap_or(false)).then(|| toggle(on, &BOLD)),
+                (inherited.map(|p| p.bold.unwrap_or(false)) != Some(on)).then(|| toggle(on, &BOLD)),
             )?;
         }
         if let Some(on) = change.italic {
             set(
                 &ITALIC,
-                (on != styled.italic.unwrap_or(false)).then(|| toggle(on, &ITALIC)),
+                (inherited.map(|p| p.italic.unwrap_or(false)) != Some(on))
+                    .then(|| toggle(on, &ITALIC)),
             )?;
         }
         if let Some(on) = change.underline {
             let value = if on { "single" } else { "none" };
             set(
                 &UNDERLINE,
-                (on != underlined(&styled))
+                (inherited.map(underlined) != Some(on))
                     .then(|| vec![format!("<{prefix}u {val}=\"{value}\"/>")]),
             )?;
         }

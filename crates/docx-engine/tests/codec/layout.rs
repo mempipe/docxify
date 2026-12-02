@@ -799,9 +799,17 @@ fn a_vertical_merge_uses_the_stated_bottom_border_of_its_terminal_cell() {
             Value::Null,
         ),
         (continuation(""), json!(12)),
+        // A content control around the cell leaves it a cell.
         (
             format!(
                 "<w:sdt><w:sdtPr/><w:sdtContent>{}</w:sdtContent></w:sdt>",
+                continuation("")
+            ),
+            json!(12),
+        ),
+        (
+            format!(
+                r#"<w:customXml w:element="x">{}</w:customXml>"#,
                 continuation("")
             ),
             json!(4),

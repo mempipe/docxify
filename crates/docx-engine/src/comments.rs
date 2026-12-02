@@ -416,13 +416,14 @@ impl Document {
     pub(crate) fn loose_comment_marks(
         &mut self,
         container: NodeId,
+        reference_parent: NodeId,
         comment: u32,
         end: bool,
-    ) -> Vec<NodeId> {
+    ) -> (NodeId, Option<NodeId>) {
         let story = self.n(container).story;
-        let id = self.w_attr_name(container, "id");
-        let marker = |doc: &mut Self, local: &str| {
-            let element = doc.w_name(container, local);
+        let marker = |doc: &mut Self, container, local: &str| {
+            let id = doc.content_scope(container).attribute(W, "w", "id");
+            let element = doc.word_child_name(container, local);
             let made = Made {
                 head: format!("<{element} {id}=\"{comment}\"/>"),
                 tail: String::new(),
@@ -437,16 +438,16 @@ impl Document {
         };
         let first = marker(
             self,
+            container,
             if end {
                 "commentRangeEnd"
             } else {
                 "commentRangeStart"
             },
         );
-        let mut nodes = vec![first];
-        if end {
-            let reference = marker(self, "commentReference");
-            let name = self.w_name(container, "r");
+        let reference_run = end.then(|| {
+            let reference = marker(self, reference_parent, "commentReference");
+            let name = self.word_child_name(reference_parent, "r");
             let made = Made {
                 head: format!("<{name}>"),
                 tail: format!("</{name}>"),
@@ -459,9 +460,9 @@ impl Document {
                 story,
             );
             self.attach(reference, run, 0);
-            nodes.push(run);
-        }
-        nodes
+            run
+        });
+        (first, reference_run)
     }
 }
 

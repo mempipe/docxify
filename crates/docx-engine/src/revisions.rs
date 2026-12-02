@@ -62,9 +62,8 @@ impl Document {
             && self.head(id).contains(REVISION_ID)
     }
 
-    /// ` w:id="…" w:author="…" w:date="…"`, with the prefix `near` uses.
-    fn revision_attributes(&self, near: NodeId, track: &Track) -> String {
-        let (declaration, prefix) = self.w_attr_prefix(near);
+    /// ` w:id="…" w:author="…" w:date="…"`, qualified for their destination.
+    fn revision_attributes((declaration, prefix): (String, String), track: &Track) -> String {
         format!(
             " {declaration}{prefix}:id=\"{REVISION_ID}\" {prefix}:author=\"{}\" {prefix}:date=\"{}\"",
             escape_attr(&track.author),
@@ -73,9 +72,13 @@ impl Document {
     }
 
     pub(crate) fn make_revision(&mut self, near: NodeId, change: Change, track: &Track) -> NodeId {
-        let name = self.w_name(near, change.local());
+        let scope = self.content_scope(near);
+        let name = self.word_child_name(near, change.local());
         let made = Made {
-            head: format!("<{name}{}>", self.revision_attributes(near, track)),
+            head: format!(
+                "<{name}{}>",
+                Self::revision_attributes(scope.attribute_prefix(W, "w"), track)
+            ),
             tail: format!("</{name}>"),
             like: None,
         };
@@ -111,7 +114,10 @@ impl Document {
             if let Some(track) = track {
                 check_track(track)?;
                 let name = self.w_name(id, change.local());
-                let mark = format!("<{name}{}/>", self.revision_attributes(id, track));
+                let mark = format!(
+                    "<{name}{}/>",
+                    Self::revision_attributes(self.w_attr_prefix(id), track)
+                );
                 set.push(scope.carried_to(&owner, &mark));
             }
         }

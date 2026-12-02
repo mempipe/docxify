@@ -79,10 +79,11 @@ impl Document {
     /// A new, empty link to `target`: a bookmark's name after `#`, or a URL
     /// through a relationship export adds.
     pub(crate) fn make_link(&mut self, near: NodeId, target: &str) -> Result<NodeId, EditError> {
-        let name = self.w_name(near, "hyperlink");
+        let scope = self.content_scope(near);
+        let name = self.word_child_name(near, "hyperlink");
         let (info, head) = match target.strip_prefix('#') {
             Some(anchor) => {
-                let attr = self.w_attr_name(near, "anchor");
+                let attr = scope.attribute(W, "w", "anchor");
                 let head = format!("<{name} {attr}=\"{}\">", escape_attr(anchor));
                 let info = HyperlinkInfo {
                     anchor: Some(anchor.to_string()),
@@ -93,10 +94,7 @@ impl Document {
             None => {
                 self.check_link_id(near, target)?;
                 let id = link_id(target);
-                let head = format!(
-                    "<{name} {}=\"{id}\">",
-                    self.scope(near).attribute(R, "r", "id")
-                );
+                let head = format!("<{name} {}=\"{id}\">", scope.attribute(R, "r", "id"));
                 let info = HyperlinkInfo {
                     relationship: Some(id),
                     target: Some(target.to_string()),

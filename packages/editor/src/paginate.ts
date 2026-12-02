@@ -30,7 +30,7 @@ import type { Border, Edges, NodeId, Section, StoryRef } from "./types.ts";
 /** Something drawn on a page. Lengths are points from the page's top left. */
 export type Fragment =
   | { kind: "line"; story: NodeId | null; paragraph: Paragraph; line: Line; x: number; y: number }
-  | { kind: "cell"; x: number; y: number; width: number; height: number; borders: Edges<Border>; shading?: string }
+  | { kind: "cell"; readOnly?: boolean; x: number; y: number; width: number; height: number; borders: Edges<Border>; shading?: string }
   | { kind: "rule"; x: number; y: number; width: number }
   | { kind: "image"; x: number; y: number; width: number; height: number; image: Image; behind: boolean };
 
@@ -915,8 +915,8 @@ export class Paginator {
     for (const c of group.cells) {
       const top = y + offsets[c.row];
       const height = offsets[Math.min(c.row + c.rows, group.heights.length)] - offsets[c.row];
-      const { margins, valign, borders, shading } = c.cell;
-      fragments.push({ kind: "cell", x: x + c.x, y: top, width: c.width, height, borders, shading });
+      const { margins, valign, borders, shading, readOnly } = c.cell;
+      fragments.push({ kind: "cell", x: x + c.x, y: top, width: c.width, height, borders, shading, readOnly });
       const free = Math.max(0, height - margins.top - margins.bottom - c.stack.height);
       const contentX = x + c.x + margins.left;
       const contentY = top + margins.top + (valign === "center" ? free / 2 : valign === "bottom" ? free : 0);

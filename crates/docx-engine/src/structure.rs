@@ -97,7 +97,10 @@ pub(crate) fn fits(child: &NodeKind, parent: &NodeKind) -> bool {
                 | Opaque { .. }
         ),
         Table(_) => matches!(child, Row(_) | Marker { .. } | Opaque { .. }),
-        Row(_) => matches!(child, Cell(_) | Marker { .. } | Opaque { .. }),
+        Row(_) => matches!(
+            child,
+            Cell(_) | ContentControl { .. } | Marker { .. } | Opaque { .. }
+        ),
         _ => false,
     }
 }
@@ -182,16 +185,23 @@ impl Document {
             kind => Err(EditError::WrongKind {
                 node: id,
                 kind: kind.name(),
-                expected: "a paragraph, run, hyperlink or tracked insertion",
+                expected:
+                    "a paragraph, run, hyperlink, editable inline control or tracked insertion",
             }),
         }
     }
 
-    /// Whether a paragraph's walk enters a node: a run, a hyperlink, or a
-    /// tracked insertion a command made, whose text can be typed in.
+    /// Whether a paragraph's walk enters this inline container to reach its content.
     pub(crate) fn entered(&self, id: NodeId) -> bool {
-        matches!(self.n(id).kind, NodeKind::Run(_) | NodeKind::Hyperlink(_))
-            || self.made_insertion(id)
+        let node = self.n(id);
+        match node.kind {
+            NodeKind::Run(_) | NodeKind::Hyperlink(_) => true,
+            NodeKind::ContentControl { .. } => {
+                node.support == Support::Editable && self.paragraph_of(id).is_some()
+            }
+            NodeKind::Revision(_) => self.made_insertion(id),
+            _ => false,
+        }
     }
 
     pub(crate) fn text_len(&self, id: NodeId) -> Result<usize, EditError> {
@@ -261,6 +271,7 @@ impl Document {
     pub(crate) fn invisible(&self, id: NodeId) -> bool {
         match self.n(id).kind {
             NodeKind::Marker { .. } => true,
+            NodeKind::ContentControl { .. } => false,
             _ if self.entered(id) => self.n(id).children.iter().all(|&c| self.invisible(c)),
             _ => false,
         }
@@ -629,6 +640,17 @@ impl Document {
                 }
                 _ => refuse(like, "its paragraph mark has no run properties to copy"),
             },
+            NodeKind::ContentControl { .. } => {
+                let rpr = self.control_run_properties(like)?;
+                let props = self.scope(like).carried_to(&self.scope(near), &rpr);
+                let (style, props_info) = self.run_properties_from(like, &rpr)?;
+                let info = RunInfo {
+                    style,
+                    props: props_info,
+                    ..RunInfo::default()
+                };
+                Ok((info, format!("<{name}>{props}"), None))
+            }
             _ => Err(EditError::WrongKind {
                 node: like,
                 kind: node.kind.name(),

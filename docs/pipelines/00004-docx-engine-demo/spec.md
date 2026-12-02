@@ -33,6 +33,7 @@ Proposed: awaiting operator approval.
 Proposed: awaiting operator approval. The aim is the operator's.
 
 - **People edit on the painted pages through hidden ProseMirror views,** so the keyboard, composition and the clipboard work as in any editor. Every edit goes through the engine. A view is not a second document.
+- The [text control contract](../00006-text-content-controls/spec.md) defines caret positions and what a selection copies.
 - **A hidden view draws only the blocks near the selection.**
 - **The replica reports the blocks it rebuilt.** Typing, formatting and paragraph boundaries use the same paragraph writer. Joined source strands are read together. Typing inside an active comment follows its paired anchors. New independent paragraphs keep their unchanged neighbours. A cell that a row or column insertion created is rebuilt alone too, starting from its paragraph as the table writer left it. A change in list numbering can affect later blocks and requires a full redraw. Global changes, including comment activation, table settlement and drawing-ID allocation, use full materialization. A multi-command batch reports a full redraw after its atomic commit.
 - After a local commit, the replica reuses the committed command state alongside the view. A remote update, undo or redo invalidates both. A refused command leaves the preceding state available.
@@ -55,7 +56,7 @@ The source is the prototype at revision `2210c69073059d82b4bba72b1349fbbed49169c
 The first two are tree hashes. A git tree hash covers the bytes, name and mode of every file below a directory. The third is one file's hash. The prototype has these hashes at that revision. To check this repository's side:
 
 ```bash
-git rev-parse HEAD:apps/demo/web HEAD:apps/demo/scripts HEAD:apps/demo/.gitignore
+git rev-parse 4b36055:apps/demo/web 4b36055:apps/demo/scripts 4b36055:apps/demo/.gitignore
 ```
 
 Two things follow from keeping the bytes:

@@ -1,6 +1,7 @@
 //! A flow and preparation of its changes, without a CRDT dependency.
 //! Boundaries and their interpretation are shared by the headless editor
 //! and the Yrs adapter. Prepared writes retain their undo ownership.
+use crate::editing::keys::{CONTROL_END, CONTROL_OWNER, CONTROL_PAIR_PREFIX, CONTROL_START};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -43,6 +44,10 @@ impl Unit {
 
 /// Content a flow starts with (`Store::seeded`).
 pub enum Seeded<'a> {
+    ControlEdge {
+        id: &'a str,
+        end: bool,
+    },
     Item {
         kind: &'a str,
         name: &'a str,
@@ -63,6 +68,19 @@ pub enum Slot {
 }
 
 impl Slot {
+    /// Inline controls have permanent pair boundaries. Each names a position
+    /// in the editor so entering an empty control differs from passing it.
+    pub(crate) fn control_edge(&self) -> Option<(&str, bool)> {
+        match self {
+            Self::Open(name, _) => Some((name.strip_prefix(CONTROL_PAIR_PREFIX)?, false)),
+            Self::Close(name) => Some((name.strip_prefix(CONTROL_PAIR_PREFIX)?, true)),
+            _ => None,
+        }
+    }
+    pub(crate) fn occupies_position(&self) -> bool {
+        matches!(self, Self::Unit(_)) || self.control_edge().is_some()
+    }
+
     /// How many UTF-16 units of the Yrs text it takes.
     pub fn width(&self) -> u32 {
         match self {
@@ -127,7 +145,7 @@ fn pass(open: &mut Open, slot: &Slot) -> Result<(), FlowError> {
 fn place(slots: &[Slot], at: usize) -> Result<(u32, usize), FlowError> {
     let (mut raw, mut units) = (0, 0);
     for (i, slot) in slots.iter().enumerate() {
-        if matches!(slot, Slot::Unit(_)) {
+        if slot.occupies_position() {
             if units == at {
                 return Ok((raw, i));
             }
@@ -187,7 +205,7 @@ fn fit<'a>(
     };
     let mut best = (raw, missing(&open));
     let mut only_fresh_closes = true;
-    while let Some(half) = slots.get(slot).filter(|s| !matches!(s, Slot::Unit(_))) {
+    while let Some(half) = slots.get(slot).filter(|s| !s.occupies_position()) {
         only_fresh_closes &= matches!(half, Slot::Close(name)
             if open.get(name).is_some_and(|span| span.key == fresh_key));
         pass(&mut open, half)?;
@@ -303,7 +321,7 @@ impl FlowUndo {
 
 impl Flow {
     pub fn from_slots(client: u64, clock: u32, slots: Vec<Slot>) -> Result<Self, FlowError> {
-        let length = slots.iter().filter(|s| matches!(s, Slot::Unit(_))).count();
+        let length = slots.iter().filter(|s| s.occupies_position()).count();
         let turn = slots
             .iter()
             .filter_map(|s| {
@@ -358,7 +376,7 @@ impl Flow {
                 return Some(units);
             }
             offset += slot.width();
-            if matches!(slot, Slot::Unit(_)) {
+            if slot.occupies_position() {
                 if raw < offset {
                     return Some(units);
                 }
@@ -394,6 +412,23 @@ impl Flow {
         let mut raw = 0;
         for seeded in content {
             match seeded {
+                Seeded::ControlEdge { id, end } => {
+                    let name = format!("{CONTROL_PAIR_PREFIX}{id}");
+                    let slot = if *end {
+                        Slot::Close(name)
+                    } else {
+                        Slot::Open(
+                            name,
+                            Span {
+                                key: CONTROL_OWNER.into(),
+                                value: Some((*id).into()),
+                                turn: 1,
+                            },
+                        )
+                    };
+                    flow.put_item(raw, flow.slots.len(), slot, false);
+                    raw += 1;
+                }
                 Seeded::Item { kind, name } => {
                     flow.put_item(
                         raw,
@@ -452,6 +487,15 @@ impl Flow {
                     });
                 }
                 _ => {
+                    if let Some((id, end)) = slot.control_edge() {
+                        units.push(Unit {
+                            content: Content::Item {
+                                kind: (if end { CONTROL_END } else { CONTROL_START }).into(),
+                                name: id.into(),
+                            },
+                            over: Arc::from(ordered(&open)),
+                        });
+                    }
                     pass(&mut open, slot)?;
                     annotations = None;
                 }
@@ -485,7 +529,7 @@ impl Flow {
 
     fn put_item(&mut self, raw: u32, index: usize, slot: Slot, tracked: bool) {
         self.reading.take();
-        if matches!(slot, Slot::Unit(_)) {
+        if slot.occupies_position() {
             self.length += 1;
         }
         if let Slot::Open(_, span) = &slot {
@@ -594,6 +638,8 @@ impl Flow {
                     Some((_, len)) if adjoins => *len += width,
                     _ => removals.push((raw, width)),
                 }
+            }
+            if slot.occupies_position() {
                 left -= 1;
             }
             adjoins = unit;
@@ -601,7 +647,10 @@ impl Flow {
             end += 1;
         }
         self.reading.take();
-        self.length -= len;
+        self.length -= self.slots[first..end]
+            .iter()
+            .filter(|s| matches!(s, Slot::Unit(_)))
+            .count();
         let kept: Vec<Slot> = (self.slots[first..end].iter())
             .filter(|slot| !matches!(slot, Slot::Unit(_)))
             .cloned()

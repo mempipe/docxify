@@ -11,7 +11,7 @@
 
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import type { Font } from "./measure.ts";
-import { blocks, buildDoc, hrefOf, type Info, insertionOf, removedRevision, schema } from "./model.ts";
+import { blocks, buildDoc, hrefOf, typedIn, type Info, insertionOf, removedRevision, schema } from "./model.ts";
 import type {
   Border,
   Edges,
@@ -77,6 +77,7 @@ export interface Image {
 export interface Source {
   at: number;
   atom: boolean;
+  emptyControl?: boolean;
 }
 
 export type Inline =
@@ -140,6 +141,7 @@ export interface Row {
 }
 
 export interface Cell {
+  readOnly?: boolean;
   column: number;
   span: number;
   rowspan: number;
@@ -371,6 +373,11 @@ export class Blocks {
         if (row.type !== schema.nodes.row) return;
         const cells: Cell[] = [];
         row.forEach((cell, cellOffset) => {
+          if (cell.type === schema.nodes.read_only_cell) {
+            const held = cell.attrs.node as Extract<InspectNode, { type: "cell" }>;
+            cells.push({ ...this.cell(held, cell.attrs.column, cell.attrs.rowspan, this.readOnly(held)), readOnly: true });
+            return;
+          }
           if (cell.type !== schema.nodes.cell) return;
           const blocks: Block[] = [];
           const start = pos + 1 + rowOffset + 1 + cellOffset + 1;
@@ -380,6 +387,12 @@ export class Blocks {
         rows.push(this.row(row.attrs.info, cells));
       });
       return [this.table(node, table, rows)];
+    }
+    if (node.type === schema.nodes.control) {
+      const out: Block[] = [];
+      node.forEach((child, offset) => out.push(...this.fromPM(child, pos + 1 + offset, editable)));
+      controlled(out, node.attrs.id);
+      return out;
     }
     if (node.type === schema.nodes.block_atom) return this.atom(node.attrs.node);
     return [];
@@ -401,7 +414,11 @@ export class Blocks {
   private pmParagraph(node: PMNode): Omit<Paragraph, "start"> {
     const info = node.attrs.info as Info<"paragraph">;
     const inlines: Inline[] = [];
-    node.forEach((child, offset) => {
+    const draw = (child: PMNode, offset: number, control?: NodeId) => {
+      if (child.type === schema.nodes.inline_control && child.childCount) {
+        child.forEach((value, at) => draw(value, offset + 1 + at, child.attrs.id));
+        return;
+      }
       const run = runOf(child.marks);
       const effective = run?.effective ?? info.mark;
       // A whole field or revision can contain runs with their own visibility.
@@ -409,13 +426,21 @@ export class Blocks {
       const link = child.marks.find((m) => m.type === schema.marks.link)?.attrs.target ?? undefined;
       const inserted = insertionOf(child);
       const revision = inserted && { change: "ins", author: inserted.author ?? undefined, date: inserted.date ?? undefined };
-      const style = this.style(effective, { link, revision, ...(run && marked(run)) });
+      const style = this.style(effective, { link, revision, control, ...(run && marked(run)) });
       if (child.isText) {
         inlines.push({ kind: "text", text: child.text!, style, source: { at: offset, atom: false } });
       } else {
-        this.inline(child.attrs.node, style, { at: offset, atom: true }, inlines);
+        const atom = (child.attrs.prompt ?? child.attrs.node) as InspectNode;
+        const source = { at: offset + Number(child.type === schema.nodes.inline_control), atom: true, emptyControl: child.type === schema.nodes.inline_control };
+        if (child.type === schema.nodes.inline_control && (!atom || !typedIn(atom) || !atom.placeholder)) {
+          // Give an empty control a hit area without putting spaces in its value.
+          inlines.push({ kind: "text", text: "\u00a0".repeat(5), style: { ...style, control: child.attrs.id }, source });
+        } else {
+          this.inline(atom, style, source, inlines);
+        }
       }
-    });
+    };
+    node.forEach((child, offset) => draw(child, offset));
     return this.paragraph(node, info, node.attrs.marker, inlines, node.content.size);
   }
 

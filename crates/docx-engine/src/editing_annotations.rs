@@ -11,6 +11,10 @@ struct Value {
     initials: Option<String>,
     wanted: Option<u32>,
     parent: Option<Parent>,
+    /// Made on text in a content control. Such a comment goes
+    /// when none of that text is left, as in Word, so the emptied control
+    /// reads as the file has it and shows its placeholder.
+    control_text: bool,
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Parent {
@@ -66,7 +70,30 @@ impl View {
             }
             return Ok(ends);
         }
-        Ok(stretches.into_iter().map(|r| (r.start, r.end)).collect())
+        Ok(stretches
+            .into_iter()
+            .map(|(_, r)| (r.start, r.end))
+            .collect())
+    }
+
+    /// A range on an inline control value expires with its text, as does a range on block control text.
+    fn on_control_text(&self, stretches: &[(usize, usize)]) -> bool {
+        let owner = |&(from, to): &(usize, usize)| {
+            if from == to {
+                return None;
+            }
+            if let Some(id) = self.control_at(from) {
+                if self.control_at(to) == Some(id) {
+                    return Some(id);
+                }
+            }
+            let (paragraph, _) = self.point_at(from)?;
+            self.document.ancestor(paragraph, |kind| {
+                matches!(kind, NodeKind::ContentControl { .. })
+            })
+        };
+        let mut owners = stretches.iter().map(owner);
+        matches!(owners.next(), Some(Some(id)) if owners.all(|other| other == Some(id)))
     }
 }
 
@@ -79,7 +106,7 @@ fn comment_pairs<'a>(
     let mut at = 0;
     for slot in slots {
         match slot {
-            Slot::Unit(_) => at += 1,
+            s if s.occupies_position() => at += 1,
             Slot::Open(pair, span) if span.key == COMMENT => {
                 let id = span
                     .value
@@ -122,6 +149,7 @@ impl Comments {
             || old_pairs.iter().any(|(id, parts)| {
                 let next = &new_pairs[id];
                 parts.len() != next.len()
+                    || parts.iter().all(|(a, b)| a == b) != next.iter().all(|(a, b)| a == b)
                     || [(parts, before), (next, after)]
                         .into_iter()
                         .any(|(ranges, ps)| {
@@ -222,6 +250,9 @@ impl Comments {
         // no shown anchor is inactive, as one in a hidden strand is.
         let mut ranges = BTreeMap::new();
         for (id, parts) in &stretches {
+            if all[id].control_text && parts.iter().all(|(a, b)| a == b) {
+                continue;
+            }
             let from = parts.iter().filter_map(|(from, _)| caret(*from)).min();
             let to = parts.iter().filter_map(|(_, to)| caret(*to)).max();
             if let (Some(from), Some(to)) = (from, to) {
@@ -306,20 +337,29 @@ impl Comments {
         &self,
         document: &mut Document,
         places: &mut Places,
-        paragraph: NodeId,
-        at: usize,
+        parent: NodeId,
+        range: std::ops::Range<usize>,
+        mut references_after: Option<(NodeId, &mut Vec<NodeId>)>,
     ) -> Vec<NodeId> {
         let mut out = Vec::new();
-        if let Some(edges) = self.edges.get(&at) {
+        for (&at, edges) in self.edges.range(range) {
             for &(id, end) in edges {
-                let nodes = document.loose_comment_marks(paragraph, id, end);
-                for &node in &nodes {
+                let reference_parent = references_after.as_ref().map_or(parent, |(id, _)| *id);
+                let (mark, reference) =
+                    document.loose_comment_marks(parent, reference_parent, id, end);
+                for node in std::iter::once(mark).chain(reference) {
                     places.items.insert(node, (at, 0));
                     for child in document.descendants(node) {
                         places.items.insert(child, (at, 0));
                     }
                 }
-                out.extend(nodes);
+                out.push(mark);
+                if let Some(reference) = reference {
+                    match &mut references_after {
+                        Some((_, after)) => after.push(reference),
+                        None => out.push(reference),
+                    }
+                }
             }
         }
         out
@@ -361,6 +401,19 @@ impl Working {
                 view.document.mark_place(*from)?;
                 view.document.mark_place(*to)?;
                 let stretches = view.comment_stretches(from, to, &paragraphs, command.name())?;
+                if stretches.iter().all(|(start, end)| start == end)
+                    && paragraphs.iter().any(|p| {
+                        view.document
+                            .ancestor(*p, NodeKind::showing_placeholder)
+                            .is_some()
+                    })
+                {
+                    return Err(SessionError::Unsupported {
+                        command: command.name(),
+                        reason: "select text in the control before adding a comment",
+                    });
+                }
+                let control_text = view.on_control_text(&stretches);
                 self.add_annotation(
                     &stretches,
                     Value {
@@ -369,6 +422,7 @@ impl Working {
                         initials: initials.clone(),
                         wanted: *id,
                         parent: None,
+                        control_text,
                     },
                 )?;
             }
@@ -423,6 +477,7 @@ impl Working {
                     )?;
                     (Parent::Source(root), stretches)
                 };
+                let control_text = view.on_control_text(&stretches);
                 self.add_annotation(
                     &stretches,
                     Value {
@@ -431,6 +486,7 @@ impl Working {
                         initials: initials.clone(),
                         wanted: *id,
                         parent: Some(parent),
+                        control_text,
                     },
                 )?;
             }

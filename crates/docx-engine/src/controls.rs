@@ -4,12 +4,14 @@
 //! A fill replaces the control's content with one run of the new text, in
 //! a paragraph of its own when the control holds paragraphs, and updates
 //! the `w:sdtPr`: the placeholder flag goes, and a check box's state, a
-//! list's last value or a date picker's date follows the fill.
+//! list's last value or a date picker's date follows the fill. A text fill
+//! of a control people type in is written as typing instead, by the editing
+//! session.
 
 use roxmltree::Node as X;
 
 use crate::dates::{Date, DEFAULT_PICTURE};
-use crate::edit::{check_text, Fill};
+use crate::edit::{check_text, Fill, Format};
 use crate::error::EditError;
 use crate::format::{self as markup, without};
 use crate::import::IN_CONTENT_CONTROL;
@@ -75,6 +77,14 @@ pub(crate) fn read_control(sdt: X) -> (Control, bool, bool, Option<String>) {
         });
     });
     (control, placeholder, bound, lock.map(str::to_owned))
+}
+
+/// Whether people type in a control's content, as Word lets them in a
+/// plain-text or rich-text control. Other kinds are filled as forms.
+pub(crate) fn typed_in_place(control: &Control, data_bound: bool, lock: Option<&str>) -> bool {
+    matches!(control, Control::RichText | Control::Text { .. })
+        && !data_bound
+        && !matches!(lock, Some("contentLocked" | "sdtContentLocked"))
 }
 
 pub(crate) fn deletion_locked(lock: Option<&str>) -> bool {
@@ -159,11 +169,8 @@ pub(crate) struct ControlValue {
 }
 
 impl Document {
-    pub(crate) fn prepare_control_fill(
-        &self,
-        id: NodeId,
-        fill: Fill,
-    ) -> Result<ControlValue, EditError> {
+    /// The control and whether it shows its placeholder, if it can be filled.
+    fn fillable(&self, id: NodeId) -> Result<(Control, bool), EditError> {
         let node = self.attached(id)?;
         let NodeKind::ContentControl {
             data_bound,
@@ -189,12 +196,28 @@ impl Document {
         if matches!(lock.as_deref(), Some("contentLocked" | "sdtContentLocked")) {
             return refuse(id, "it is locked against editing");
         }
-        if self.n(id).children.is_empty() {
+        if self.n(id).children.is_empty()
+            && !(node.support == Support::Editable && self.paragraph_of(id).is_some())
+        {
             return refuse(id, "it holds no content to replace");
         }
         if let Some(reason) = self.content_refusal(id) {
             return refuse(id, reason);
         }
+        Ok((control, placeholder))
+    }
+
+    /// Checks a fill that is written as typing, which builds no value.
+    pub(crate) fn check_typed_fill(&self, id: NodeId, text: &str) -> Result<(), EditError> {
+        check_text_fill(id, &self.fillable(id)?.0, text)
+    }
+
+    pub(crate) fn prepare_control_fill(
+        &self,
+        id: NodeId,
+        fill: Fill,
+    ) -> Result<ControlValue, EditError> {
+        let (control, placeholder) = self.fillable(id)?;
         let current = self.properties(id, "sdtPr")?;
         let scope = self.scope(id);
         let cleared = without(&current, &scope, &["showingPlcHdr"]).map_err(|e| e.on(id))?;
@@ -207,12 +230,8 @@ impl Document {
             )
         };
         let (text, properties) = match (control, fill) {
-            (Control::Text { multi_line }, Fill::Text(text)) => {
-                check_fill_text(id, &text, multi_line)?;
-                (text, cleared)
-            }
-            (Control::RichText, Fill::Text(text)) => {
-                check_fill_text(id, &text, true)?;
+            (control @ (Control::Text { .. } | Control::RichText), Fill::Text(text)) => {
+                check_text_fill(id, &control, &text)?;
                 (text, cleared)
             }
             (
@@ -312,6 +331,16 @@ impl Document {
                 | NodeKind::Tab
                 | NodeKind::Break { .. } => continue,
                 NodeKind::Marker { element, .. }
+                    if self.n(id).support == Support::Editable
+                        && self.n(inside).made.is_some()
+                        && matches!(
+                            local(element),
+                            "commentRangeStart" | "commentRangeEnd" | "commentReference"
+                        ) =>
+                {
+                    continue
+                }
+                NodeKind::Marker { element, .. }
                     if matches!(local(element), "proofErr" | "lastRenderedPageBreak") =>
                 {
                     continue
@@ -321,6 +350,81 @@ impl Document {
             return Some(reason);
         }
         None
+    }
+
+    /// The run properties in a control's `w:sdtPr`, which text that replaces
+    /// its placeholder takes.
+    pub(crate) fn control_run_properties(&self, id: NodeId) -> Result<String, EditError> {
+        let properties = self.properties(id, "sdtPr")?;
+        self.control_run(id, true, &properties)
+    }
+
+    /// Project the prompt flag and entry formatting together. An empty value
+    /// has no run on which a DOCX writer could preserve its next character's format.
+    pub(crate) fn settle_control_properties(
+        &mut self,
+        base: &Document,
+        paragraph: NodeId,
+        paragraph_format: Format,
+        inline_controls: &[(NodeId, Format)],
+    ) -> Result<(), EditError> {
+        let holder =
+            std::iter::successors(self.n(paragraph).parent, |id| self.n(*id).parent).find(|id| {
+                let node = self.n(*id);
+                node.support == Support::Editable
+                    && matches!(node.kind, NodeKind::ContentControl { .. })
+            });
+        let block = holder.map(|id| (id, paragraph_format));
+        for (id, mut format) in block.into_iter().chain(inline_controls.iter().copied()) {
+            let NodeKind::ContentControl { placeholder, .. } = self.n(id).kind else {
+                continue;
+            };
+            let Some(source) = base.node(id) else {
+                continue;
+            };
+            let had_prompt = source.kind.showing_placeholder();
+            let showing = had_prompt && self.descendant_ids(id).eq(base.descendant_ids(id));
+            // An empty source paragraph can retain its placeholder after a split.
+            // The placeholder belongs to the whole control, including its other paragraphs.
+            if had_prompt && !showing && holder == Some(id) {
+                for child in self.n(paragraph).children.clone() {
+                    if self.n(child).support.is_placeholder_content() {
+                        self.detach(child);
+                    }
+                }
+            }
+            if holder == Some(id) && !showing && format != Format::default() {
+                // On reopen an empty paragraph without a prompt takes its mark's format.
+                self.format_paragraph_mark(paragraph, format)?;
+                format = Format::default();
+            }
+            if showing == placeholder && format == Format::default() && self.n(id).head.is_none() {
+                continue;
+            }
+            let scope = base.scope(id);
+            let mut props = base.properties(id, "sdtPr")?;
+            if had_prompt && !showing {
+                props = without(&props, &scope, &["showingPlcHdr"]).map_err(|e| e.on(id))?;
+            }
+            if format != Format::default() {
+                props = base.with_entry_format(id, "sdtPr", &["rPr"], &props, format)?;
+            }
+            if self.properties(id, "sdtPr")? != props {
+                self.replace_properties(
+                    id,
+                    "sdtPr",
+                    &props,
+                    |e| matches!(w_local(e), Some("rPr" | "showingPlcHdr")),
+                    "only the entry format and placeholder flag can change while typing",
+                )?;
+                if let NodeKind::ContentControl { placeholder, .. } =
+                    &mut self.nodes[id.index()].kind
+                {
+                    *placeholder = showing;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The properties of the run a fill makes, readable where the control
@@ -334,8 +438,7 @@ impl Document {
     ) -> Result<String, EditError> {
         let scope = self.scope(id);
         let first_run = self
-            .descendants(id)
-            .into_iter()
+            .descendant_ids(id)
             .find(|&r| matches!(self.n(r).kind, NodeKind::Run(_)));
         Ok(match (placeholder, first_run) {
             (false, Some(run)) => self
@@ -522,7 +625,12 @@ fn edit_property(
 
 /// Refuses text a control could not hold: none, a tab, a carriage return,
 /// what XML cannot represent, or a line feed where only one line fits.
-fn check_fill_text(id: NodeId, text: &str, multi_line: bool) -> Result<(), EditError> {
+fn check_text_fill(id: NodeId, control: &Control, text: &str) -> Result<(), EditError> {
+    let multi_line = match control {
+        Control::Text { multi_line } => *multi_line,
+        Control::RichText => true,
+        _ => return refuse(id, "the control takes another kind of value"),
+    };
     if text.is_empty() {
         return refuse(id, "a text fill needs text");
     }

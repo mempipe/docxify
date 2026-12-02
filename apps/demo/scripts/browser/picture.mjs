@@ -6,7 +6,7 @@
 
 import { check, same } from "./harness.mjs";
 
-export const fixture = "generated/simple-paragraphs.docx";
+export const fixtures = ["generated/image.docx", "generated/simple-paragraphs.docx"];
 
 export const helpers = `(() => {
   window.texts = () => { const out = []; pm().state.doc.forEach((n) => out.push(n.type.name === "paragraph" ? n.textContent : "[" + n.type.name + "]")); return out; };
@@ -33,8 +33,24 @@ export const helpers = `(() => {
     walk(re.inspect().stories[0]); const hash = [...bytes].reduce((h, b) => (h * 31 + b) >>> 0, 7); re.free(); return { valid, drawings: out, hash, length: bytes.length }; };
 })()`;
 
-export async function run(mode, a, b) {
+export async function run(mode, a, b, fixture) {
   await a.front(b);
+  if (fixture === "generated/image.docx") {
+    const [x, y] = await a.ev(`(() => {
+      const picture = document.querySelector(".pages .page img");
+      picture.scrollIntoView({ block: "center" });
+      const rect = picture.getBoundingClientRect();
+      return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await a.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 2 });
+    }
+    const [[at]] = await a.ev("drawings()");
+    const selected = await a.ev("[pm().state.selection.from, pm().state.selection.to]");
+    check(`${mode} double-clicking a picture selects it for a comment`,
+      same(selected, [at, at + 1]) && await a.ev("!!docxDemo.surface.holdComment()"), selected);
+    return;
+  }
   const settle = a.paint;
   const notice = () => a.ev(`document.getElementById("notice").textContent`);
   const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);

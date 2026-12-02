@@ -73,10 +73,9 @@ const stop = async () => {
   running = null;
   chrome.kill();
   server.kill();
-  // Exit is only the main process. Close also waits for inherited pipes;
-  // Chrome helpers can still write profile state after the main process exits.
+  // Chrome helpers can finish a profile write after the main process closes.
   await closed;
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 };
 process.on("exit", () => {
   if (!running) return;

@@ -22,7 +22,7 @@ Proposed: awaiting operator approval.
 - **Text offsets are Unicode scalar values,** as in the Rust API. They are not JavaScript's UTF-16 units. A host converts at its edge.
 - **Two classes.** `DocxDocument` opens a DOCX and reads it. All editing goes through `DocxReplica`, including when one person edits alone. It wraps the replica in 00002 and exposes its updates, undo and redo, carets that follow content, and export.
 - **A refusal is a JavaScript error** carrying the engine's reason. A refused command changes nothing, as 00001 D2 says.
-- **Free functions** validate a package, format a note number in one of Word's formats, and name the replica's shared format, `docx-engine.yrs/9`.
+- **Free functions** validate a package, format a note number in one of Word's formats, and name the replica's shared format, `docx-engine.yrs/19`.
 
 ## The move
 
@@ -39,7 +39,7 @@ The source is the prototype at revision `2210c69073059d82b4bba72b1349fbbed49169c
 A git tree hash covers the bytes, name and mode of every file below a directory. The prototype's directory has this hash at that revision. To check this repository's side:
 
 ```bash
-git rev-parse HEAD:crates/docx-engine-wasm
+git rev-parse 90d22dd:crates/docx-engine-wasm
 ```
 
 The bindings call both other crates, so all three crates and the fixtures move together from now on. A later sync copies them at one revision and records it in each spec.

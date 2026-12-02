@@ -14,7 +14,8 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/9`, a basis names the source run or paragraph.
+//! In `docx-engine.yrs/19`, a basis names the source run or paragraph, or
+//! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
 //! source node ID (empty for bare properties), then `@client.clock`, a
@@ -23,7 +24,8 @@
 //! A command is written to the flow as what it means there. It names nodes
 //! of the view, and the view says where each node's content is in the flow.
 //!
-//! Editable regions cover every story and table cell. Rich inline objects,
+//! Editable regions cover every story and table cell, and each content
+//! control people type in around blocks or a cell. Rich inline objects,
 //! paragraph properties and annotations are shared facts; immutable source
 //! containers preserve the content this editing model does not enter.
 
@@ -35,7 +37,7 @@ mod incremental;
 mod inlines;
 #[path = "editing_tables.rs"]
 mod tables;
-use crate::{Change, ListKind, NumRef, Track};
+use crate::{Change, Fill, ListKind, NumRef, Track};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -57,7 +59,7 @@ pub enum Resolution {
 }
 
 #[path = "editing_keys.rs"]
-mod keys;
+pub(crate) mod keys;
 use keys::*;
 pub use keys::{BASIS, BIRTH, CELL, FORMAT, MARK};
 
@@ -157,6 +159,22 @@ pub enum NewInline {
         id: Option<u32>,
     },
 }
+impl NewInline {
+    fn refusal_in_plain_text(&self, multi_line: bool) -> Option<(&'static str, &'static str)> {
+        match self {
+            NewInline::Break if !multi_line => Some((
+                "insert_break",
+                "a single-line text control cannot contain a line break",
+            )),
+            NewInline::Break => None,
+            NewInline::Picture { .. } => Some((
+                "insert_picture",
+                "a plain-text content control holds only text",
+            )),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InlineObject {
     pub identity: String,
@@ -166,9 +184,15 @@ pub struct InlineObject {
 /// Text or one preserved inline node, with explicit source properties.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inline {
-    /// An ignored restoration of an already present boundary. It keeps
-    /// a raw position, but contributes no visible content.
-    HiddenBoundary,
+    /// A hidden unit retains its position so undo can reveal it in place.
+    /// Control-owned units can be redrawn with their source paragraph.
+    HiddenBoundary {
+        owner: Option<NodeId>,
+    },
+    ControlEdge {
+        id: NodeId,
+        end: bool,
+    },
     Char(Char),
     Object {
         object: InlineObject,
@@ -201,9 +225,17 @@ impl Inline {
         }
     }
 
+    fn plain_text(&mut self, uniform: Format) {
+        match self {
+            Self::Char(c) => c.format = uniform,
+            Self::Object { format, .. } | Self::Source { format, .. } => *format = uniform,
+            _ => {}
+        }
+    }
+
     fn basis(&self) -> Option<NodeId> {
         match self {
-            Self::HiddenBoundary => None,
+            Self::ControlEdge { .. } | Self::HiddenBoundary { .. } => None,
             Self::Char(c) => c.basis,
             Self::Source { basis, .. } => Some(*basis),
             Self::Object { basis, .. } => *basis,
@@ -211,28 +243,28 @@ impl Inline {
     }
     fn format(&self) -> Format {
         match self {
-            Self::HiddenBoundary => Format::default(),
+            Self::ControlEdge { .. } | Self::HiddenBoundary { .. } => Format::default(),
             Self::Char(c) => c.format,
             Self::Source { format, .. } | Self::Object { format, .. } => *format,
         }
     }
     fn revision(&self) -> Option<&Track> {
         match self {
-            Self::HiddenBoundary => None,
+            Self::ControlEdge { .. } | Self::HiddenBoundary { .. } => None,
             Self::Char(c) => c.revision.as_ref(),
             Self::Source { revision, .. } | Self::Object { revision, .. } => revision.as_ref(),
         }
     }
     fn link(&self) -> Option<&str> {
         match self {
-            Self::HiddenBoundary => None,
+            Self::ControlEdge { .. } | Self::HiddenBoundary { .. } => None,
             Self::Char(c) => c.link.as_deref(),
             Self::Source { link, .. } | Self::Object { link, .. } => link.as_deref(),
         }
     }
     fn deletion(&self) -> Option<&Track> {
         match self {
-            Self::HiddenBoundary => None,
+            Self::ControlEdge { .. } | Self::HiddenBoundary { .. } => None,
             Self::Char(c) => c.deletion.as_ref(),
             Self::Source { deletion, .. } | Self::Object { deletion, .. } => deletion.as_ref(),
         }
@@ -290,10 +322,15 @@ fn regions(document: &Document) -> Vec<Region> {
                     paragraphs: std::mem::take(&mut paragraphs),
                 });
             }
-            if matches!(
-                node.kind,
-                NodeKind::Table(_) | NodeKind::Row(_) | NodeKind::Cell(_) | NodeKind::Note { .. }
-            ) {
+            let entered = match node.kind {
+                NodeKind::Table(_)
+                | NodeKind::Row(_)
+                | NodeKind::Cell(_)
+                | NodeKind::Note { .. } => true,
+                NodeKind::ContentControl { .. } => node.support == Support::Editable,
+                _ => false,
+            };
+            if entered {
                 visit(doc, id, out);
             }
         }
@@ -308,11 +345,22 @@ fn regions(document: &Document) -> Vec<Region> {
     out
 }
 
-/// The source runs and atomic containers of one paragraph.
+/// The source runs and atomic containers of one paragraph. Each editable
+/// inline control has two permanent edges. A shown prompt contributes no text.
 fn collect(doc: &Document, parent: NodeId, paragraph: NodeId, runs: &mut Vec<Run>) {
     for &id in &doc.node(parent).expect("source parent").children {
         let node = doc.node(id).expect("source child");
-        if matches!(node.kind, NodeKind::Hyperlink(_))
+        if node.support.is_placeholder_content() {
+            continue;
+        }
+        if node.support == Support::Editable && matches!(node.kind, NodeKind::ContentControl { .. })
+        {
+            runs.push(control_edge(id, false));
+            if !node.kind.showing_placeholder() {
+                collect(doc, id, paragraph, runs);
+            }
+            runs.push(control_edge(id, true));
+        } else if matches!(node.kind, NodeKind::Hyperlink(_))
             && node.support == Support::Editable
             && !node.children.is_empty()
         {
@@ -362,19 +410,31 @@ fn collect(doc: &Document, parent: NodeId, paragraph: NodeId, runs: &mut Vec<Run
             }
             runs.push(Run { id, text, nodes });
         } else {
-            runs.push(Run {
-                id,
-                text: vec![Inline::Source {
-                    node: id,
-                    basis: paragraph,
-                    format: Format::default(),
-                    revision: None,
-                    deletion: None,
-                    link: None,
-                }],
-                nodes: vec![(id, 1)],
-            });
+            runs.push(source_item(id, paragraph));
         }
+    }
+}
+
+fn control_edge(id: NodeId, end: bool) -> Run {
+    Run {
+        id,
+        text: vec![Inline::ControlEdge { id, end }],
+        nodes: Vec::new(),
+    }
+}
+
+fn source_item(id: NodeId, paragraph: NodeId) -> Run {
+    Run {
+        id,
+        text: vec![Inline::Source {
+            node: id,
+            basis: paragraph,
+            format: Format::default(),
+            revision: None,
+            deletion: None,
+            link: None,
+        }],
+        nodes: vec![(id, 1)],
     }
 }
 
@@ -414,6 +474,13 @@ pub fn seed(client: u64, document: &Document) -> Result<State, SessionError> {
         });
         parts.push((MARK.into(), paragraph.to_string(), None));
         for run in runs {
+            if let [Inline::ControlEdge { id, end }] = run.text.as_slice() {
+                parts.push((
+                    (if *end { CONTROL_END } else { CONTROL_START }).into(),
+                    id.to_string(),
+                    None,
+                ));
+            }
             for (node, _) in &run.nodes {
                 if let NodeKind::Text { text } = &document.n(*node).kind {
                     if document.n(*node).support == Support::Editable && !text.is_empty() {
@@ -435,6 +502,10 @@ pub fn seed(client: u64, document: &Document) -> Result<State, SessionError> {
                 Some(basis) => Seeded::Text {
                     text: value,
                     stated: vec![(BASIS, Some(basis))],
+                },
+                None if kind == CONTROL_START || kind == CONTROL_END => Seeded::ControlEdge {
+                    id: value,
+                    end: kind == CONTROL_END,
                 },
                 None => Seeded::Item { kind, name: value },
             })
@@ -471,7 +542,12 @@ fn node(name: &str) -> Result<NodeId, SessionError> {
 fn mark_of(unit: &Unit) -> Result<Option<Mark>, SessionError> {
     match &unit.content {
         Content::Char(_) => Ok(None),
-        Content::Item { kind, .. } if kind == INLINE || kind == SCOPE || kind == NEW_INLINE => {
+        Content::Item { kind, .. }
+            if matches!(
+                kind.as_str(),
+                INLINE | SCOPE | NEW_INLINE | CONTROL_START | CONTROL_END
+            ) =>
+        {
             Ok(None)
         }
         Content::Item { kind, name } if kind == MARK && name.starts_with('=') => {
@@ -570,6 +646,12 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
                 link: unit.one(LINK).map(str::to_string),
             })))
         }
+        Content::Item { kind, name } if kind == CONTROL_START || kind == CONTROL_END => {
+            Ok(Some(Inline::ControlEdge {
+                id: node(name)?,
+                end: kind == CONTROL_END,
+            }))
+        }
         Content::Item { kind, name } if kind == NEW_INLINE => {
             let basis = unit
                 .one(BASIS)
@@ -603,11 +685,66 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
 }
 
 struct Located {
+    inline_controls: Vec<(NodeId, Format)>,
     first: usize,
     scope: Option<String>,
     paragraph: Paragraph,
 }
-fn group(units: &Reading) -> Result<Vec<Located>, SessionError> {
+fn plain_format(unit: &Unit) -> Format {
+    let property = |key| unit.one(key).map(|value| value == "1");
+    Format {
+        bold: property(PLAIN_BOLD),
+        italic: property(PLAIN_ITALIC),
+        underline: property(PLAIN_UNDERLINE),
+    }
+}
+
+/// Undo can expose a control around content added while its edges were hidden.
+fn incompatible_controls(
+    base: &Document,
+    units: &Reading,
+) -> Result<HashSet<NodeId>, SessionError> {
+    let mut blocked = HashSet::new();
+    for unit in units.range(..) {
+        let object = matches!(&unit.content, Content::Item { kind, .. } if kind == NEW_INLINE);
+        let linked = unit.one(LINK).is_some_and(|target| target != UNLINKED)
+            && match &unit.content {
+                Content::Char(_) => true,
+                Content::Item { kind, .. } => kind == INLINE || object,
+            };
+        if !object && !linked {
+            continue;
+        }
+        let Some(owner) = unit.one(CONTROL_OWNER) else {
+            continue;
+        };
+        let id = node(owner)?;
+        let Some(multi_line) = base.node(id).and_then(|n| n.kind.plain_text_multiline()) else {
+            continue;
+        };
+        if linked
+            || matches!(inline_of(unit)?, Some(Inline::Object {object, ..})
+            if object.kind.refusal_in_plain_text(multi_line).is_some())
+        {
+            blocked.insert(id);
+        }
+    }
+    Ok(blocked)
+}
+
+fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
+    let incompatible = incompatible_controls(base, units)?;
+    let removed = |id| {
+        let prefix = format!("{REMOVED_CONTROL}{id}/");
+        state
+            .facts()
+            .range(prefix.clone()..)
+            .next()
+            .is_some_and(|(key, _)| key.starts_with(&prefix))
+    };
+    let mut inline_controls = Vec::new();
+    let mut control = None;
+    let mut paragraph_format = Format::default();
     let lost = || Paragraph {
         mark: Mark::Lost,
         revision: None,
@@ -623,6 +760,7 @@ fn group(units: &Reading) -> Result<Vec<Located>, SessionError> {
         if let Content::Item { kind, name } = &unit.content {
             if kind == SCOPE {
                 located.push(Located {
+                    inline_controls: std::mem::take(&mut inline_controls),
                     first,
                     scope: scope.take(),
                     paragraph: current.take().unwrap_or_else(lost),
@@ -642,32 +780,63 @@ fn group(units: &Reading) -> Result<Vec<Located>, SessionError> {
                 Mark::Cell { key, .. } => Some(key.clone()),
                 _ => None,
             };
-            if identity.is_some_and(|id| !seen.insert(id)) {
+            // A split made while the control was removed can survive undo of
+            // the removal. The restored inline control keeps its text together.
+            // Removing it again reveals the paragraph at its original position.
+            if identity.is_some_and(|id| !seen.insert(id)) || control.is_some() {
                 current
                     .get_or_insert_with(lost)
                     .text
-                    .push(Inline::HiddenBoundary);
+                    .push(Inline::HiddenBoundary { owner: None });
                 continue;
             }
             if let Some(paragraph) = current.take() {
                 located.push(Located {
+                    inline_controls: std::mem::take(&mut inline_controls),
                     first,
                     scope: scope.clone(),
                     paragraph,
                 });
             }
             first = at + 1;
+            paragraph_format = plain_format(unit);
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
                 revision: insertion_of(unit)?,
                 deletion: deletion_of(unit)?,
             });
-        } else if let Some(char) = inline_of(unit)? {
-            current.get_or_insert_with(lost).text.push(char);
+        } else if let Some(mut inline) = inline_of(unit)? {
+            if let Inline::ControlEdge { id, end } = inline {
+                if incompatible.contains(&id) || removed(id) {
+                    inline = Inline::HiddenBoundary { owner: Some(id) };
+                } else if end {
+                    if control.take().map(|(id, _)| id) != Some(id) {
+                        return Err(corrupt("unmatched inline control end".into()));
+                    }
+                } else if control.is_some() {
+                    return Err(corrupt("nested editable inline controls".into()));
+                } else {
+                    let format = base
+                        .node(id)
+                        .and_then(|node| node.kind.plain_text_multiline())
+                        .map(|_| plain_format(unit));
+                    control = Some((id, format));
+                    inline_controls.push((id, format.unwrap_or_default()));
+                }
+            } else if let Some((_, Some(format))) = control {
+                inline.plain_text(format);
+            } else if paragraph_format != Format::default() {
+                inline.plain_text(paragraph_format);
+            }
+            current.get_or_insert_with(lost).text.push(inline);
         }
     }
+    if control.is_some() {
+        return Err(corrupt("unclosed inline control".into()));
+    }
     located.push(Located {
+        inline_controls,
         first,
         scope,
         paragraph: current.unwrap_or_else(lost),
@@ -680,7 +849,7 @@ fn group(units: &Reading) -> Result<Vec<Located>, SessionError> {
 pub fn paragraphs(base: &Document, raw: &State) -> Result<Vec<Paragraph>, SessionError> {
     let shape = Arc::new(tables::Shape::build(base, raw)?);
     let store = PositionState::new(raw.clone(), shape);
-    Ok(group(&store.reading()?)?
+    Ok(group(base, &store.reading()?, &store)?
         .into_iter()
         .map(|p| p.paragraph)
         .collect())
@@ -690,11 +859,28 @@ pub fn paragraphs(base: &Document, raw: &State) -> Result<Vec<Paragraph>, Sessio
 /// its first character is, and how many characters it holds.
 #[derive(Clone, Default)]
 struct Places {
+    controls: HashMap<NodeId, (usize, usize)>,
     texts: HashMap<NodeId, (usize, usize)>,
     runs: HashMap<NodeId, (usize, usize)>,
     items: HashMap<NodeId, (usize, usize)>,
     /// A paragraph's text, which follows its mark.
     paragraphs: HashMap<NodeId, (usize, usize)>,
+}
+
+impl Places {
+    fn control_value(&self, id: &NodeId) -> Option<(usize, usize)> {
+        self.controls
+            .get(id)
+            .map(|&(open, len)| (open + 1, len - 2))
+    }
+    fn span(&self, id: &NodeId) -> Option<(usize, usize)> {
+        self.controls
+            .get(id)
+            .or(self.texts.get(id))
+            .or(self.items.get(id))
+            .or(self.runs.get(id))
+            .copied()
+    }
 }
 
 /// The document a flow reads as, and where its content is in the flow.
@@ -723,6 +909,8 @@ impl std::ops::Deref for PositionState {
         &self.state
     }
 }
+
+type ParagraphRange = (NodeId, std::ops::Range<usize>);
 
 type Flowed<T> = Result<T, crate::flow::FlowError>;
 
@@ -790,19 +978,13 @@ impl View {
     /// there would come before.
     pub fn position(&self, point: &Point) -> Result<usize, &'static str> {
         let places = &self.places;
-        let content = |id: &NodeId| {
-            places
-                .texts
-                .get(id)
-                .or(places.items.get(id))
-                .or(places.runs.get(id))
-                .copied()
-        };
         let found = match point {
             Point::Text { node, offset } => (places.texts.get(node).copied())
                 .filter(|(_, len)| offset <= len)
                 .map(|(first, _)| first + offset),
-            Point::Before { before } => (content(before).map(|(first, _)| first))
+            Point::Before { before } => places
+                .span(before)
+                .map(|(first, _)| first)
                 // Before a paragraph is before its mark.
                 .or_else(|| {
                     places
@@ -810,12 +992,23 @@ impl View {
                         .get(before)
                         .map(|(first, _)| first.saturating_sub(1))
                 }),
-            Point::After { after } => (content(after).or(places.paragraphs.get(after).copied()))
+            Point::After { after } => places
+                .span(after)
+                .or(places.paragraphs.get(after).copied())
                 .map(|(first, len)| first + len),
-            Point::Start { start } => {
-                (places.runs.get(start).or(places.paragraphs.get(start))).map(|(first, _)| *first)
-            }
-            Point::End { end } => (places.runs.get(end).or(places.paragraphs.get(end)))
+            Point::Start { start } => places
+                .control_value(start)
+                .or_else(|| {
+                    places
+                        .runs
+                        .get(start)
+                        .or(places.paragraphs.get(start))
+                        .copied()
+                })
+                .map(|(first, _)| first),
+            Point::End { end } => places
+                .control_value(end)
+                .or_else(|| places.runs.get(end).or(places.paragraphs.get(end)).copied())
                 .map(|(first, len)| first + len),
         };
         found.ok_or("needs a position in editable content. Place the caret or both ends of the selection inside paragraphs")
@@ -827,7 +1020,7 @@ impl View {
         to: &Point,
         paragraphs: &[NodeId],
         command: &'static str,
-    ) -> Result<Vec<std::ops::Range<usize>>, SessionError> {
+    ) -> Result<Vec<ParagraphRange>, SessionError> {
         let unsupported = |reason| SessionError::Unsupported { command, reason };
         for point in [from, to] {
             let loc = self.document.locate(*point)?;
@@ -848,7 +1041,7 @@ impl View {
         from: usize,
         to: usize,
         paragraphs: &[NodeId],
-    ) -> Option<Vec<std::ops::Range<usize>>> {
+    ) -> Option<Vec<ParagraphRange>> {
         let mut ranges = Vec::new();
         for (i, paragraph) in paragraphs.iter().enumerate() {
             let Some(&(at, len)) = self.places.paragraphs.get(paragraph) else {
@@ -864,7 +1057,7 @@ impl View {
                 return None;
             }
             if start < end {
-                ranges.push(start..end);
+                ranges.push((*paragraph, start..end));
             }
         }
         Some(ranges)
@@ -875,21 +1068,12 @@ impl View {
     /// changes whole or not at all: part of it cannot carry the change.
     fn changes_runs(
         &self,
-        paragraphs: &[NodeId],
-        selection: &[std::ops::Range<usize>],
+        selection: &[ParagraphRange],
         changes: impl Fn(NodeId) -> bool,
     ) -> Result<bool, SessionError> {
         let mut any = false;
-        let mut selection = selection.iter().peekable();
-        for &p in paragraphs {
-            let Some(&(first, len)) = self.places.paragraphs.get(&p) else {
-                continue;
-            };
-            let Some(range) = selection.next_if(|r| r.start >= first && r.end <= first + len)
-            else {
-                continue;
-            };
-            for run in self.document.descendants(p) {
+        for (paragraph, range) in selection {
+            for run in self.document.descendants(*paragraph) {
                 let NodeKind::Run(info) = &self.document.n(run).kind else {
                     continue;
                 };
@@ -901,12 +1085,124 @@ impl View {
                     continue;
                 }
                 if info.format_revision && (part.start != at || part.len() != len) {
-                    return Err(crate::EditError::Refused { node: run, reason: "the range starts or ends inside text with a tracked formatting change; select all of it or none of it" }.into());
+                    let reason = "the range starts or ends inside text with a tracked formatting change; select all of it or none of it";
+                    return Err(crate::EditError::Refused { node: run, reason }.into());
                 }
                 any = true;
             }
         }
         Ok(any)
+    }
+
+    /// Runs inside preserved XML have no editable span of their own.
+    fn protected_value_runs(&self, owner: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.document.descendant_ids(owner).filter(|&id| {
+            let node = self.document.n(id);
+            matches!(node.kind, NodeKind::Run(_))
+                && !self.places.runs.contains_key(&id)
+                && node.children.iter().any(|&child| {
+                    matches!(&self.document.n(child).kind, NodeKind::Text { text } if !text.is_empty())
+                })
+        })
+    }
+
+    fn in_plain_block(&self, paragraph: NodeId) -> bool {
+        self.document
+            .ancestor(paragraph, |kind| kind.plain_text_multiline().is_some())
+            .is_some()
+    }
+
+    fn plain_inline_spans(
+        &self,
+        paragraph: NodeId,
+    ) -> impl Iterator<Item = (NodeId, usize, usize)> + '_ {
+        self.document
+            .n(paragraph)
+            .children
+            .iter()
+            .filter_map(|&id| {
+                self.document.n(id).kind.plain_text_multiline()?;
+                let &(open, size) = self.places.controls.get(&id)?;
+                Some((id, open, open + size))
+            })
+    }
+
+    /// Character formatting in a plain-text control belongs to its opening
+    /// edge (or paragraph mark). Text inserted concurrently reads that same property.
+    /// The resulting ranges cover the runs the edit will change, including a saved formatting revision.
+    fn formatting_targets(
+        &self,
+        ranges: &mut [ParagraphRange],
+    ) -> (Vec<std::ops::Range<usize>>, Vec<(NodeId, usize)>) {
+        let mut ordinary = Vec::new();
+        let mut marks = Vec::new();
+        for (paragraph, range) in ranges {
+            if self.in_plain_block(*paragraph) {
+                let (first, len) = self.places.paragraphs[paragraph];
+                if let Some(mark) = first.checked_sub(1) {
+                    marks.push((*paragraph, mark));
+                    *range = first..first + len;
+                }
+                continue;
+            }
+            let mut start = range.start;
+            for (id, open, after) in self.plain_inline_spans(*paragraph) {
+                let (at, end) = (open + 1, after - 1);
+                if at == end || at >= range.end || end <= start {
+                    continue;
+                }
+                if start < at {
+                    ordinary.push(start..at);
+                }
+                marks.push((id, open));
+                range.start = range.start.min(at);
+                range.end = range.end.max(end);
+                start = end.min(range.end);
+            }
+            if start < range.end {
+                ordinary.push(start..range.end);
+            }
+        }
+        (ordinary, marks)
+    }
+
+    fn control_at(&self, at: usize) -> Option<NodeId> {
+        self.places
+            .controls
+            .iter()
+            .find_map(|(&id, &(open, len))| (open < at && at < open + len).then_some(id))
+    }
+
+    /// Empty runs and range markers supply formatting and anchors, but give
+    /// an inline control no value to select separately from the control itself.
+    fn empty_inline_control(&self, id: NodeId) -> bool {
+        let doc = &self.document;
+        let Some(node) = doc.node(id) else {
+            return false;
+        };
+        node.support == Support::Editable
+            && matches!(node.kind, NodeKind::ContentControl { .. })
+            && doc.paragraph_of(id).is_some()
+            && (node.kind.showing_placeholder()
+                || doc.descendant_ids(id).all(|id| match &doc.n(id).kind {
+                    NodeKind::Run(_) | NodeKind::Marker { .. } => true,
+                    NodeKind::Text { text } => text.is_empty(),
+                    _ => false,
+                }))
+    }
+
+    /// The control value or sequence of block paragraphs replaced by a text fill.
+    fn content_span(&self, control: NodeId) -> Option<(usize, usize)> {
+        if let Some(span) = self.places.control_value(&control) {
+            return Some(span);
+        }
+        let mut paragraphs = self
+            .document
+            .descendant_ids(control)
+            .filter_map(|id| self.places.paragraphs.get(&id));
+        let &(first, len) = paragraphs.next()?;
+        let &(last, last_len) = paragraphs.last().unwrap_or(&(first, len));
+        Some((first, last + last_len - first))
     }
 
     /// A position in the flow as a visible caret. Boundary facts that the
@@ -926,6 +1222,28 @@ impl View {
                     .filter(|(_, (first, _))| at + 1 == *first)
                     .min_by_key(|(id, _)| **id)
             })?;
+        if let Some((_, point)) = self
+            .places
+            .controls
+            .iter()
+            .filter_map(|(&id, &(open, len))| {
+                let edge = if at == open {
+                    Point::Before { before: id }
+                } else if at == open + 1 {
+                    Point::Start { start: id }
+                } else if at == open + len - 1 {
+                    Point::End { end: id }
+                } else if at == open + len {
+                    Point::After { after: id }
+                } else {
+                    return None;
+                };
+                Some((id, edge))
+            })
+            .min_by_key(|(id, _)| *id)
+        {
+            return Some((paragraph, point));
+        }
         if let Some((&node, &(start, _))) = self
             .places
             .texts
@@ -1076,6 +1394,24 @@ fn write_paragraph(
         .paragraphs
         .insert(node, (located.first, located.paragraph.text.len()));
     inlines.write(target, node, located)?;
+    target
+        .document
+        .settle_control_properties(
+            inlines.base(),
+            node,
+            mark.map(plain_format).unwrap_or_default(),
+            &located.inline_controls,
+        )
+        .map_err(unbuilt)?;
+    // A placeholder takes no units: its nodes are where its paragraph's
+    // text starts, so a caret beside one is in that paragraph.
+    if located.paragraph.text.is_empty() {
+        for id in target.document.descendants(node) {
+            if target.document.n(id).support.is_placeholder_content() {
+                target.places.items.insert(id, (located.first, 0));
+            }
+        }
+    }
     // A stored mark starts the next paragraph. Word writes that revision
     // on the end mark of the preceding paragraph in the same region.
     if let Some(next) = next.filter(|p| p.revision.is_some() || p.deletion.is_some()) {
@@ -1186,7 +1522,7 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
     let located = if units.is_empty() && regions.is_empty() {
         Vec::new()
     } else {
-        group(&units)?
+        group(base, &units, store)?
     };
     // A source run stays a node only where its own strand holds the text, so
     // that one strand can be rebuilt without reading the others.
@@ -1360,9 +1696,16 @@ pub enum SessionError {
     Unbuilt { flow: String, reason: String },
 }
 
+#[derive(Clone, Copy)]
 enum InsertionBasis {
     Unit(usize),
-    EmptyRun { run: NodeId, leaf: Option<NodeId> },
+    Source { node: NodeId, leaf: Option<NodeId> },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineFeed {
+    Paragraph,
+    Break,
 }
 
 struct Working {
@@ -1528,6 +1871,55 @@ fn value(set: Option<bool>) -> Option<&'static str> {
 }
 
 impl Working {
+    fn remove_inline_control(&mut self, id: NodeId) -> Result<(), SessionError> {
+        let (client, clock) = self.positions.next_identity();
+        self.positions.state.set_fact(
+            format!("{REMOVED_CONTROL}{id}/{client}.{clock}"),
+            vec![1],
+            false,
+        )?;
+        Ok(())
+    }
+    fn remove_node(&mut self, node: NodeId) -> Result<(), SessionError> {
+        let view = self.built()?;
+        if let Some(&(at, len)) = view.places.controls.get(&node) {
+            return self.replace(
+                "remove_node",
+                at..at + len,
+                "",
+                LineFeed::Paragraph,
+                None,
+                None,
+            );
+        }
+        if !view.places.items.contains_key(&node) && !view.places.runs.contains_key(&node) {
+            let view = self.view.as_ref().unwrap();
+            return view.shape().write(
+                &self.base,
+                &view.document,
+                &mut self.positions.state,
+                &Command::RemoveNode { node },
+                &view.lists,
+            );
+        }
+        let mut spans = Vec::new();
+        for id in view.document.removal_nodes(node)? {
+            let Some((at, len)) = view.places.span(&id) else {
+                return Err(SessionError::Unsupported {
+                    command: "remove_node",
+                    reason: "names a block whose removal is not on this path yet",
+                });
+            };
+            spans.push((at, len));
+        }
+        spans.sort_unstable();
+        spans.dedup();
+        for (at, len) in spans.into_iter().rev() {
+            self.positions.delete(at, len)?;
+        }
+        Ok(())
+    }
+
     fn built(&mut self) -> Result<&View, SessionError> {
         if self.view.is_none() {
             let view = rebuild(&self.base, &self.positions, self.previous.as_ref())?;
@@ -1618,10 +2010,10 @@ impl Working {
         point: &Point,
     ) -> Result<(usize, Option<InsertionBasis>), &'static str> {
         let at = self.position(point)?;
-        let places = &self
+        let view = self
             .built()
-            .map_err(|_| "names a view that cannot be built")?
-            .places;
+            .map_err(|_| "names a view that cannot be built")?;
+        let places = &view.places;
         let id = match point {
             Point::Text { node, .. } => node,
             Point::Before { before } => before,
@@ -1629,19 +2021,28 @@ impl Working {
             Point::Start { start } => start,
             Point::End { end } => end,
         };
-        let basis = places
-            .texts
-            .get(id)
-            .or(places.runs.get(id))
-            .or(places.items.get(id))
-            .copied();
+        if matches!(point, Point::Before { .. } | Point::After { .. })
+            && places.controls.contains_key(id)
+        {
+            return Ok((at, None));
+        }
+        if matches!(places.control_value(id), Some((_, 0))) {
+            return Ok((
+                at,
+                Some(InsertionBasis::Source {
+                    node: *id,
+                    leaf: None,
+                }),
+            ));
+        }
+        let basis = places.control_value(id).or_else(|| places.span(id));
         let basis = match basis {
             Some((first, len)) if len > 0 => {
                 Some(InsertionBasis::Unit(at.clamp(first, first + len - 1)))
             }
             Some(_) => {
                 let leaf = matches!(point, Point::Text { .. }).then_some(*id);
-                let node = self.base.node(*id);
+                let node = (self.base.node(*id)).filter(|n| !n.support.is_placeholder_content());
                 let run = node.and_then(|n| {
                     if matches!(n.kind, NodeKind::Run(_)) {
                         Some(n.id)
@@ -1649,13 +2050,14 @@ impl Working {
                         n.parent
                     }
                 });
-                run.map(|run| InsertionBasis::EmptyRun { run, leaf })
+                run.map(|run| InsertionBasis::Source { node: run, leaf })
             }
             None => None,
         };
         Ok((at, basis))
     }
 
+    /// Check the selection and return the controls whose two edges it crosses.
     fn check_replacement(
         &mut self,
         command: &'static str,
@@ -1663,7 +2065,7 @@ impl Working {
         at: usize,
         len: usize,
         tracked: bool,
-    ) -> Result<(), SessionError> {
+    ) -> Result<Vec<NodeId>, SessionError> {
         if at == 0 && matches!(units.first().map(mark_of), Some(Ok(Some(_)))) {
             let reason = "names a place before the first paragraph";
             return Err(SessionError::Unsupported { command, reason });
@@ -1677,17 +2079,39 @@ impl Working {
                 reason: "cannot replace across a table, block or story boundary",
             });
         }
+        let mut opens = HashSet::new();
+        let mut removed = Vec::new();
         let mut items = Vec::new();
         let range = at..at + len;
         let mut crosses_mark = false;
         for unit in units.range(range.clone()) {
+            let inline = inline_of(unit)?;
+            if let Some(Inline::ControlEdge { id, end }) = inline {
+                if !self.built()?.places.controls.contains_key(&id) {
+                    continue;
+                }
+                if !end {
+                    opens.insert(id);
+                } else if opens.contains(&id) {
+                    if tracked && self.built()?.empty_inline_control(id) {
+                        return Err(SessionError::Unsupported {
+                            command,
+                            reason: "cannot track deletion of an empty inline content control",
+                        });
+                    }
+                    if !tracked {
+                        removed.push(id);
+                    }
+                }
+                continue;
+            }
             if let Some(mark) = mark_of(unit)? {
                 crosses_mark = true;
                 if let Some(like) = mark.like() {
                     self.base.check_source_mark(like)?;
                 }
             }
-            if let Some(Inline::Source { node, .. }) = inline_of(unit)? {
+            if let Some(Inline::Source { node, .. }) = inline {
                 let source = self.base.n(node);
                 // Empty editable XML is carried whole for round-trip fidelity.
                 // It contains no protected text to validate when replacing a range.
@@ -1743,17 +2167,149 @@ impl Working {
             });
             document.check_range_items(&items)?;
         }
-        Ok(())
+        Ok(removed)
     }
 
-    /// Puts `text` before unit `at` and deletes `len` units after it, as
-    /// one change. A line feed in `text` starts a paragraph.
-    fn replace(
+    /// Fills a control people type in as typing would: its content becomes
+    /// `text`, in which a line feed is a line break, so a fill and typing
+    /// at the same time are merged like any two edits of the same text.
+    fn fill_typed(
+        &mut self,
+        command: &'static str,
+        control: NodeId,
+        text: &str,
+    ) -> Result<(), SessionError> {
+        let unsupported = |reason| SessionError::Unsupported { command, reason };
+        let view = self.built()?;
+        let Some((first, len)) = view.content_span(control) else {
+            return Err(unsupported("the control holds no paragraph to fill"));
+        };
+        let basis = if len == 0 {
+            (view.places.controls.contains_key(&control)
+                || view.document.n(control).kind.showing_placeholder())
+            .then_some(InsertionBasis::Source {
+                node: control,
+                leaf: None,
+            })
+        } else {
+            Some(InsertionBasis::Unit(first))
+        };
+        self.replace(
+            command,
+            first..first + len,
+            text,
+            LineFeed::Break,
+            basis,
+            None,
+        )
+    }
+
+    /// An empty run supplies its own formatting. A comment boundary in a
+    /// control takes the control's formatting, including when no run remains.
+    fn named_basis(
+        &self,
+        units: &Reading,
+        at: usize,
+        basis: Option<InsertionBasis>,
+    ) -> Result<Option<InsertionBasis>, SessionError> {
+        let Some(InsertionBasis::Unit(unit)) = basis else {
+            return Ok(basis);
+        };
+        let Some(Inline::Source { node, .. }) =
+            units.get(unit).map(inline_of).transpose()?.flatten()
+        else {
+            return Ok(basis);
+        };
+        let source = self.base.n(node);
+        let basis_node = match &source.kind {
+            NodeKind::Run(_)
+                if source.children.is_empty() && source.support == Support::Editable =>
+            {
+                Some(node)
+            }
+            NodeKind::Marker { .. } if self.base.comment_mark(node).is_some() => source
+                .parent
+                .and_then(|parent| inlines::control_for_source(&self.base, parent)),
+            kind if recorded_deletion(kind)
+                && inlines::control_for_source(&self.base, node).is_some() =>
+            {
+                let mut runs = self.base.descendant_ids(node).filter(|&id| {
+                    matches!(&self.base.n(id).kind, NodeKind::Run(info) if !info.format_revision)
+                });
+                if at > unit {
+                    runs.last()
+                } else {
+                    runs.next()
+                }
+            }
+            _ => None,
+        };
+        Ok(basis_node
+            .map(|node| InsertionBasis::Source { node, leaf: None })
+            .or(basis))
+    }
+
+    fn block_prompt_at(&mut self, at: usize, len: usize) -> Result<Option<NodeId>, SessionError> {
+        let view = self.built()?;
+        let Some((p, _)) = view.point_at(at) else {
+            return Ok(None);
+        };
+        Ok(view
+            .document
+            .ancestor(p, NodeKind::showing_placeholder)
+            .filter(|id| len == 0 && view.document.n(*id).support == Support::Editable))
+    }
+
+    /// The raw position for a paragraph split. An inline control stays in its
+    /// paragraph, and a plain-text control holds one paragraph.
+    fn paragraph_split_at(
         &mut self,
         command: &'static str,
         at: usize,
         len: usize,
+    ) -> Result<usize, SessionError> {
+        let view = self.built()?;
+        let document = &view.document;
+        let refuse = |reason| Err(SessionError::Unsupported { command, reason });
+        let mut split_at = at;
+        for &(open, size) in view.places.controls.values() {
+            let first = open + 1;
+            let end = open + size - 1;
+            if len == 0 && at == first {
+                split_at = open;
+            } else if len == 0 && at == end {
+                split_at = end + 1;
+            } else if (first..=end).contains(&at)
+                || (len > 0 && (first..=end).contains(&(at + len)))
+            {
+                return refuse("a paragraph cannot start inside an inline content control");
+            }
+        }
+        let mut up = view.point_at(at).map(|(paragraph, _)| paragraph);
+        while let Some(id) = up {
+            let node = document.n(id);
+            up = node.parent;
+            if node.support == Support::Editable
+                && matches!(
+                    node.kind,
+                    NodeKind::ContentControl {
+                        control: crate::Control::Text { .. },
+                        ..
+                    }
+                )
+            {
+                return refuse("a plain-text content control holds one paragraph");
+            }
+        }
+        Ok(split_at)
+    }
+
+    fn replace(
+        &mut self,
+        command: &'static str,
+        range: std::ops::Range<usize>,
         text: &str,
+        line_feed: LineFeed,
         basis_at: Option<InsertionBasis>,
         track: Option<&Track>,
     ) -> Result<(), SessionError> {
@@ -1764,11 +2320,27 @@ impl Working {
         }
         let revision =
             track.map(|track| serde_json::to_string(track).expect("Track contains only strings"));
+        let at = range.start;
+        let len = range.len();
         let lines: Vec<&str> = text.split('\n').collect();
+        let split = lines.len() > 1 && line_feed == LineFeed::Paragraph;
         lines.iter().try_for_each(|line| check_text(line))?;
         let units = self.positions.reading()?;
+        let at = if split {
+            self.paragraph_split_at(command, at, len)?
+        } else {
+            at
+        };
+        let basis_at = self.named_basis(&units, at, basis_at)?;
+        let basis_at = if !text.is_empty() && len == 0 {
+            self.block_prompt_at(at, len)?
+                .map(|node| InsertionBasis::Source { node, leaf: None })
+                .or(basis_at)
+        } else {
+            basis_at
+        };
         let empty_leaf = match basis_at {
-            Some(InsertionBasis::EmptyRun { leaf, .. }) => leaf,
+            Some(InsertionBasis::Source { leaf, .. }) => leaf,
             _ => None,
         };
         // Filling an empty source text replaces its placeholder with characters
@@ -1778,12 +2350,14 @@ impl Working {
         } else {
             len
         };
-        self.check_replacement(command, &units, at, len, track.is_some())?;
+        for id in self.check_replacement(command, &units, at, len, track.is_some())? {
+            self.remove_inline_control(id)?;
+        }
         // Use the named text/run's properties when there is a target.
         // Otherwise use the adjoining text, or the paragraph in an empty
         // paragraph. A derived paragraph with no template is explicitly bare.
-        let named_run = match basis_at {
-            Some(InsertionBasis::EmptyRun { run, .. }) => Some(run),
+        let named_source = match basis_at {
+            Some(InsertionBasis::Source { node, .. }) => Some(node),
             _ => None,
         };
         let named_unit = match basis_at {
@@ -1793,10 +2367,16 @@ impl Working {
         let beside = [named_unit, at.checked_sub(1), Some(at)]
             .into_iter()
             .flatten();
-        let mut beside = beside.filter_map(|unit| units.get(unit));
-        let char = beside
-            .find_map(|unit| inline_of(unit).transpose())
-            .transpose()?;
+        let mut char = None;
+        for i in beside {
+            if let Some(inline) = units.get(i).map(inline_of).transpose()?.flatten() {
+                if matches!(inline, Inline::ControlEdge { .. }) {
+                    continue;
+                }
+                char = Some(inline);
+                break;
+            }
+        }
         let insert_at = if track.is_some() { at + len } else { at };
         let mark = units
             .range(..insert_at)
@@ -1809,7 +2389,7 @@ impl Working {
             .find(|u| matches!(mark_of(u), Ok(Some(_))));
         let mut inherited_style = mark_unit.and_then(|u| u.one(STYLE)).map(str::to_string);
         let inherited_numbering = mark_unit.and_then(|u| u.one(NUMBERING)).map(str::to_string);
-        if lines.len() > 1 {
+        if split {
             let view = self.built()?;
             if let Some((paragraph, _)) = view.point_at(insert_at) {
                 let &(first, len) = &view.places.paragraphs[&paragraph];
@@ -1823,24 +2403,24 @@ impl Working {
                 self.base.check_source_mark(like)?;
             }
         }
-        let link = if named_run.is_some() {
+        let link = if named_source.is_some() {
             None
         } else {
             char.as_ref().and_then(Inline::link).map(str::to_string)
         };
         let source_text = match &char {
-            Some(Inline::Char(c)) if named_run.is_none() => c.source_text,
+            Some(Inline::Char(c)) if named_source.is_none() => c.source_text,
             _ => empty_leaf,
         };
-        let (basis, format) = if let Some(run) = named_run {
-            (Some(run), Format::default())
+        let (basis, format) = if let Some(node) = named_source {
+            (Some(node), Format::default())
         } else {
             match (char, like) {
                 (Some(inline), _) => (inline.basis(), inline.format()),
                 (None, like) => (like, Format::default()),
             }
         };
-        let basis = basis
+        let text_basis = basis
             .map(|id| source_text.map_or_else(|| id.to_string(), |leaf| format!("{id}/{leaf}")))
             .unwrap_or_else(|| BARE.to_owned());
         let mut next = insert_at;
@@ -1870,7 +2450,10 @@ impl Working {
                     && inline_of(unit)?
                         .and_then(|inline| inline.paragraph_child(&self.base))
                         .is_some();
-                if preserved || deletion_of(unit)?.is_some() {
+                if matches!(inline_of(unit)?, Some(Inline::ControlEdge { .. }))
+                    || preserved
+                    || deletion_of(unit)?.is_some()
+                {
                     continue;
                 }
                 let own = insertion_of(unit)?.is_some_and(|by| by.author == track.author);
@@ -1899,7 +2482,7 @@ impl Working {
         let (client, clock) = self.positions.next_identity();
         let born = format!("{client}.{clock}");
         let stated = [
-            (BASIS, Some(basis.as_str())),
+            (BASIS, Some(text_basis.as_str())),
             (LINK, link.as_deref()),
             (BIRTH, Some(born.as_str())),
             (BOLD, value(format.bold)),
@@ -1910,7 +2493,10 @@ impl Working {
         // The new content goes in before the old comes out, so it lands
         // where a text would hold it had each change been made in turn.
         for (i, line) in lines.iter().enumerate() {
-            if i > 0 {
+            if i > 0 && line_feed == LineFeed::Break {
+                self.write_object(next, NewInline::Break, basis, &format, link.as_deref())?;
+                next += 1;
+            } else if i > 0 {
                 // A paragraph that Enter makes is like the one it was in.
                 let name = made(like, self.positions.next_identity());
                 self.positions.item_stated(
@@ -1944,13 +2530,19 @@ impl Working {
         kind: NewInline,
     ) -> Result<(), SessionError> {
         let (start, end, named) = self.replacement_span(at, to.unwrap_or(at), false)?;
-        self.check_replacement(
+        let named = self
+            .block_prompt_at(start, end - start)?
+            .map(|node| InsertionBasis::Source { node, leaf: None })
+            .or(named);
+        for id in self.check_replacement(
             "insert inline",
             &self.positions.reading()?,
             start,
             end - start,
             false,
-        )?;
+        )? {
+            self.remove_inline_control(id)?;
+        }
         self.insert_object_at(start, named, kind)?;
         self.positions.delete(start + 1, end - start)?;
         Ok(())
@@ -1963,8 +2555,9 @@ impl Working {
         kind: NewInline,
     ) -> Result<(), SessionError> {
         let units = self.positions.reading()?;
-        let named_run = match named {
-            Some(InsertionBasis::EmptyRun { run, .. }) => Some(run),
+        let named = self.named_basis(&units, at, named)?;
+        let named_source = match named {
+            Some(InsertionBasis::Source { node, .. }) => Some(node),
             _ => None,
         };
         let named_unit = match named {
@@ -1983,21 +2576,49 @@ impl Working {
             .find_map(|u| mark_of(u).transpose())
             .transpose()?
             .and_then(|m| m.like());
-        let basis = named_run
+        let basis = named_source
             .or_else(|| inline.as_ref().and_then(Inline::basis))
-            .or(like)
-            .map(|id| id.to_string())
-            .unwrap_or_default();
-        let format = if named_run.is_some() {
+            .or(like);
+        let view = self.built()?;
+        let owner = view
+            .control_at(at)
+            .or_else(|| view.point_at(at).map(|(paragraph, _)| paragraph));
+        let refused =
+            std::iter::successors(owner, |id| view.document.n(*id).parent).find_map(|id| {
+                let NodeKind::ContentControl {
+                    control: crate::Control::Text { multi_line },
+                    ..
+                } = view.document.n(id).kind
+                else {
+                    return None;
+                };
+                kind.refusal_in_plain_text(multi_line)
+            });
+        if let Some((command, reason)) = refused {
+            return Err(SessionError::Unsupported { command, reason });
+        }
+        let format = if named_source.is_some() {
             Format::default()
         } else {
             inline.as_ref().map_or(Format::default(), Inline::format)
         };
-        let link = if named_run.is_some() {
+        let link = if named_source.is_some() {
             None
         } else {
             inline.as_ref().and_then(Inline::link)
         };
+        self.write_object(at, kind, basis, &format, link)
+    }
+
+    fn write_object(
+        &mut self,
+        at: usize,
+        kind: NewInline,
+        basis: Option<NodeId>,
+        format: &Format,
+        link: Option<&str>,
+    ) -> Result<(), SessionError> {
+        let basis = basis.map(|id| id.to_string()).unwrap_or_default();
         let (client, clock) = self.positions.next_identity();
         let identity = format!("{client}.{clock}");
         let object = serde_json::to_string(&InlineObject {
@@ -2085,12 +2706,24 @@ impl Working {
         if a > b {
             return Err(unsupported("names a range that ends before it starts"));
         }
-        if !self
-            .positions
-            .reading()?
+        let units = self.positions.reading()?;
+        if !units
             .range(a..b)
-            .any(|u| matches!(&u.content,Content::Item{kind,..} if kind==SCOPE))
+            .any(|u| matches!(&u.content, Content::Item {kind, ..} if kind == SCOPE))
         {
+            // Tracked text lands at the end of a replacement. When it crosses into
+            // a plain-text control, that control supplies the run properties.
+            let view = self.built()?;
+            let basis = if tracked
+                && view.control_at(b).is_some_and(|id| {
+                    view.document.n(id).kind.plain_text_multiline().is_some()
+                        && view.control_at(a) != Some(id)
+                }) {
+                let (_, destination) = self.insertion(to).map_err(unsupported)?;
+                self.named_basis(&units, b, destination)?
+            } else {
+                basis
+            };
             return Ok((a, b, basis));
         }
         if tracked {
@@ -2210,15 +2843,15 @@ impl Working {
                 }
                 self.replace(
                     command.name(),
-                    first + range.start,
-                    range.end - range.start,
+                    first + range.start..first + range.end,
                     text,
+                    LineFeed::Paragraph,
                     if len > 0 {
                         Some(InsertionBasis::Unit(first + range.start.min(len - 1)))
                     } else {
                         self.base.node(*node).and_then(|n| n.parent).map(|run| {
-                            InsertionBasis::EmptyRun {
-                                run,
+                            InsertionBasis::Source {
+                                node: run,
                                 leaf: Some(*node),
                             }
                         })
@@ -2229,7 +2862,14 @@ impl Working {
             Command::InsertText { at, text } => {
                 let at = &self.outside_fields(at, true)?;
                 let (at, basis) = self.insertion(at).map_err(unsupported)?;
-                self.replace(command.name(), at, 0, text, basis, None)?;
+                self.replace(
+                    command.name(),
+                    at..at,
+                    text,
+                    LineFeed::Paragraph,
+                    basis,
+                    None,
+                )?;
             }
             Command::ReplaceRange {
                 from,
@@ -2243,7 +2883,14 @@ impl Working {
                 } else {
                     self.replacement_span(from, to, track.is_some())?
                 };
-                self.replace(command.name(), from, to - from, text, basis, track.as_ref())?;
+                self.replace(
+                    command.name(),
+                    from..to,
+                    text,
+                    LineFeed::Paragraph,
+                    basis,
+                    track.as_ref(),
+                )?;
             }
             Command::AddComment { .. } | Command::ReplyToComment { .. } => self.comment(command)?,
             Command::InsertRow { .. }
@@ -2259,53 +2906,25 @@ impl Working {
                     &view.lists,
                 )?;
             }
-            Command::RemoveNode { node } => {
-                self.built()?;
-                if !self.view.as_ref().unwrap().places.items.contains_key(node)
-                    && !self.view.as_ref().unwrap().places.runs.contains_key(node)
-                {
-                    let view = self.view.as_ref().unwrap();
-                    view.shape().write(
-                        &self.base,
-                        &view.document,
-                        &mut self.positions.state,
-                        command,
-                        &view.lists,
-                    )?;
-                    self.previous = self.view.take();
-                    return Ok(());
-                }
-                let view = self.built()?;
-                let nodes = view.document.removal_nodes(*node)?;
-                let mut spans = Vec::new();
-                for id in nodes {
-                    if let Some(span) = view.places.items.get(&id).or(view.places.runs.get(&id)) {
-                        spans.push(*span);
-                    } else {
-                        return Err(unsupported(
-                            "names a block whose removal is not on this path yet",
-                        ));
-                    }
-                }
-                spans.sort_unstable();
-                spans.dedup();
-                for (at, len) in spans.into_iter().rev() {
-                    self.positions.delete(at, len)?;
-                }
-            }
+            Command::RemoveNode { node } => self.remove_node(*node)?,
             Command::FillContentControl { control, fill } => {
                 if self.base.node(*control).is_none() {
                     return Err(unsupported("the control has no source identity"));
                 }
-                let value = self
-                    .built()?
-                    .document
-                    .prepare_control_fill(*control, fill.clone())?;
-                self.positions.state.set_fact(
-                    format!("{CONTROL}{control}"),
-                    serde_json::to_vec(&value).expect("control serializes"),
-                    false,
-                )?;
+                let document = &self.built()?.document;
+                let typed = (document.node(*control))
+                    .is_some_and(|control| control.support == Support::Editable);
+                if let (Fill::Text(text), true) = (fill, typed) {
+                    document.check_typed_fill(*control, text)?;
+                    self.fill_typed(command.name(), *control, text)?;
+                } else {
+                    let value = document.prepare_control_fill(*control, fill.clone())?;
+                    self.positions.state.set_fact(
+                        format!("{CONTROL}{control}"),
+                        serde_json::to_vec(&value).expect("control serializes"),
+                        false,
+                    )?;
+                }
             }
             Command::SetFieldResult { field, text } => self.field_value(*field, text)?,
             Command::UpdateFields { now, pages } => {
@@ -2376,16 +2995,30 @@ impl Working {
             }
             Command::SplitParagraph { at } => {
                 let at = self.split_position(at)?;
-                self.replace(command.name(), at, 0, "\n", None, None)?;
+                self.replace(
+                    command.name(),
+                    at..at,
+                    "\n",
+                    LineFeed::Paragraph,
+                    None,
+                    None,
+                )?;
             }
             Command::MergeParagraphs { paragraph } => {
+                // Keep the source paragraph that restores the control's placeholder.
+                let holds_placeholder = self.base.node(*paragraph).is_some()
+                    && self
+                        .base
+                        .ancestor(*paragraph, NodeKind::showing_placeholder)
+                        .is_some();
                 let view = self.built()?;
                 let places = &view.places;
                 let Some(&(first, len)) = places.paragraphs.get(paragraph) else {
                     return Err(unsupported("names a paragraph this path does not hold"));
                 };
                 view.document.check_mark(*paragraph)?;
-                if len != 0 {
+                let remove_first = len == 0 && first > 0 && !holds_placeholder;
+                if !remove_first {
                     if let Some((&next, _)) = places
                         .paragraphs
                         .iter()
@@ -2401,11 +3034,7 @@ impl Working {
                 }
                 // An empty paragraph is removed, so the next keeps its own
                 // properties. Otherwise the next one's mark goes.
-                let mark = if len == 0 && first > 0 {
-                    first - 1
-                } else {
-                    next
-                };
+                let mark = if remove_first { first - 1 } else { next };
                 if let Some(like) = mark_of(&units[mark])?.and_then(|m| m.like()) {
                     self.base.check_source_mark(like)?;
                 }
@@ -2429,7 +3058,20 @@ impl Working {
                 if ranges.is_empty() {
                     return Err(unsupported("the range is empty or ends before it starts"));
                 }
-                let changes = view.changes_runs(&paragraphs, &ranges, |run| {
+                // A hyperlink across even one edge can cover text inserted concurrently.
+                if target.is_some()
+                    && ranges.iter().any(|(p, range)| {
+                        view.in_plain_block(*p)
+                            || view
+                                .plain_inline_spans(*p)
+                                .any(|(_, open, after)| open < range.end && range.start < after)
+                    })
+                {
+                    return Err(unsupported(
+                        "a plain-text content control cannot contain a hyperlink",
+                    ));
+                }
+                let changes = view.changes_runs(&ranges, |run| {
                     let parent = view
                         .document
                         .n(run)
@@ -2442,7 +3084,7 @@ impl Working {
                     here.as_deref() != target.as_deref()
                 })?;
                 let units = self.positions.reading()?;
-                for range in &ranges {
+                for (_, range) in &ranges {
                     for unit in units.range(range.clone()) {
                         if let Some(Inline::Source { node, .. }) = inline_of(unit)? {
                             if self.base.holds_field_char(node) {
@@ -2455,7 +3097,7 @@ impl Working {
                 }
                 // A command that changes something states its whole selection,
                 // so it holds where another replica's link is later taken back.
-                for range in ranges.into_iter().filter(|_| changes) {
+                for (_, range) in ranges.into_iter().filter(|_| changes) {
                     self.positions.range(
                         range.start,
                         range.len(),
@@ -2622,15 +3264,16 @@ impl Working {
             Command::FormatRange { from, to, format } => {
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
-                let ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
+                let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
+                let (ordinary, plain) = view.formatting_targets(&mut ranges);
                 let mut writes = Vec::new();
-                for (key, wanted) in [
-                    (BOLD, format.bold),
-                    (ITALIC, format.italic),
-                    (UNDERLINE, format.underline),
+                for (key, plain_key, wanted) in [
+                    (BOLD, PLAIN_BOLD, format.bold),
+                    (ITALIC, PLAIN_ITALIC, format.italic),
+                    (UNDERLINE, PLAIN_UNDERLINE, format.underline),
                 ] {
                     let Some(wanted) = wanted else { continue };
-                    let changes = view.changes_runs(&paragraphs, &ranges, |run| {
+                    let changes = |run| {
                         let props = view.document.effective_run_props(run);
                         let current = match key {
                             BOLD => props.bold.unwrap_or(false),
@@ -2638,12 +3281,22 @@ impl Working {
                             _ => props.underline.as_deref().is_some_and(|u| u != "none"),
                         };
                         current != wanted
-                    })?;
+                    };
+                    if plain
+                        .iter()
+                        .any(|&(owner, _)| view.protected_value_runs(owner).any(changes))
+                    {
+                        return Err(unsupported(
+                            "formatting the whole plain-text control would change protected text",
+                        ));
+                    }
+                    let changes = view.changes_runs(&ranges, changes)?;
                     // A command that changes something states its whole
                     // selection, so it holds where another replica's format
                     // is later taken back.
                     if changes {
-                        writes.extend(ranges.iter().map(|r| (r.clone(), key, wanted)));
+                        writes.extend(ordinary.iter().map(|r| (r.clone(), key, wanted)));
+                        writes.extend(plain.iter().map(|&(_, at)| (at..at + 1, plain_key, wanted)));
                     }
                 }
                 for (range, key, wanted) in writes {

@@ -71,6 +71,10 @@ pub enum Support {
 }
 
 impl Support {
+    pub(crate) fn is_placeholder_content(self) -> bool {
+        self == Self::ReadOnly(crate::import::PLACEHOLDER)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Support::Editable => "editable",
@@ -745,6 +749,26 @@ pub enum NodeKind {
 }
 
 impl NodeKind {
+    pub(crate) fn plain_text_multiline(&self) -> Option<bool> {
+        match self {
+            Self::ContentControl {
+                control: Control::Text { multi_line },
+                ..
+            } => Some(*multi_line),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn showing_placeholder(&self) -> bool {
+        matches!(
+            self,
+            Self::ContentControl {
+                placeholder: true,
+                ..
+            }
+        )
+    }
+
     pub fn name(&self) -> &'static str {
         match self {
             NodeKind::Story { .. } => "story",

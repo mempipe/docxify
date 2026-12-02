@@ -271,7 +271,11 @@ impl Document {
     pub fn export(&self) -> Result<Vec<u8>, ExportError> {
         let mut dirty = HashMap::new();
         let mut additions = Additions::default();
-        for (part, change) in self.changed_parts() {
+        let changes = self.changed_parts();
+        if changes.is_empty() {
+            return Ok(self.package.original_bytes().to_vec());
+        }
+        for (part, change) in changes {
             match change {
                 PartChange::Story(story) if story.added => {
                     additions.added.push((part, self.serialize_story(story)))
@@ -456,6 +460,22 @@ impl Document {
         node: &'t Node,
     ) -> (Cow<'t, str>, Cow<'t, str>) {
         let range = &node.range;
+        // The control and its content wrapper share a tree node. Open the
+        // inner tag when Word saved an empty field as <w:sdtContent/>.
+        if let NodeKind::ContentControl {
+            content_start: Some(start),
+            ..
+        } = node.kind
+        {
+            let end = node.inner.start;
+            if node.inner.is_empty() && text[start..end].ends_with("/>") {
+                let name = qname(text, &(start..end));
+                return (
+                    Cow::Owned(format!("{}>", &text[range.start..end - 2])),
+                    Cow::Owned(format!("</{name}>{}", &text[end..range.end])),
+                );
+            }
+        }
         if self.self_closing(text, node) {
             let open = text[range.start..range.end - 2].trim_end();
             let name = qname(text, range);

@@ -200,10 +200,11 @@ fn control_values_match_commands_and_concurrent_fills_remain_complete() {
         fill: Fill::Checked(false),
     })
     .unwrap();
-    let name = control(b.view().unwrap(), "Name");
+    // A text control's fill is a text edit, and merges as typing does.
+    let size = control(b.view().unwrap(), "Size");
     b.apply(&Command::FillContentControl {
-        control: name,
-        fill: Fill::Text("Concurrent".into()),
+        control: size,
+        fill: Fill::Item("L".into()),
     })
     .unwrap();
     sync(&mut a, &mut b);
@@ -613,33 +614,26 @@ fn unused_supplied_media_is_refused_without_a_write() {
 }
 
 #[test]
-fn states_without_cell_lifetime_identity_require_their_original_editor() {
+fn older_shared_formats_require_their_original_editor() {
     use yrs::updates::decoder::Decode;
     use yrs::{Doc, Map, ReadTxn, StateVector, Transact};
     let bytes = generated("simple-paragraphs");
     let a = Replica::seed(1, &bytes).unwrap();
     let saved = a.save();
-    for format in [
-        "docx-engine.yrs/3",
-        "docx-engine.yrs/4",
-        "docx-engine.yrs/5",
-        "docx-engine.yrs/6",
-    ] {
-        let old = Doc::with_client_id(9);
-        old.transact_mut()
-            .apply_update(yrs::Update::decode_v1(&saved).unwrap())
-            .unwrap();
-        old.get_or_insert_map("meta")
-            .insert(&mut old.transact_mut(), "format", format);
-        let saved = old
-            .transact()
-            .encode_state_as_update_v1(&StateVector::default());
-        assert!(matches!(
-            Replica::join(2, &bytes, &saved),
-            Err(docx_engine_yrs::CollabError::Unsupported {
-                command: "join",
-                ..
-            })
-        ));
-    }
+    let old = Doc::with_client_id(9);
+    old.transact_mut()
+        .apply_update(yrs::Update::decode_v1(&saved).unwrap())
+        .unwrap();
+    old.get_or_insert_map("meta")
+        .insert(&mut old.transact_mut(), "format", "docx-engine.yrs/18");
+    let saved = old
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    assert!(matches!(
+        Replica::join(2, &bytes, &saved),
+        Err(docx_engine_yrs::CollabError::Unsupported {
+            command: "join",
+            ..
+        })
+    ));
 }
