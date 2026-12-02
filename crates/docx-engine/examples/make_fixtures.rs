@@ -460,6 +460,103 @@ fn hidden_text() -> String {
     format!("<w:p>{words}</w:p>{}", p("After the hidden text."))
 }
 
+/// Tables in Word's built-in table styles, as Word for Mac 16.109.1 saved
+/// them, with the style options each table turns on in its `w:tblLook`.
+fn table_styles() -> Fixture {
+    const ALL: &str = r#"w:firstRow="1" w:lastRow="1" w:firstColumn="1" w:lastColumn="1" w:noHBand="0" w:noVBand="0""#;
+    const DEFAULT: &str = r#"w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1""#;
+    let table = |style: &str, look: Option<&str>, header_rows: usize| {
+        let look = look.map_or(String::new(), |look| format!("<w:tblLook {look}/>"));
+        let rows: String = (1..=5)
+            .map(|r| {
+                let header = if r <= header_rows { "<w:trPr><w:tblHeader/></w:trPr>" } else { "" };
+                let cells: String = (1..=5)
+                    .map(|c| format!(r#"<w:tc><w:tcPr><w:tcW w:w="1700" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>R{r}C{c}</w:t></w:r></w:p></w:tc>"#))
+                    .collect();
+                format!("<w:tr>{header}{cells}</w:tr>")
+            })
+            .collect();
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="{style}"/><w:tblW w:w="0" w:type="auto"/>{look}</w:tblPr><w:tblGrid>{}</w:tblGrid>{rows}</w:tbl>"#,
+            r#"<w:gridCol w:w="1700"/>"#.repeat(5)
+        )
+    };
+    let body = [
+        p("A. Grid Table 4 Accent 1, with Word's default options."),
+        table("GridTable4-Accent1", Some(DEFAULT), 0),
+        p("B. Grid Table 4 Accent 1, with every option."),
+        table("GridTable4-Accent1", Some(ALL), 0),
+        p("C. Grid Table 5 Dark Accent 3, with Word's default options."),
+        table("GridTable5Dark-Accent3", Some(DEFAULT), 0),
+        p("D. List Table 3 Accent 2, with every option."),
+        table("ListTable3-Accent2", Some(ALL), 0),
+        p("E. Grid Table 1 Light, with Word's default options."),
+        table("GridTable1Light", Some(DEFAULT), 0),
+        p("F. Plain Table 1, with banded columns only."),
+        table("PlainTable1", Some(r#"w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="1" w:noVBand="0""#), 0),
+        p("G. Grid Table 4 Accent 1, with the default options as a bitmask only."),
+        table("GridTable4-Accent1", Some(r#"w:val="04A0""#), 0),
+        p("H. Grid Table 4 Accent 1, with no options stated."),
+        table("GridTable4-Accent1", None, 0),
+        p("I. Grid Table 4 Accent 1, with two header rows."),
+        table("GridTable4-Accent1", Some(DEFAULT), 2),
+        p("J. A style that fills each part differently, with every option."),
+        table("Parts", Some(ALL), 0),
+        p("K. The same with corner cells, with every option."),
+        table("Corners", Some(ALL), 0),
+        p("L. Bands that format text, under edge parts that only fill, with every option."),
+        table("Bands", Some(ALL), 0),
+        p("M. Corner cells, with only the header row and the last column."),
+        table("Corners", Some(r#"w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="1" w:noHBand="1" w:noVBand="1""#), 0),
+        p("After the tables."),
+    ]
+    .concat();
+    let part = |kind: &str, fill: &str| {
+        format!(r#"<w:tblStylePr w:type="{kind}"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="{fill}"/></w:tcPr></w:tblStylePr>"#)
+    };
+    let parts: String = [
+        ("band1Vert", "FFFF99"),
+        ("band2Vert", "FFCC99"),
+        ("band1Horz", "99FF99"),
+        ("band2Horz", "99CCFF"),
+        ("firstRow", "FF0000"),
+        ("lastRow", "0000FF"),
+        ("firstCol", "FF00FF"),
+        ("lastCol", "808080"),
+    ]
+    .map(|(kind, fill)| part(kind, fill))
+    .concat();
+    let corners: String = [("nwCell", "663300"), ("neCell", "006666"), ("swCell", "660066"), ("seCell", "999900")]
+        .map(|(kind, fill)| part(kind, fill))
+        .concat();
+    let run = |kind: &str, props: &str| format!(r#"<w:tblStylePr w:type="{kind}"><w:rPr>{props}</w:rPr></w:tblStylePr>"#);
+    let bands: String = [
+        run("band1Vert", "<w:i/>"),
+        run("band2Vert", r#"<w:color w:val="C00000"/>"#),
+        run("band1Horz", r#"<w:u w:val="single"/>"#),
+        run("band2Horz", "<w:strike/>"),
+        part("firstRow", "D9D9D9"),
+        part("lastRow", "D9D9D9"),
+        part("firstCol", "D9D9D9"),
+        part("lastCol", "D9D9D9"),
+    ]
+    .concat();
+    let probe = |id: &str, parts: &str| {
+        format!(r#"<w:style w:type="table" w:styleId="{id}"><w:name w:val="{id}"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblStyleColBandSize w:val="1"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders></w:tblPr>{parts}</w:style>"#)
+    };
+    let styles = styles().replace(
+        "</w:styles>",
+        &format!(
+            "{}{}{}{}</w:styles>",
+            include_str!("table-styles.xml"),
+            probe("Parts", &parts),
+            probe("Corners", &format!("{parts}{corners}")),
+            probe("Bands", &bands),
+        ),
+    );
+    Fixture::new(format!("{body}{SECT}")).with_styles(styles)
+}
+
 fn unknown() -> String {
     concat!(
         r#"<w:p x:paraFlag="keep"><w:r><w:t>Before the unknown block.</w:t></w:r></w:p>"#,
@@ -1026,6 +1123,7 @@ fn main() {
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),
         ("control-placeholders", Fixture::new(format!("{}{SECT}", control_placeholders()))),
         ("hidden-text", Fixture::new(format!("{}{SECT}", hidden_text()))),
+        ("table-styles", table_styles()),
         ("fields", Fixture::new(fields())),
     ];
 
