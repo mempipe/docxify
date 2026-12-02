@@ -576,13 +576,14 @@ impl Part {
     }
 }
 
-/// What a table style gives one part. `cell` holds the part's fill, and its
-/// borders for the area the part covers, inside borders included.
+/// What a table style gives one part. Its borders are for the area the part
+/// covers, inside borders included.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PartProps {
     pub run: RunProps,
     pub paragraph: ParaProps,
-    pub cell: TableProps,
+    pub borders: TableBorders,
+    pub shading: Option<String>,
 }
 
 /// A cell's own properties, before the table and its style are applied.

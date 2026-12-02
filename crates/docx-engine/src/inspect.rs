@@ -3,6 +3,7 @@
 //! This is for looking at a document, not for storing one: it omits the raw
 //! OOXML the engine preserves, so it cannot rebuild the DOCX.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use serde::Serialize;
@@ -12,7 +13,7 @@ use crate::diagnostics::Diagnostic;
 use crate::import::{Level, Settings, Style};
 use crate::ir::{
     Border, Edges, Look, NodeId, NodeKind, ParaProps, Part, PartProps, RunInfo, RunProps,
-    StoryKind, TableProps,
+    StoryKind, TableBorders, TableProps,
 };
 use crate::tables::CellSlot;
 use crate::Document;
@@ -132,6 +133,11 @@ pub enum Resolved {
 pub struct CellPlacement {
     pub column: usize,
     pub rows: usize,
+    #[serde(skip)]
+    span: usize,
+    /// The index of the cell's row in its table.
+    #[serde(skip)]
+    row: usize,
     /// Cell (or preserving wrapper) at the bottom of this placement.
     #[serde(skip)]
     terminal: NodeId,
@@ -367,6 +373,97 @@ impl<'a> TableStyle<'a> {
     fn props(&self, part: Part) -> impl Iterator<Item = &'a PartProps> + '_ {
         self.chain.iter().filter_map(move |s| s.parts.get(&part))
     }
+
+    /// The formatting a cell's paragraphs take from the style: the chain's
+    /// own, then each part the cell takes.
+    fn layers(&self, row: usize, start: usize, end: usize, columns: usize) -> Vec<Layer<'a>> {
+        let mut layers: Vec<Layer> = self.chain.iter().map(|&s| Layer::from(s)).collect();
+        for (part, _) in self.parts(row, start, end, columns) {
+            layers.extend(self.props(part).map(|p| Layer {
+                run: &p.run,
+                paragraph: &p.paragraph,
+            }));
+        }
+        layers
+    }
+}
+
+/// A table as its cells and their text see it, worked out once for the
+/// whole table rather than for each cell, paragraph and run.
+struct Grid<'a> {
+    style: TableStyle<'a>,
+    props: TableProps,
+    rows: Vec<GridRow<'a>>,
+    cells: BTreeMap<NodeId, CellPlacement>,
+}
+
+struct GridRow<'a> {
+    /// The row's grid slots, each content control around cells replaced by
+    /// the cell it holds there.
+    slots: Vec<CellSlot<'a>>,
+    /// The row's grid columns, as every table reader counts them.
+    columns: usize,
+}
+
+impl<'a> Grid<'a> {
+    /// The formatting a cell's paragraphs take from the table's style.
+    fn layers(&self, cell: NodeId) -> Vec<Layer<'a>> {
+        let at = &self.cells[&cell];
+        let columns = self.rows[at.row].columns;
+        self.style
+            .layers(at.row, at.column, at.column + at.span, columns)
+    }
+
+    /// The border a cell in `row`, covering grid columns `start..end`, states
+    /// on `side`: the table's outside or inside border there, then each style
+    /// part's for the area it covers, then the cell's own.
+    fn stated(
+        &self,
+        own: &Edges<Border>,
+        row: usize,
+        start: usize,
+        end: usize,
+        side: Side,
+    ) -> Option<Border> {
+        let columns = self.rows[row].columns;
+        let pick = |borders: &TableBorders, area: Area| match side {
+            Side::Top if row == area.top => borders.outer.top.clone(),
+            Side::Bottom if row + 1 == area.bottom => borders.outer.bottom.clone(),
+            Side::Left if start == area.start => borders.outer.left.clone(),
+            Side::Right if end >= area.end => borders.outer.right.clone(),
+            Side::Top | Side::Bottom => borders.inside_h.clone(),
+            Side::Left | Side::Right => borders.inside_v.clone(),
+        };
+        let whole = Area {
+            top: 0,
+            bottom: self.style.rows,
+            start: 0,
+            end: columns,
+        };
+        let mut stated = pick(&self.props.borders, whole);
+        for (part, area) in self.style.parts(row, start, end, columns) {
+            for props in self.style.props(part) {
+                if let Some(border) = pick(&props.borders, area) {
+                    stated = Some(border);
+                }
+            }
+        }
+        let own = match side {
+            Side::Top => &own.top,
+            Side::Bottom => &own.bottom,
+            Side::Left => &own.left,
+            Side::Right => &own.right,
+        };
+        own.clone().or(stated)
+    }
+}
+
+/// What a node's view takes from the table it is in: the table, worked out
+/// once, and the formatting the nearest cell's paragraphs take from it.
+#[derive(Clone, Copy, Default)]
+struct Around<'v, 'a> {
+    grid: Option<&'v Grid<'a>>,
+    layers: &'v [Layer<'a>],
 }
 
 /// A side of a cell, to find the border it states there.
@@ -378,43 +475,28 @@ enum Side {
     Right,
 }
 
-/// Where a cell sits, for one of its sides: the row that side is in, and the
-/// grid columns the cell covers in a row `columns` wide.
-#[derive(Clone, Copy)]
-struct Spot {
-    row: usize,
-    start: usize,
-    end: usize,
-    columns: usize,
-}
-
-/// A border on one side of a cell, and whether the cell states it itself,
-/// with its own borders or its style part's, rather than taking the table's.
-type Stated = Option<(Border, bool)>;
-
-/// The border Word draws where two cells' borders meet: one the cell states
-/// itself over the table's, then the heavier, then the darker.
-fn settle(mine: Stated, theirs: Stated) -> Option<Border> {
-    match (mine, theirs) {
-        (None, None) => None,
-        (Some((border, _)), None) | (None, Some((border, _))) => Some(border),
-        (Some((mine, own)), Some((theirs, their_own))) if own != their_own => {
-            Some(if own { mine } else { theirs })
-        }
-        (Some((mine, _)), Some((theirs, _))) => {
-            let key = |b: &Border| (weight(b), std::cmp::Reverse(brightness(b)));
-            Some(if key(&theirs) > key(&mine) {
-                theirs
-            } else {
-                mine
-            })
-        }
+/// The border Word draws where two cells' borders meet, `first` being the
+/// border of the cell earlier in reading order: a drawn border over none,
+/// then the one that ranks higher, then `first`.
+fn settle(first: Option<Border>, second: Option<Border>) -> Option<Border> {
+    match (first.filter(Border::drawn), second.filter(Border::drawn)) {
+        (Some(first), Some(second)) if rank(&second) > rank(&first) => Some(second),
+        (first, second) => first.or(second),
     }
 }
 
-/// A border's width in eighths of a point times its style's number in the
-/// OOXML list of border styles, for settling which of two borders wins.
-fn weight(border: &Border) -> u32 {
+/// How a border ranks against another where they meet, by Word's rules: its
+/// weight, then its style's place in the list of border styles, then the
+/// darkness of its colour by three measures in turn.
+fn rank(
+    border: &Border,
+) -> (
+    u32,
+    Reverse<usize>,
+    Reverse<u32>,
+    Reverse<u32>,
+    Reverse<u32>,
+) {
     const STYLES: [&str; 25] = [
         "single",
         "thick",
@@ -442,23 +524,33 @@ fn weight(border: &Border) -> u32 {
         "outset",
         "inset",
     ];
-    if !border.drawn() {
-        return 0;
-    }
-    let number = STYLES
-        .iter()
-        .position(|s| *s == border.style)
-        .map_or(1, |i| i as u32 + 1);
-    border.size_eighths.max(1) * number
-}
-
-/// R + B + 2G of a border's colour, with no colour as black.
-fn brightness(border: &Border) -> u32 {
-    let Some(hex) = border.color.as_deref().filter(|c| c.len() == 6) else {
-        return 0;
+    let place = STYLES.iter().position(|s| *s == border.style);
+    let size = border.size_eighths.max(1);
+    // The width in eighths of a point times the style's number in the OOXML
+    // list, which leaves out dotted and dashed: those weigh 1 at any width.
+    let weight = match place {
+        Some(3 | 4) => 1,
+        Some(i @ 0..=2) => size * (i as u32 + 1),
+        Some(i) => size * (i as u32 + 3),
+        None => size,
     };
-    let channel = |i: usize| u32::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
-    channel(0) + 2 * channel(2) + channel(4)
+    // No colour, or `auto`, is black.
+    let channel = |i: usize| {
+        border
+            .color
+            .as_deref()
+            .filter(|c| c.len() == 6)
+            .and_then(|c| u32::from_str_radix(&c[i..i + 2], 16).ok())
+            .unwrap_or(0)
+    };
+    let (r, g, b) = (channel(0), channel(2), channel(4));
+    (
+        weight,
+        Reverse(place.unwrap_or(STYLES.len())),
+        Reverse(r + b + 2 * g),
+        Reverse(b + 2 * g),
+        Reverse(g),
+    )
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -513,7 +605,7 @@ impl Document {
                         None,
                         &mut Vec::new(),
                         &mut BTreeMap::new(),
-                        &BTreeMap::new(),
+                        Around::default(),
                     )
                 })
                 .collect(),
@@ -579,23 +671,30 @@ impl Document {
                 }
             }
         }
-        // Rows and cells need their enclosing table's geometry. Inline nodes
-        // need offsets from their enclosing paragraph. Siblings share both.
+        // Rows and cells need their enclosing table, and text in a cell the
+        // formatting it takes from that table. Inline nodes need offsets from
+        // their enclosing paragraph. Siblings share all three.
         let parent = self.n(first).parent;
         let in_table = |p: &NodeId| {
             let parent = self.n(*p);
             matches!(parent.kind, NodeKind::Table(_) | NodeKind::Row(_))
                 || parent.preserved_cells.is_some()
         };
-        let cells = parent
+        let grid = parent
             .filter(in_table)
             .and_then(|p| self.ancestor(p, |kind| matches!(kind, NodeKind::Table(_))))
-            .map(|table| self.cell_placements(table))
-            .unwrap_or_default();
+            .map(|table| self.grid(table));
+        let layers = parent.map(|p| self.table_layers(p)).unwrap_or_default();
         let offsets = parent
             .and_then(|p| self.paragraph_of(p))
             .map(|paragraph| self.paragraph_text_and_offsets(paragraph).1);
-        siblings.map(move |id| self.view(id, offsets.as_ref(), &mut open, &mut counts, &cells))
+        siblings.map(move |id| {
+            let around = Around {
+                grid: grid.as_ref(),
+                layers: &layers,
+            };
+            self.view(id, offsets.as_ref(), &mut open, &mut counts, around)
+        })
     }
 
     pub fn inspect_json(&self) -> serde_json::Value {
@@ -611,30 +710,44 @@ impl Document {
         }
     }
 
-    /// A cell's row, what holds its slot in that row, and which of that
-    /// holder's slots it is: a cell holds its own, and a content control
-    /// around cells holds one for each.
-    fn cell_owner(&self, cell: NodeId) -> (NodeId, NodeId, usize) {
+    /// A cell's row, past a content control around cells.
+    fn cell_row(&self, cell: NodeId) -> NodeId {
         let parent = self.n(cell).parent.expect("a cell is in a row");
         match self.n(parent).kind {
-            NodeKind::ContentControl { .. } => {
-                let row = self
-                    .n(parent)
-                    .parent
-                    .expect("a control around cells is in a row");
-                let nth = self.n(parent).children.iter().position(|&c| c == cell);
-                (row, parent, nth.unwrap_or(0))
-            }
-            _ => (parent, cell, 0),
+            NodeKind::ContentControl { .. } => self
+                .n(parent)
+                .parent
+                .expect("a control around cells is in a row"),
+            _ => parent,
         }
     }
 
-    fn cell_placements(&self, table: NodeId) -> BTreeMap<NodeId, CellPlacement> {
+    /// A table's style, properties, rows and cell placements.
+    fn grid(&self, table: NodeId) -> Grid<'_> {
+        let rows: Vec<GridRow> = self
+            .rows(table)
+            .map(|row| {
+                let slots = self.grid_cells(row);
+                GridRow {
+                    columns: self.row_columns(row, &slots),
+                    slots,
+                }
+            })
+            .collect();
+        Grid {
+            style: self.table_style(table),
+            props: self.table_props(table),
+            cells: self.cell_placements(&rows),
+            rows,
+        }
+    }
+
+    fn cell_placements(&self, rows: &[GridRow]) -> BTreeMap<NodeId, CellPlacement> {
         let mut cells = BTreeMap::<NodeId, CellPlacement>::new();
         let mut above = BTreeMap::new();
-        for row in self.rows(table) {
+        for (index, row) in rows.iter().enumerate() {
             let mut ongoing = BTreeMap::new();
-            for cell in self.grid_cells(row) {
+            for cell in &row.slots {
                 let coverage = (cell.start, cell.span);
                 let visible = matches!(self.n(cell.owner).kind, NodeKind::Cell(_));
                 let mut rows = 1;
@@ -659,6 +772,8 @@ impl Document {
                         CellPlacement {
                             column: cell.start,
                             rows,
+                            span: cell.span,
+                            row: index,
                             terminal: cell.owner,
                         },
                     );
@@ -741,7 +856,7 @@ impl Document {
         offsets: Option<&BTreeMap<NodeId, usize>>,
         open: &mut Vec<&'d str>,
         counts: &mut BTreeMap<&'d str, Vec<u32>>,
-        cells: &BTreeMap<NodeId, CellPlacement>,
+        around: Around<'_, 'd>,
     ) -> NodeView<'d> {
         let node = &self.nodes[id.index()];
         self.pass_comment_mark(id, open);
@@ -763,6 +878,8 @@ impl Document {
             children: Vec::new(),
         };
         let mut own_offsets = None;
+        let mut grid = None;
+        let mut cell_layers = None;
         match &node.kind {
             NodeKind::Paragraph(info) => {
                 let (text, map) = self.paragraph_text_and_offsets(id);
@@ -777,14 +894,19 @@ impl Document {
                     definition: self.numbering.level(num),
                 });
                 view.resolved = Some(Resolved::Paragraph {
-                    effective: self.effective_paragraph(id),
-                    mark: self.resolve_run(Some(id), info.mark_run.as_ref().map(|m| &m.info)),
+                    effective: self.effective_paragraph_in(id, around.layers),
+                    mark: self.resolve_run_in(
+                        Some(id),
+                        around.layers,
+                        info.mark_run.as_ref().map(|m| &m.info),
+                    ),
                 });
             }
-            NodeKind::Run(_) => {
+            NodeKind::Run(info) => {
                 view.comments = open.clone();
+                let paragraph = self.ancestor(id, |k| matches!(k, NodeKind::Paragraph(_)));
                 view.resolved = Some(Resolved::Run {
-                    effective: self.effective_run_props(id),
+                    effective: self.resolve_run_in(paragraph, around.layers, Some(info)),
                 })
             }
             NodeKind::Text { .. } => {
@@ -795,33 +917,35 @@ impl Document {
                     view.page_field = info.page_field(field);
                 }
             }
-            NodeKind::Table(_) => {
-                let props = self.table_props(id);
-                view.resolved = Some(Resolved::Table {
-                    cells: self.cell_placements(id),
-                    indent_twips: props.indent.unwrap_or(0),
-                    alignment: match props.alignment.as_deref() {
-                        Some("center") => "center",
-                        Some("right" | "end") => "right",
-                        _ => "left",
-                    },
-                });
-            }
+            NodeKind::Table(_) => grid = Some(self.grid(id)),
             NodeKind::Cell(_) => {
-                view.resolved = Some(self.resolve_cell(id, cells[&id].terminal));
+                let grid = around.grid.expect("a cell is in a table");
+                view.resolved = Some(self.resolve_cell(grid, id));
+                cell_layers = Some(grid.layers(id));
             }
             _ => {}
         }
         let offsets = own_offsets.as_ref().or(offsets);
-        let cells = match &view.resolved {
-            Some(Resolved::Table { cells, .. }) => cells,
-            _ => cells,
+        let inner = Around {
+            grid: grid.as_ref().or(around.grid),
+            layers: cell_layers.as_deref().unwrap_or(around.layers),
         };
         view.children = node
             .children
             .iter()
-            .map(|&c| self.view(c, offsets, open, counts, cells))
+            .map(|&c| self.view(c, offsets, open, counts, inner))
             .collect();
+        if let Some(grid) = grid {
+            view.resolved = Some(Resolved::Table {
+                indent_twips: grid.props.indent.unwrap_or(0),
+                alignment: match grid.props.alignment.as_deref() {
+                    Some("center") => "center",
+                    Some("right" | "end") => "right",
+                    _ => "left",
+                },
+                cells: grid.cells,
+            });
+        }
         view
     }
 
@@ -1020,7 +1144,7 @@ impl Document {
             .find(|id| kind(&self.nodes[id.index()].kind))
     }
 
-    fn layers(&self, paragraph: NodeId) -> Layers<'_> {
+    fn layers<'d>(&'d self, paragraph: NodeId, table: &[Layer<'d>]) -> Layers<'d> {
         let style = self.paragraph_style(paragraph);
         let chain: Vec<Layer> = style
             .map(|s| self.styles.chain(s))
@@ -1028,10 +1152,7 @@ impl Document {
             .into_iter()
             .map(Layer::from)
             .collect();
-        let table = self
-            .ancestor(paragraph, |k| matches!(k, NodeKind::Cell(_)))
-            .map(|cell| self.table_layers(cell))
-            .unwrap_or_default();
+        let table = table.to_vec();
         // A table style applies before the paragraph style, except that Word
         // lets it override the default paragraph style.
         let default = self.styles.default_paragraph_style().map(|s| s.id.as_str());
@@ -1054,9 +1175,18 @@ impl Document {
     /// styles, the numbering level and direct formatting, with Word's
     /// defaults where none of them states a property.
     pub fn effective_paragraph(&self, paragraph: NodeId) -> EffectiveParagraph {
+        self.effective_paragraph_in(paragraph, &self.table_layers(paragraph))
+    }
+
+    /// A paragraph's formatting, given what it takes from its table.
+    fn effective_paragraph_in<'d>(
+        &'d self,
+        paragraph: NodeId,
+        table: &[Layer<'d>],
+    ) -> EffectiveParagraph {
         let mut props = self.styles.default_paragraph.clone();
         if let NodeKind::Paragraph(info) = &self.nodes[paragraph.index()].kind {
-            let layers = self.layers(paragraph);
+            let layers = self.layers(paragraph, table);
             let level = self
                 .list_ref(paragraph)
                 .and_then(|num| self.numbering.level(num))
@@ -1094,8 +1224,19 @@ impl Document {
     /// A run's formatting in a paragraph, with Word's font and size where
     /// nothing states one. The paragraph mark resolves as a run does.
     pub(crate) fn resolve_run(&self, paragraph: Option<NodeId>, run: Option<&RunInfo>) -> RunProps {
+        let table = paragraph.map(|p| self.table_layers(p)).unwrap_or_default();
+        self.resolve_run_in(paragraph, &table, run)
+    }
+
+    /// A run's formatting, given what its paragraph takes from its table.
+    fn resolve_run_in<'d>(
+        &'d self,
+        paragraph: Option<NodeId>,
+        table: &[Layer<'d>],
+        run: Option<&RunInfo>,
+    ) -> RunProps {
         let mut props = self.styles.default_run.clone();
-        if let Some(layers) = paragraph.map(|p| self.layers(p)) {
+        if let Some(layers) = paragraph.map(|p| self.layers(p, table)) {
             for s in layers
                 .before
                 .iter()
@@ -1191,172 +1332,85 @@ impl Document {
         }
     }
 
-    /// The formatting a cell's paragraphs take from its table's style: the
-    /// style chain's own, then each part the cell takes.
-    fn table_layers(&self, cell: NodeId) -> Vec<Layer<'_>> {
-        let (row, _, _) = self.cell_owner(cell);
-        let Some(table) = self
-            .n(row)
-            .parent
-            .filter(|&t| matches!(self.n(t).kind, NodeKind::Table(_)))
-        else {
+    /// The formatting the paragraphs of the cell around `node`, if any, take
+    /// from its table's style, without working out the rest of the table.
+    fn table_layers(&self, node: NodeId) -> Vec<Layer<'_>> {
+        let Some(cell) = self.ancestor(node, |k| matches!(k, NodeKind::Cell(_))) else {
             return Vec::new();
         };
-        let style = self.table_style(table);
-        let mut layers: Vec<Layer> = style.chain.iter().map(|&s| Layer::from(s)).collect();
+        let row = self.cell_row(cell);
+        let table = self.n(row).parent.expect("a row is in a table");
         let slots = self.grid_cells(row);
-        let Some(slot) = slots.iter().find(|slot| slot.owner == cell) else {
-            return layers;
-        };
+        let slot = slots
+            .iter()
+            .find(|slot| slot.owner == cell)
+            .expect("a cell has a slot in its row");
         let index = self.rows(table).position(|r| r == row).unwrap_or(0);
         let columns = self.row_columns(row, &slots);
-        for (part, _) in style.parts(index, slot.start, slot.start + slot.span, columns) {
-            layers.extend(style.props(part).map(|p| Layer {
-                run: &p.run,
-                paragraph: &p.paragraph,
-            }));
-        }
-        layers
-    }
-
-    /// The border a cell at `spot` states on `side`: the table's outside or
-    /// inside border there, then each style part's for the area it covers,
-    /// then the cell's own.
-    fn stated(
-        &self,
-        style: &TableStyle,
-        table: &TableProps,
-        own: &Edges<Border>,
-        spot: Spot,
-        side: Side,
-    ) -> Stated {
-        let Spot {
-            row,
-            start,
-            end,
-            columns,
-        } = spot;
-        let pick = |borders: &crate::ir::TableBorders, area: Area| match side {
-            Side::Top if row == area.top => borders.outer.top.clone(),
-            Side::Bottom if row + 1 == area.bottom => borders.outer.bottom.clone(),
-            Side::Left if start == area.start => borders.outer.left.clone(),
-            Side::Right if end >= area.end => borders.outer.right.clone(),
-            Side::Top | Side::Bottom => borders.inside_h.clone(),
-            Side::Left | Side::Right => borders.inside_v.clone(),
-        };
-        let whole = Area {
-            top: 0,
-            bottom: style.rows,
-            start: 0,
-            end: columns,
-        };
-        let mut stated = pick(&table.borders, whole).map(|b| (b, false));
-        for (part, area) in style.parts(row, start, end, columns) {
-            for props in style.props(part) {
-                if let Some(border) = pick(&props.cell.borders, area) {
-                    stated = Some((border, true));
-                }
-            }
-        }
-        let own = match side {
-            Side::Top => &own.top,
-            Side::Bottom => &own.bottom,
-            Side::Left => &own.left,
-            Side::Right => &own.right,
-        };
-        own.clone().map(|b| (b, true)).or(stated)
+        self.table_style(table)
+            .layers(index, slot.start, slot.start + slot.span, columns)
     }
 
     /// A cell's borders, fill, margins and alignment from its table's style,
-    /// the parts of the style it takes, its table and itself. An edge the
-    /// cell shares with a neighbour takes whichever of the two cells' borders
-    /// Word draws there.
-    fn resolve_cell(&self, cell: NodeId, terminal: NodeId) -> Resolved {
+    /// the parts of the style it takes, its table and itself. A side the
+    /// cell shares with one neighbour along all its length takes whichever of
+    /// the two cells' borders Word draws there.
+    fn resolve_cell(&self, grid: &Grid, cell: NodeId) -> Resolved {
         let NodeKind::Cell(info) = &self.nodes[cell.index()].kind else {
             unreachable!("a cell");
         };
-        let (row, _, _) = self.cell_owner(cell);
-        let table = self.nodes[row.index()].parent.expect("a row is in a table");
-        let table_props = self.table_props(table);
-        let style = self.table_style(table);
-        let rows: Vec<NodeId> = self.rows(table).collect();
-        let top = rows.iter().position(|&r| r == row).unwrap_or(0);
-        let bottom = rows
-            .iter()
-            .position(|&r| r == self.cell_owner(terminal).0)
-            .unwrap_or(top);
-        let slots = self.grid_cells(row);
-        let slot = slots.iter().find(|slot| slot.owner == cell);
-        let (start, end) = slot.map_or((0, 0), |slot| (slot.start, slot.start + slot.span));
-        let columns = self.row_columns(row, &slots);
+        let at = &grid.cells[&cell];
+        let (top, start, end) = (at.row, at.column, at.column + at.span);
+        let bottom = top + at.rows.max(1) - 1;
         // A continuation inside an opaque wrapper supplies its row but has no
         // modelled cell borders.
         let mut own = info.props.borders.clone();
-        if let NodeKind::Cell(last) = &self.n(terminal).kind {
+        if let NodeKind::Cell(last) = &self.n(at.terminal).kind {
             own.bottom.clone_from(&last.props.borders.bottom);
         }
-        let own_borders = |slot: &CellSlot| match &self.n(slot.owner).kind {
-            NodeKind::Cell(info) => info.props.borders.clone(),
-            _ => Edges::default(),
-        };
-        // The neighbour across `side` of the cell, in row `at`, at grid column `column`.
-        let neighbour = |at: usize, side: Side, found: &dyn Fn(&CellSlot) -> bool| -> Stated {
-            let slots = self.grid_cells(rows[at]);
-            let slot = slots.iter().find(|s| found(s))?;
-            let spot = Spot {
-                row: at,
-                start: slot.start,
-                end: slot.start + slot.span,
-                columns: self.row_columns(rows[at], &slots),
+        // The border that the cell `found` picks in `row` states on `side`.
+        let neighbour = |row: usize, side: Side, found: &dyn Fn(&CellSlot) -> bool| {
+            let slot = grid.rows.get(row)?.slots.iter().find(|s| found(s))?;
+            let own = match &self.n(slot.owner).kind {
+                NodeKind::Cell(info) => info.props.borders.clone(),
+                _ => Edges::default(),
             };
-            self.stated(&style, &table_props, &own_borders(slot), spot, side)
+            grid.stated(&own, row, slot.start, slot.start + slot.span, side)
         };
-        let covers = |s: &CellSlot| s.start <= start && start < s.start + s.span;
-        let at = |row: usize| Spot {
-            row,
-            start,
-            end,
-            columns,
-        };
-        let mine = |row: usize, side: Side| self.stated(&style, &table_props, &own, at(row), side);
-        let mut borders = Edges {
+        let mine = |row: usize, side: Side| grid.stated(&own, row, start, end, side);
+        // A side across several cells keeps the cell's own border, and each of
+        // those cells settles its part of the edge with it.
+        let spans = |s: &CellSlot| s.start <= start && end <= s.start + s.span;
+        let one_row = top == bottom;
+        let borders = Edges {
             top: settle(
-                mine(top, Side::Top),
                 top.checked_sub(1)
-                    .and_then(|above| neighbour(above, Side::Bottom, &covers)),
+                    .and_then(|above| neighbour(above, Side::Bottom, &spans)),
+                mine(top, Side::Top),
             ),
             bottom: settle(
                 mine(bottom, Side::Bottom),
-                (bottom + 1 < rows.len())
-                    .then(|| neighbour(bottom + 1, Side::Top, &covers))
-                    .flatten(),
+                neighbour(bottom + 1, Side::Top, &spans),
             ),
             left: settle(
-                mine(top, Side::Left),
-                (start > 0)
+                one_row
                     .then(|| neighbour(top, Side::Right, &|s| s.start + s.span == start))
                     .flatten(),
+                mine(top, Side::Left),
             ),
             right: settle(
                 mine(top, Side::Right),
-                neighbour(top, Side::Left, &|s| s.start == end),
+                one_row
+                    .then(|| neighbour(top, Side::Left, &|s| s.start == end))
+                    .flatten(),
             ),
         };
-        for edge in [
-            &mut borders.top,
-            &mut borders.left,
-            &mut borders.bottom,
-            &mut borders.right,
-        ] {
-            if edge.as_ref().is_some_and(|b| !b.drawn()) {
-                *edge = None;
-            }
-        }
-        let mut shading = table_props.shading.clone();
-        for (part, _) in style.parts(top, start, end, columns) {
-            for props in style.props(part) {
-                if props.cell.shading.is_some() {
-                    shading.clone_from(&props.cell.shading);
+        let columns = grid.rows[top].columns;
+        let mut shading = grid.props.shading.clone();
+        for (part, _) in grid.style.parts(top, start, end, columns) {
+            for props in grid.style.props(part) {
+                if props.shading.is_some() {
+                    shading.clone_from(&props.shading);
                 }
             }
         }
@@ -1370,7 +1424,7 @@ impl Document {
             bottom: Some(0),
             right: Some(108),
         };
-        margins.overlay(&table_props.cell_margins);
+        margins.overlay(&grid.props.cell_margins);
         margins.overlay(&info.props.margins);
         Resolved::Cell {
             borders,
@@ -1382,5 +1436,58 @@ impl Document {
                 _ => "top",
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn border(style: &str, size_eighths: u32, color: &str) -> Option<Border> {
+        Some(Border {
+            style: style.into(),
+            size_eighths,
+            color: Some(color.into()),
+        })
+    }
+
+    #[test]
+    fn dotted_and_dashed_borders_weigh_one_at_any_width() {
+        let single = border("single", 8, "000000");
+        assert_eq!(
+            settle(border("dotted", 24, "000000"), single.clone()),
+            single
+        );
+        assert_eq!(
+            settle(border("dashed", 24, "000000"), single.clone()),
+            single
+        );
+    }
+
+    #[test]
+    fn borders_of_equal_weight_settle_the_same_from_either_cell() {
+        let single = border("single", 12, "000000");
+        let double = border("double", 4, "000000");
+        assert_eq!(
+            settle(single.clone(), double.clone()),
+            single,
+            "single comes before double in the list of styles"
+        );
+        assert_eq!(settle(double, single.clone()), single);
+        let red = border("single", 8, "FF0000");
+        let blue = border("single", 8, "0000FF");
+        assert_eq!(
+            settle(red.clone(), blue.clone()),
+            red,
+            "red and blue tie on R + B + 2G, and red has less B + 2G"
+        );
+        assert_eq!(settle(blue, red.clone()), red);
+    }
+
+    #[test]
+    fn a_border_that_draws_nothing_gives_way_to_the_other() {
+        let thin = border("single", 4, "000000");
+        assert_eq!(settle(border("nil", 0, "auto"), thin.clone()), thin);
+        assert_eq!(settle(thin.clone(), border("none", 0, "auto")), thin);
     }
 }

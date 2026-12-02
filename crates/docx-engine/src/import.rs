@@ -1207,15 +1207,12 @@ fn part_props(part: X, theme: &Theme) -> PartProps {
             .map(|r| run_props(r, theme))
             .unwrap_or_default(),
         paragraph: child(part, W, "pPr").map(para_props).unwrap_or_default(),
-        cell: TableProps {
-            borders: TableBorders {
-                outer: borders.map(|b| edges(b, border)).unwrap_or_default(),
-                inside_h: inside("insideH"),
-                inside_v: inside("insideV"),
-            },
-            shading: tc_pr.and_then(shading),
-            ..TableProps::default()
+        borders: TableBorders {
+            outer: borders.map(|b| edges(b, border)).unwrap_or_default(),
+            inside_h: inside("insideH"),
+            inside_v: inside("insideV"),
         },
+        shading: tc_pr.and_then(shading),
     }
 }
 

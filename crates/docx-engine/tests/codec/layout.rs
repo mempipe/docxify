@@ -21,6 +21,28 @@ fn effective(doc: &Document, needle: &str) -> Value {
     view(doc, around(doc, needle, "paragraph"))["effective"].clone()
 }
 
+/// The cell at a row and column, counted from one, of the body's `table`th
+/// table, counted from zero.
+fn cell_at(doc: &Document, table: usize, row: usize, column: usize) -> NodeId {
+    let table = doc
+        .blocks()
+        .iter()
+        .copied()
+        .filter(|&b| doc.node(b).unwrap().kind.name() == "table")
+        .nth(table)
+        .unwrap();
+    let row = doc.node(table).unwrap().children[row - 1];
+    doc.node(row).unwrap().children[column - 1]
+}
+
+/// The effective formatting of the first run under `id`.
+fn first_run(doc: &Document, mut id: NodeId) -> Value {
+    while doc.node(id).unwrap().kind.name() != "run" {
+        id = doc.node(id).unwrap().children[0];
+    }
+    view(doc, id)["effective"].clone()
+}
+
 fn every(doc: &Document, kind: &str) -> Vec<Value> {
     let roots: Vec<NodeId> = doc.stories().map(|s| s.id).collect();
     roots
@@ -356,13 +378,21 @@ fn tables_resolve_borders_by_position_with_fills_margins_and_alignment() {
     assert_eq!(cell("Padded")["borders"]["top"], thin);
     assert_eq!(
         cell("Own borders")["borders"],
-        json!({ "top": { "style": "double", "size_eighths": 12, "color": "FF0000" }, "left": dotted, "right": dotted }),
-        "the cell's own top replaces the inside border, and nil removes its bottom"
+        json!({ "top": { "style": "double", "size_eighths": 12, "color": "FF0000" }, "left": dotted, "bottom": thin, "right": dotted }),
+        "the cell's own top replaces the inside border, and its nil bottom gives way to the cell below's border"
+    );
+    let red = json!({ "style": "single", "size_eighths": 24, "color": "C00000" });
+    assert_eq!(
+        (
+            &cell("Bottom aligned")["borders"]["top"],
+            &cell("Bottom aligned")["borders"]["bottom"]
+        ),
+        (&thin, &red)
     );
     assert_eq!(
         cell("After a skipped column")["borders"],
         json!({ "top": thin, "left": dotted, "bottom": heavy, "right": thin }),
-        "a skipped grid column puts an inside border on the cell's left"
+        "a skipped grid column puts an inside border on the cell's left, and a top across two cells keeps its own border"
     );
 
     assert_eq!(cell("Header A")["shading"], "D9E2F3");
@@ -411,28 +441,12 @@ fn tables_resolve_borders_by_position_with_fills_margins_and_alignment() {
 #[test]
 fn table_styles_format_the_parts_each_table_turns_on() {
     let doc = Document::open(&generated("table-styles")).unwrap();
-    let tables: Vec<NodeId> = doc
-        .blocks()
-        .iter()
-        .copied()
-        .filter(|&b| doc.node(b).unwrap().kind.name() == "table")
-        .collect();
-    let at = |table: char, row: usize, column: usize| {
-        let table = tables[(table as u8 - b'A') as usize];
-        let row = doc.node(table).unwrap().children[row - 1];
-        doc.node(row).unwrap().children[column - 1]
-    };
+    let at = |table: char, row, column| cell_at(&doc, (table as u8 - b'A') as usize, row, column);
     let fill = |table, row, column| view(&doc, at(table, row, column))["shading"].clone();
     let border = |table, row, column, side: &str| {
         view(&doc, at(table, row, column))["borders"][side].clone()
     };
-    let run = |table, row, column| {
-        let mut id = at(table, row, column);
-        while doc.node(id).unwrap().kind.name() != "run" {
-            id = doc.node(id).unwrap().children[0];
-        }
-        view(&doc, id)["effective"].clone()
-    };
+    let run = |table, row, column| first_run(&doc, at(table, row, column));
     let none = Value::Null;
 
     // A: the header row, the first column and banded rows.
@@ -581,23 +595,7 @@ fn table_style_bands_cover_the_rows_and_columns_the_style_groups() {
         );
     let styles = format!("{}{wide}", &styles[..at]);
     let doc = Document::open(&rewrite(&bytes, "word/styles.xml", Some(styles.as_bytes()))).unwrap();
-    let table = doc
-        .blocks()
-        .iter()
-        .copied()
-        .filter(|&b| doc.node(b).unwrap().kind.name() == "table")
-        .nth(11)
-        .unwrap();
-    let run = |row: usize, column: usize| {
-        let mut id = doc
-            .node(doc.node(table).unwrap().children[row - 1])
-            .unwrap()
-            .children[column - 1];
-        while doc.node(id).unwrap().kind.name() != "run" {
-            id = doc.node(id).unwrap().children[0];
-        }
-        view(&doc, id)["effective"].clone()
-    };
+    let run = |row, column| first_run(&doc, cell_at(&doc, 11, row, column));
     assert_eq!(
         [
             &run(2, 1)["underline"],

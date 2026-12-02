@@ -948,7 +948,10 @@ fn table_layout() -> Fixture {
             "Padded",
         ),
         merged = cell("<w:vMerge/>", ""),
-        bottom = cell(r#"<w:vAlign w:val="bottom"/>"#, "Bottom aligned"),
+        bottom = cell(
+            r#"<w:tcBorders><w:bottom w:val="single" w:sz="24" w:space="0" w:color="C00000"/></w:tcBorders><w:vAlign w:val="bottom"/>"#,
+            "Bottom aligned",
+        ),
         centre = cell(r#"<w:vAlign w:val="center"/>"#, "Centred"),
     );
     let second = format!(

@@ -45,13 +45,17 @@ The area of a row part is its rows across the whole table. The area of a column 
 
 Proposed: awaiting operator approval.
 
-Each cell reports the same border for the edge it shares with its neighbour.
+Word's rule for conflicting cell borders settles the edge. Microsoft documents it in [MS-OE376, section 2.4.63](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oe376/23213ddc-942c-4535-bda0-7f9b12d8596a). Each cell's border on that side comes from its own `w:tcBorders`, then its style parts', then the table's `w:tblBorders`. Then:
 
-- A border a cell states for itself wins over a border from the table's `w:tblBorders`. A cell's own `w:tcBorders` and a style part's borders are both stated for the cell. This keeps a cell's `nil` bottom from being drawn over by the table's inside border below it, as before.
-- When both cells state the edge, the heavier border wins. Its weight is its width in eighths of a point times its style's number in the OOXML border list: single is 1, thick 2, double 3. A drawn border beats `nil`.
-- At equal weight, the darker colour wins, by the OOXML rule's brightness R + B + 2G.
+1. A border that draws nothing, `nil` or `none`, gives way to the other cell's border.
+2. The heavier border wins. Its weight is its width in eighths of a point times its style's number in the OOXML border list. Single is 1, thick 2, double 3, and dotDash 8 up to inset 27. Dotted and dashed weigh 1 at any width.
+3. At equal weight, the style earlier in the list wins: single, thick, double, dotted, dashed, and so on.
+4. At the same style, the darker colour wins, by R + B + 2G, then B + 2G, then G.
+5. Otherwise the border of the cell earlier in reading order wins.
 
-In table E, Grid Table 1 Light's header row states a bottom border 12 eighths wide. Word drew it in full over the table's 4-eighths inside border below. In table D, List Table 3's first column removes its right border, and the column band beside it states a left border. Word drew the band's border. The equal-weight rule is the OOXML rule and was not seen in Word.
+Both cells report the winning border when they share the whole side. A side across several cells keeps the cell's own border, as the top of a cell merged across two columns does. Each of those cells settles its part of the edge with it. The page draws both, so such an edge can show two lines where Word draws one. Settling each part of a merged edge separately would need the page to draw a side in parts.
+
+In table E, Grid Table 1 Light's header row states a bottom border 12 eighths wide. Word drew it in full over the table's 4-eighths inside border below. In table D, List Table 3's first column removes its right border, and the column band beside it states a left border. Word drew the band's border. In `table-layout.docx`, the cell "Own borders" states a `nil` bottom, and Word drew the table's inside border below it. The weights past single, the style order, the colour measures and the merged edges follow MS-OE376 and were not seen in Word.
 
 ### D5 — What a part formats
 
