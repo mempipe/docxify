@@ -39,26 +39,26 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Feature | Word | docxify | Docxodus | Next |
 | --- | --- | --- | --- | --- |
 | Pages, sections, margins, columns | ✓ | ✓ | ✓ | |
-| Balanced columns | ✓ | ✗ | ? | |
+| Balanced columns | ✓ | ✗ | ? | #20 |
 | Headers and footers, first page and odd and even | ✓ | ✓ | ✓ | |
 | Footnotes and endnotes | ✓ | ✓ | ✓ | |
 | Keep rules, widows and orphans | ✓ | ✓ | ? | |
 | Tables: borders, fills, merged cells, repeated header rows | ✓ | ✓ | ✓ | |
-| Conditional table formatting | ✓ | ✗ | ? | |
-| Nested tables | ✓ | ? | ? | |
+| Conditional table formatting | ✓ | ✗ | ? | #21 |
+| Nested tables | ✓ | ? | ? | #22 |
 | Pictures, inline and anchored with wrapping | ✓ | ✓ | ✓ | |
-| EMF and WMF pictures | ✓ | ✗ labelled box | ◐ most draw | |
-| Text boxes | ✓ | ✗ empty box | ✓ | |
-| Shapes, charts, SmartArt | ✓ | ✗ empty box | ? | |
-| Equations | ✓ | ✗ kept, not drawn | ◐ as MathML | |
+| EMF and WMF pictures | ✓ | ✗ labelled box | ◐ most draw | #23 |
+| Text boxes | ✓ | ✗ empty box | ✓ | #24 |
+| Shapes, charts, SmartArt | ✓ | ✗ empty box | ? | #25 |
+| Equations | ✓ | ✗ kept, not drawn | ◐ as MathML | #26 |
 | Hidden text | ✓ | ✓ | ? | 00007 |
 | Tracked changes, with balloons and change bars | ✓ | ✓ | ✓ | |
 | Comments in balloons | ✓ | ✓ | ✓ | |
-| Resolved comments shown as resolved | ✓ | ? | ? | |
-| Right-to-left text | ✓ | ✗ | ? | |
-| East Asian line breaking | ✓ | ◐ breaks around CJK only | ? | |
-| Vertical text | ✓ | ✗ | ? | |
-| Fonts with Word's widths | ✓ | ◐ five families, others installed | ◐ widths estimated | |
+| Resolved comments shown as resolved | ✓ | ✗ drawn as open | ? | #27 |
+| Right-to-left text | ✓ | ✗ | ? | #28 |
+| East Asian line breaking | ✓ | ◐ breaks around CJK only | ? | #29 |
+| Vertical text | ✓ | ✗ | ? | #30 |
+| Fonts with Word's widths | ✓ | ◐ five families, others installed | ◐ widths estimated | #31 |
 
 ## Typing and moving
 
@@ -191,3 +191,7 @@ docxify edits far less than it shows. The largest gaps, against both Word and Do
 7. Export beyond DOCX.
 
 The operator chooses which of these becomes a pipeline, and in what order.
+
+## Current priority
+
+On 2026-12-03 the operator set the priority: docxify should first render a whole document, and editing comes later. The gaps in [What the pages show](#what-the-pages-show) come first. Each has an issue in its **Next** column.
