@@ -301,6 +301,7 @@ export async function run(mode, a, b) {
   const between = await a.ev("reopenedNameAndCountry()");
   check(`${mode} composition between adjacent controls reopens as text between them`, JSON.stringify(between) === '["Name","日本","Country"]', between);
   await a.ev('key("z", { metaKey: true })'); await a.paint();
+  check(`${mode} one undo restores the form after composing between controls`, await a.digest() === original);
   await checkFieldSplit(mode, a, "untracked");
   const empty = await a.ev('field("City").to');
   await a.ev(`select(${empty - 1}, ${empty - 1})`);
@@ -332,6 +333,20 @@ export async function run(mode, a, b) {
   await a.send("Input.insertText", { text: "Paris" }); await a.paint();
   const end = await a.ev('field("City").to');
   const start = end - "Paris".length;
+  await a.ev(`select(${end - 2}, ${end + 3})`);
+  for (const candidate of ["に", "日本"]) {
+    await a.send("Input.imeSetComposition", { text: candidate, selectionStart: candidate.length, selectionEnd: candidate.length });
+    await a.paint();
+    const preview = await a.ev(`(() => {
+      const line = [...document.querySelectorAll(".pages .line")].find(line => line.textContent.startsWith("City: "));
+      return line && { text: line.textContent, value: [...line.querySelectorAll("[data-control]")].map(s => s.textContent).join("") };
+    })()`);
+    check(`${mode} composing across City's end paints ${candidate} inside City`,
+      preview?.value === `Par${candidate}` && preview.text === `City: Par${candidate}oday`, preview);
+  }
+  await a.send("Input.insertText", { text: "日本" }); await a.paint();
+  check(`${mode} the committed candidate belongs to City`, (await a.ev('field("City")')).text === "Par日本");
+  await a.ev('key("z", { metaKey: true })'); await a.paint();
   for (const [from, to, expected, paragraph] of [
     [start - 3, start + 2, "ris", "CityX!ris today"],
     [end - 2, end + 3, "ParX!", "City: ParX!oday"],
@@ -535,6 +550,9 @@ export async function run(mode, a, b) {
 
   await clickLeadingEdge("country");
   await a.send("Input.insertText", { text: "UK" }); await a.paint();
+  await a.ev('select(field("Country").to - 2, field("Country").to)');
+  await composeJapanese(a);
+  check(`${mode} composing over the author's tracked text replaces the selected value`, (await a.ev('field("Country")')).text === "日本");
   await a.ev('select(field("Country").to - 2, field("Country").to)');
   await backspace(a);
   check(`${mode} canceling tracked Country text restores its prompt`, (await a.ev('field("Country")')).placeholder);

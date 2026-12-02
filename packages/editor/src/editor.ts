@@ -1146,8 +1146,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     if (!inside && adjacent!.content.size) return controlArrow(forward ? 1 : -1)(state);
     const start = inside ? $head.before() : forward ? $head.pos : $head.pos - adjacent!.nodeSize;
     const control = inside ? $head.parent : adjacent!;
-    if (session.tracking) return typed(start, start + control.nodeSize, "", !forward);
-    return replace(state, "", start, start + control.nodeSize);
+    return replaceInput(start, start + control.nodeSize, "", !forward);
   };
 
   /** The keys below, while Track Changes is on. */
@@ -1399,12 +1398,20 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       },
       compositionstart(view) {
         const { state } = view;
-        if (!state.selection.empty) {
-          // Chrome cannot compose over uneditable control edges. Remove the selection
-          // in the input view only. The engine replaces the original range on commit.
-          composingOver = state;
-          view.updateState(state.apply(state.tr.deleteSelection()));
+        const { from, to, empty } = state.selection;
+        if (empty) return false;
+        // Compose at the original start. Removing a selection across a control
+        // can leave its closing edge between that position and the remaining text.
+        const tr = state.tr.deleteRange(from, to);
+        const caret = Selection.near(tr.doc.resolve(tr.mapping.map(from, -1)));
+        if (!(caret instanceof TextSelection)) {
+          events.refused(STRUCTURE);
+          view.dom.blur();
+          return true;
         }
+        // Only the input view changes until the engine replaces the range on commit.
+        composingOver = state;
+        view.updateState(state.apply(tr.setSelection(caret)));
         return false;
       },
       compositionend(view, event) {

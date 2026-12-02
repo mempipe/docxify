@@ -6,7 +6,8 @@
 
 import { check, same, waitForSharedCaret } from "./harness.mjs";
 
-export const fixture = "generated/table.docx";
+const tableFirst = "real-world/opc-RP009-Deleted-Table-Row.docx";
+export const fixtures = ["generated/table.docx", tableFirst];
 
 export const helpers = `(() => {
   window.texts = () => { const out = []; pm().state.doc.forEach((n) => out.push(n.type.name === "paragraph" ? n.textContent : "[" + n.type.name + "]")); return out; };
@@ -58,8 +59,26 @@ const SPAN_LEFT = [["Name", "Role", "Notes", "", ""], ["Ada", "Spans two columns
 // Left of "Last cell", whose row starts with a cell a merge continues: grid column 2, inside the span of the cell below Ada.
 const LEFT = [["Name", "Role", "", "Notes"], ["Ada", "Spans two columns"], ["Typed"], ["Inner AInner B", "", "Last cell"]];
 
-export async function run(mode, a, b) {
+export async function run(mode, a, b, fixture) {
   await a.front(b);
+  if (fixture === tableFirst) {
+    const original = await a.digest();
+    await a.ev('pm().focus(); key("a", { metaKey: true })');
+    await a.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+    await a.send("Input.insertText", { text: "日本" });
+    await a.paint();
+    check(`${mode} composing over the whole table is refused and leaves it visible`,
+      await a.ev('!!document.querySelector(".pages .cell") && !pm().composing && !!document.getElementById("notice").textContent') &&
+      await a.digest() === original);
+    if (b) {
+      await b.front(a);
+      await b.ev("select(cellPos(0, 0), cellPos(0, 0))");
+      await b.send("Input.insertText", { text: "Peer" });
+      await a.front(b);
+      check("shared peer typing appears after the refused composition", await a.ev('firstTable()?.textContent.includes("Peer")'));
+    }
+    return;
+  }
   const settle = a.paint;
   const notice = () => a.ev(`document.getElementById("notice").textContent`);
   const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);
