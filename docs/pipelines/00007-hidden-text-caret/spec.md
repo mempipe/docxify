@@ -34,6 +34,6 @@ A caret placed at the end of a line, as End does, stays at that line's end. An i
 
 ## Limits
 
-- A click can still put the caret just after a hidden run, where typing becomes hidden. A click a little right of the run's edge in `hidden-text.docx` did this. Word kept text typed at that position visible.
+- A click can still put the caret just after a hidden run, where typing becomes hidden. A click a little right of the run's edge in `hidden-text.docx` did this. Word kept text typed at that position visible. This is [issue #17](https://github.com/mempipe/docxify/issues/17).
 - Delete and Backspace beside a hidden run are [issue #9](https://github.com/mempipe/docxify/issues/9). In Word 16.109.1 for Mac, Delete just before hidden `secret` changed nothing.
 - ArrowLeft from just after a hidden run crosses it and then moves as the browser does. If one visible character separates two hidden runs, the caret can stop after the earlier run.
