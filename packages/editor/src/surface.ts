@@ -446,7 +446,7 @@ export class Surface {
     return values;
   }
 
-  /** Fills a content control as a form does, and returns to editing. */
+  /** Fills a content control as a form does. Returns true and focuses the editor if the command applies, or false if it is refused. */
   fill(control: NodeId, fill: Fill) {
     if (!this.active.editor.fill(control, fill)) return false;
     this.active.view.focus();
