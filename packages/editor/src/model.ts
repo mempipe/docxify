@@ -50,6 +50,19 @@ const cellAttrs = (node: PMNode) => ({
 const readOnlyCellDOM = (body = false) => (node: PMNode): DOMOutputSpec =>
   ["td", { ...cellAttrs(node), contenteditable: "false" }, atomText(node.attrs.node, body)];
 
+const inlineControlDOM = (input: boolean) => (node: PMNode): DOMOutputSpec => {
+  const prompt = node.attrs.prompt;
+  const label = prompt?.placeholder && !node.childCount
+    ? [prompt.alias, atomText(prompt, true)].filter(Boolean).join(", ")
+    : "";
+  const attrs = { class: "inline-control", "data-node": node.attrs.id, ...(label && { role: "group", "aria-label": label }) };
+  if (!input) return ["span", attrs, 0];
+  // Native composition can cross an inline span boundary. An uneditable
+  // character on each side keeps the browser inside the chosen text container.
+  const edge: DOMOutputSpec = ["span", { contenteditable: "false", "aria-hidden": "true" }, "\u200b"];
+  return ["span", attrs, edge, ["span", { class: "control-value" }, 0], edge];
+};
+
 const atomDOM = (tag: "div" | "span", body = false) => (node: PMNode) => {
   const dom = document.createElement(tag);
   dom.dataset.node = node.attrs.id;
@@ -107,16 +120,12 @@ export const schema = new Schema({
     inline_control: {
       group: "inline", inline: true, content: "(text | inline_atom)*", selectable: false,
       attrs: { id: {}, prompt: { default: null } },
-      toDOM: (node) => {
-        const prompt = node.attrs.prompt;
-        const attrs = { class: "inline-control", "data-node": node.attrs.id };
-        if (prompt?.placeholder && !node.childCount) {
-          const label = [prompt.alias, atomText(prompt, true)].filter(Boolean).join(", ");
-          if (label) return ["span", { ...attrs, role: "group", "aria-label": label }, 0];
-        }
-        return ["span", attrs, 0];
-      },
-      parseDOM: [{ tag: "span.inline-control[data-node]", getAttrs: (dom) => ({ id: dom.dataset.node }) }],
+      toDOM: inlineControlDOM(true),
+      parseDOM: [{
+        tag: "span.inline-control[data-node]",
+        getAttrs: (dom) => ({ id: dom.dataset.node }),
+        contentElement: (dom) => dom.querySelector<HTMLElement>(".control-value") ?? dom,
+      }],
     },
     block_atom: { group: "block", atom: true, selectable: false, attrs: { id: {}, node: {} }, toDOM: atomDOM("div") },
     inline_atom: {
@@ -164,7 +173,13 @@ export const schema = new Schema({
 
 /** Serialize the same table and paragraph structure, with only the body text of preserved atoms. */
 export const clipboardSerializer = new DOMSerializer(
-  { ...DOMSerializer.nodesFromSchema(schema), read_only_cell: readOnlyCellDOM(true), block_atom: atomDOM("div", true), inline_atom: atomDOM("span", true) },
+  {
+    ...DOMSerializer.nodesFromSchema(schema),
+    inline_control: inlineControlDOM(false),
+    read_only_cell: readOnlyCellDOM(true),
+    block_atom: atomDOM("div", true),
+    inline_atom: atomDOM("span", true),
+  },
   DOMSerializer.marksFromSchema(schema),
 );
 

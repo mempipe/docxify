@@ -175,15 +175,19 @@ async function checkFieldDeletion(mode, tab) {
   check(`${mode} clearing City restores the original form`, await tab.digest() === original);
 }
 
-async function checkFieldComposition(mode, a, tracking) {
-  const original = await a.digest();
-  await click(a, "city");
+async function composeJapanese(a) {
   await a.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
   await a.send("Input.imeSetComposition", { text: "日本", selectionStart: 2, selectionEnd: 2 });
   await a.send("Input.insertText", { text: "日本" });
   await a.paint();
-  const city = await a.ev('field("City")');
-  check(`${mode} ${tracking} composition commits its final value in City`, city.text === "日本" && !city.placeholder, city);
+}
+
+async function checkFieldComposition(mode, a, tracking, alias) {
+  const original = await a.digest();
+  await click(a, alias.toLowerCase());
+  await composeJapanese(a);
+  const value = await a.ev(`field("${alias}")`);
+  check(`${mode} ${tracking} composition commits its final value in ${alias}`, value.text === "日本" && !value.placeholder, value);
   await a.ev('key("z", { metaKey: true })'); await a.paint();
   check(`${mode} ${tracking} one undo restores the document after composition`, (await a.digest()) === original);
 }
@@ -215,21 +219,26 @@ export async function run(mode, a, b) {
   await a.ev('select(field("Country").to, field("Country").to)');
   const { result: { root } } = await a.send("DOM.getDocument");
   const { result: { nodeId } } = await a.send("DOM.querySelector", { nodeId: root.nodeId, selector: ".ProseMirror:focus" });
-  const { result: { nodes } } = await a.send("Accessibility.queryAXTree", { nodeId, accessibleName: "Country, Enter a country." });
-  check(`${mode} the focused editor exposes Country's visible prompt`, nodes.length === 1);
+  const { result: { nodes } } = await a.send("Accessibility.queryAXTree", { nodeId, role: "group", accessibleName: "Country, Enter a country." });
+  check(`${mode} the focused editor exposes Country's visible prompt as a named group`, nodes.length === 1);
 
   const copied = await a.ev(`(() => {
     select(field("City").to, field("City").to);
     key("a", { metaKey: true });
     const data = copySelection();
     const html = new DOMParser().parseFromString(data.getData("text/html"), "text/html");
-    return [data.getData("text/plain"), html.body.textContent, [...html.querySelectorAll("tr > td")].map(cell => cell.textContent)];
+    return {
+      text: { "plain text": data.getData("text/plain"), HTML: html.body.textContent },
+      cells: [...html.querySelectorAll("tr > td")].map(cell => cell.textContent),
+      labelledControl: html.querySelector(".inline-control[aria-label]")?.outerHTML ?? null,
+    };
   })()`);
+  check(`${mode} copied inline prompts use their visible text without a duplicate label`, copied.labelledControl === null, copied.labelledControl);
   check(`${mode} copied HTML keeps the locked label in its table cell`,
-    JSON.stringify(copied[2]) === JSON.stringify(["Product", "Enter the product."]), copied[2]);
-  for (const [index, format] of ["plain text", "HTML"].entries()) {
+    JSON.stringify(copied.cells) === JSON.stringify(["Product", "Enter the product."]), copied.cells);
+  for (const [format, text] of Object.entries(copied.text)) {
     check(`${mode} copying the form as ${format} includes its value and visible prompts`,
-      ["Ada", "Enter a city.", "Enter notes.", "Enter the product.", "Enter a country."].every(text => copied[index].includes(text)), copied[index]);
+      ["Ada", "Enter a city.", "Enter notes.", "Enter the product.", "Enter a country."].every(value => text.includes(value)) && !text.includes("\u200b"), text);
   }
   for (const [alias, prompt] of [["Notes", "Enter notes."], ["Product", "Enter the product."]]) {
     const selected = await a.ev(`(() => {
@@ -242,7 +251,22 @@ export async function run(mode, a, b) {
 
   await checkFieldDeletion(mode, a);
   await checkWrappedControlCaret(mode, a);
-  await checkFieldComposition(mode, a, "untracked");
+  await checkFieldComposition(mode, a, "untracked", "City");
+  await click(a, "country");
+  await a.send("Input.insertText", { text: "JP" }); await a.paint();
+  await a.ev('key("z", { metaKey: true })'); await a.paint();
+  await checkFieldComposition(mode, a, "untracked", "Country");
+  await click(a, "country");
+  await a.ev('key("ArrowLeft")');
+  await composeJapanese(a);
+  const between = await a.ev(`(() => {
+    const saved = docxDemo.engine.open(docxDemo.session.replica.export());
+    const pair = saved.inspect().stories[0].children.find(p => p.children?.some(c => c.alias === "Country"));
+    saved.free();
+    return pair.children.map(c => c.alias ?? c.children?.map(t => t.text).join(""));
+  })()`);
+  check(`${mode} composition between adjacent controls reopens as text between them`, JSON.stringify(between) === '["Name","日本","Country"]', between);
+  await a.ev('key("z", { metaKey: true })'); await a.paint();
   await checkFieldSplit(mode, a, "untracked");
   const empty = await a.ev('field("City").to');
   await a.ev(`select(${empty - 1}, ${empty - 1})`);
@@ -448,7 +472,7 @@ export async function run(mode, a, b) {
   }
 
   await a.ev('document.getElementById("track").click()');
-  await checkFieldComposition(mode, a, "tracked");
+  await checkFieldComposition(mode, a, "tracked", "City");
   await checkFieldSplit(mode, a, "tracked");
   for (const alias of ["Notes", "Product"]) {
     const before = await a.ev(`field("${alias}")`);
