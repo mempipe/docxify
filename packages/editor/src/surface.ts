@@ -228,6 +228,8 @@ export class Surface {
   /** The page whose copy of a repeated header or footer the caret is in. */
   private page = 0;
   private bias: Bias = 1;
+  /** Whether the surface is moving the selection itself, with the bias it chose. */
+  private selecting = false;
   /** The x a run of Up and Down keys keeps to, and the position it last put the caret at. */
   private goal: { x: number; at: number } | null = null;
 
@@ -561,8 +563,9 @@ export class Surface {
         update: (view, previous) => {
           // Peer offsets belong to the old document until the session resolves them again.
           if (view.state.doc !== previous.doc) this.remote.delete(key);
-          // A line end that End or a click chose lasts until the caret next moves.
-          if (!view.state.selection.eq(previous.selection)) this.bias = 1;
+          // A line end that End or a click chose lasts until the caret next
+          // moves. An edit that only maps the caret, such as a peer's, keeps it.
+          if (!this.selecting && view.state.doc === previous.doc && !view.state.selection.eq(previous.selection)) this.bias = 1;
           this.schedule();
         },
       }),
@@ -821,8 +824,10 @@ export class Surface {
     const { view } = story;
     const { doc } = view.state;
     const selection = TextSelection.create(doc, Math.min(anchor, doc.content.size), Math.min(head, doc.content.size));
-    view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
     this.bias = bias;
+    this.selecting = true;
+    view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
+    this.selecting = false;
   }
 
   /** Switches editing to another story, as a double-click on a header does in Word. */

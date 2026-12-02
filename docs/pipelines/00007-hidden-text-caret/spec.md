@@ -31,7 +31,7 @@ Proposed: awaiting operator approval.
 
 The page draws such a caret where the visible text after the hidden run starts. At a line wrap, that is the start of the next line. Word drew its caret before the run at the wrap on the next line. Word also reported the hidden characters there.
 
-A caret placed at the end of a line, as End or a click does, stays at that line's end until it next moves. An inline control's edge at a wrap keeps its own rule from 00006: the caret stays on the line it left.
+A caret placed at the end of a line, as End or a click does, stays at that line's end until the person moves it. An edit that only shifts it, such as a peer's typing earlier in the story, leaves it there. An inline control's edge at a wrap keeps its own rule from 00006: the caret stays on the line it left.
 
 ## Limits
 

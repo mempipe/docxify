@@ -20,16 +20,20 @@ export const helpers = `(() => {
     if (pos !== undefined) select(pos, pos);
     return Math.round(docxDemo.surface.caretRect().top);
   };
+  window.paintedY = () => {
+    const caret = document.querySelector(".pages .caret.local");
+    return caret && Math.round(caret.getBoundingClientRect().top);
+  };
 })()`;
 
 async function press(t, key, modifiers = 0) {
   const vk = { ArrowLeft: 37, ArrowRight: 39, End: 35 }[key];
   for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk, modifiers });
   await t.paint();
-  return t.ev(`[pm().state.selection.head, caretY()]`);
+  return t.ev(`[pm().state.selection.head, paintedY()]`);
 }
 
-export async function run(mode, a) {
+export async function run(mode, a, b) {
   const runs = await a.ev("hiddenRuns()");
   // Each run follows a word of four characters, `wNN `, and the second
   // character of a word is on one line only.
@@ -70,6 +74,20 @@ export async function run(mode, a) {
   for (const key of ["End", "ArrowRight", "ArrowLeft"]) moves.push(await press(a, key));
   const afterEnd = [[wrapFrom, lines[wrap][0]], [wrapTo + 1, lines[wrap][1]], [wrapFrom, lines[wrap][1]]];
   check(`${mode} after End, the arrows draw the stop before a wrapped hidden run on the next line`, same(moves, afterEnd), { moves, afterEnd });
+  if (b) {
+    // A peer's edit earlier in the story moves the caret but keeps End's line end.
+    await a.ev(`select(${wrapFrom - 3}, ${wrapFrom - 3})`);
+    await press(a, "End");
+    await b.front(a);
+    await b.ev("select(1, 1)");
+    await b.send("Input.insertText", { text: "P" });
+    await a.front(b);
+    const kept = await a.ev("[pm().state.selection.head, paintedY()]");
+    check(`${mode} a peer's edit before the caret keeps it at its line's end`, same(kept, [wrapFrom + 1, lines[wrap][0]]), kept);
+    await b.front(a);
+    await b.ev('key("z", { metaKey: true })');
+    await a.front(b);
+  }
   // A caret inside hidden text, such as a peer's, is drawn with the text after it.
   const [from] = runs[wrap];
   check(`${mode} a caret inside hidden text at a wrap is drawn on the next line`, await a.ev(`caretY(${from + 2})`) === lines[wrap][1]);
