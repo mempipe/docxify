@@ -743,6 +743,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   // The last document the engine agrees with. Edits made while an IME is
   // composing are committed against it when the composition ends.
   let synced = buildDoc(story);
+  let composingOver: EditorState | null = null;
 
   /** Replaces what differs from the session's story, and places the caret at `select` if given. */
   const redraw: Redraw = (select) => {
@@ -1055,6 +1056,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     return true;
   };
 
+  const replaceInput = (from: number, to: number, text: string, back = false) =>
+    session.tracking ? typed(from, to, text, back) : replace(view.state, text, from, to);
+
   /** Backspace, or Delete going `forward`: deletes the selection, or what is beside the caret, as a tracked change. */
   const erase =
     (forward: boolean): PMCommand =>
@@ -1134,7 +1138,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       const cluster = graphemes.segment(value).containing($head.parentOffset - (forward ? 0 : 1))!;
       const edge = $head.start() + cluster.index + (forward ? cluster.segment.length : 0);
       const from = Math.min(edge, $head.pos), to = Math.max(edge, $head.pos);
-      return session.tracking ? typed(from, to, "", !forward) : replace(state, "", from, to);
+      return replaceInput(from, to, "", !forward);
     }
     if (inside && adjacent !== null) return false;
     if (inside && $head.parent.content.size) return controlArrow(forward ? 1 : -1)(state);
@@ -1389,13 +1393,32 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
           if (!inControl(from) && !inControl(to)) return false;
         }
         event.preventDefault();
-        const handled = session.tracking
-          ? typed(from, to, text, inputType === "deleteContentBackward")
-          : replace(view.state, text, from, to);
+        const handled = replaceInput(from, to, text, inputType === "deleteContentBackward");
         if (!handled) events.refused(STRUCTURE);
         return true;
       },
-      compositionend(view) {
+      compositionstart(view) {
+        const { state } = view;
+        if (!state.selection.empty) {
+          // Chrome cannot compose over uneditable control edges. Remove the selection
+          // in the input view only. The engine replaces the original range on commit.
+          composingOver = state;
+          view.updateState(state.apply(state.tr.deleteSelection()));
+        }
+        return false;
+      },
+      compositionend(view, event) {
+        if (composingOver) {
+          const before = composingOver;
+          composingOver = null;
+          view.updateState(before);
+          // ProseMirror clears its composing flag after this handler. The normal
+          // replacement can then publish its final caret to collaborators.
+          if (event.data) queueMicrotask(() => {
+            const { from, to } = before.selection;
+            if (!replaceInput(from, to, event.data)) events.refused(STRUCTURE);
+          });
+        }
         // ProseMirror reads the composed text after this event.
         setTimeout(() => {
           if (view.composing) return;

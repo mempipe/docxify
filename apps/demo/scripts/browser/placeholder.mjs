@@ -5,7 +5,7 @@
 //
 //   node scripts/check-browser.mjs placeholder
 
-import { check, click } from "./harness.mjs";
+import { check, click, waitForSharedCaret } from "./harness.mjs";
 
 export const fixture = "generated/control-placeholders.docx";
 
@@ -30,6 +30,12 @@ export const helpers = `(() => {
       return false;
     });
     return { placeholder: !!node.placeholder, text: text(node), kinds, to };
+  };
+  window.reopenedNameAndCountry = () => {
+    const saved = docxDemo.engine.open(docxDemo.session.replica.export());
+    const pair = saved.inspect().stories[0].children.find(p => p.children?.some(c => c.alias === "Country"));
+    saved.free();
+    return pair.children.map(c => c.alias ?? c.children?.map(t => t.text).join(""));
   };
   window.copySelection = () => {
     const data = new DataTransfer();
@@ -192,6 +198,38 @@ async function checkFieldComposition(mode, a, tracking, alias) {
   check(`${mode} ${tracking} one undo restores the document after composition`, (await a.digest()) === original);
 }
 
+async function checkComposedReplacement(mode, a, b) {
+  const original = await a.digest();
+  const selectName = async () => {
+    await click(a, "country");
+    await a.ev('{ const { to, text } = field("Name"); select(to + 1, to - text.length - 1); }');
+  };
+  await selectName();
+  if (b) await waitForSharedCaret(a);
+  await composeJapanese(a);
+  if (b) await waitForSharedCaret(a);
+  const reopened = await a.ev("reopenedNameAndCountry()");
+  check(`${mode} composing over the whole Name control replaces it in the DOCX`, JSON.stringify(reopened) === '["日本","Country"]', reopened);
+  await a.ev('key("z", { metaKey: true })'); await a.paint();
+  check(`${mode} one undo restores the form after composing over Name`, await a.digest() === original);
+
+  await selectName();
+  await a.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+  if (b) {
+    await b.ev('select(field("City").to, field("City").to)');
+    await paste(b, "Oslo");
+  }
+  await a.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+  await a.paint();
+  check(`${mode} canceling composition preserves Name and releases native input`, await a.ev('field("Name")?.text === "Ada" && !pm().composing'));
+  if (b) {
+    await a.wait("the peer's City edit after cancellation", 'field("City").text === "Oslo"');
+    await b.ev("docxDemo.session.undo()");
+    await a.wait("the peer's undo", 'field("City").placeholder');
+  }
+  check(`${mode} cancellation leaves the original form intact`, await a.digest() === original);
+}
+
 async function checkFieldSplit(mode, a, tracking) {
   for (const side of ["start", "end"]) {
     await a.ev(`{ const p = field("Name").to - ${side === "start" ? 3 : 0}; select(p, p); }`);
@@ -249,6 +287,7 @@ export async function run(mode, a, b) {
     check(`${mode} copying the selected ${alias} prompt preserves its text`, selected === prompt, selected);
   }
 
+  await checkComposedReplacement(mode, a, b);
   await checkFieldDeletion(mode, a);
   await checkWrappedControlCaret(mode, a);
   await checkFieldComposition(mode, a, "untracked", "City");
@@ -259,12 +298,7 @@ export async function run(mode, a, b) {
   await click(a, "country");
   await a.ev('key("ArrowLeft")');
   await composeJapanese(a);
-  const between = await a.ev(`(() => {
-    const saved = docxDemo.engine.open(docxDemo.session.replica.export());
-    const pair = saved.inspect().stories[0].children.find(p => p.children?.some(c => c.alias === "Country"));
-    saved.free();
-    return pair.children.map(c => c.alias ?? c.children?.map(t => t.text).join(""));
-  })()`);
+  const between = await a.ev("reopenedNameAndCountry()");
   check(`${mode} composition between adjacent controls reopens as text between them`, JSON.stringify(between) === '["Name","日本","Country"]', between);
   await a.ev('key("z", { metaKey: true })'); await a.paint();
   await checkFieldSplit(mode, a, "untracked");
