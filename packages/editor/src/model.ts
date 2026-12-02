@@ -51,16 +51,16 @@ const readOnlyCellDOM = (body = false) => (node: PMNode): DOMOutputSpec =>
   ["td", { ...cellAttrs(node), contenteditable: "false" }, atomText(node.attrs.node, body)];
 
 const inlineControlDOM = (input: boolean) => (node: PMNode): DOMOutputSpec => {
+  const attrs = { class: "inline-control", "data-node": node.attrs.id };
+  if (!input) return ["span", attrs, 0];
   const prompt = node.attrs.prompt;
-  const label = prompt?.placeholder && !node.childCount
+  const label = prompt?.placeholder
     ? [prompt.alias, atomText(prompt, true)].filter(Boolean).join(", ")
     : "";
-  const attrs = { class: "inline-control", "data-node": node.attrs.id, ...(label && { role: "group", "aria-label": label }) };
-  if (!input) return ["span", attrs, 0];
   // Native composition can cross an inline span boundary. An uneditable
   // character on each side keeps the browser inside the chosen text container.
   const edge: DOMOutputSpec = ["span", { contenteditable: "false", "aria-hidden": "true" }, "\u200b"];
-  return ["span", attrs, edge, ["span", { class: "control-value" }, 0], edge];
+  return ["span", { ...attrs, ...(label && { role: "group", "aria-label": label }) }, edge, ["span", { class: "control-value" }, 0], edge];
 };
 
 const atomDOM = (tag: "div" | "span", body = false) => (node: PMNode) => {
@@ -124,6 +124,7 @@ export const schema = new Schema({
       parseDOM: [{
         tag: "span.inline-control[data-node]",
         getAttrs: (dom) => ({ id: dom.dataset.node }),
+        // A browser-rebuilt span still holds the noneditable edge characters outside its value.
         contentElement: (dom) => dom.querySelector<HTMLElement>(".control-value") ?? dom,
       }],
     },
