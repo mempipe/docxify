@@ -559,13 +559,16 @@ export class Surface {
   /** Lays the views out again when their documents change, and steers line-wise keys. */
   private plugin(key: NodeId) {
     return new Plugin({
+      // A line end that End or a click chose lasts until something else places
+      // the caret. An edit that only maps the caret, such as a peer's, keeps it.
+      appendTransaction: (trs) => {
+        if (!this.selecting && trs.some((tr) => tr.selectionSet)) this.bias = 1;
+        return null;
+      },
       view: () => ({
         update: (view, previous) => {
           // Peer offsets belong to the old document until the session resolves them again.
           if (view.state.doc !== previous.doc) this.remote.delete(key);
-          // A line end that End or a click chose lasts until the caret next
-          // moves. An edit that only maps the caret, such as a peer's, keeps it.
-          if (!this.selecting && view.state.doc === previous.doc && !view.state.selection.eq(previous.selection)) this.bias = 1;
           this.schedule();
         },
       }),

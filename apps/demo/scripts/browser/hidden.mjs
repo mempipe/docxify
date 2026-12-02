@@ -74,6 +74,17 @@ export async function run(mode, a, b) {
   for (const key of ["End", "ArrowRight", "ArrowLeft"]) moves.push(await press(a, key));
   const afterEnd = [[wrapFrom, lines[wrap][0]], [wrapTo + 1, lines[wrap][1]], [wrapFrom, lines[wrap][1]]];
   check(`${mode} after End, the arrows draw the stop before a wrapped hidden run on the next line`, same(moves, afterEnd), { moves, afterEnd });
+  // The person's own undo places the caret, so End's line end ends there.
+  const firstWrap = lines.findIndex(([before, after]) => after > before);
+  const [firstFrom] = runs[firstWrap];
+  await a.ev(`select(${firstFrom}, ${firstFrom})`);
+  await a.send("Input.insertText", { text: "Y" });
+  await a.ev(`select(${wrapFrom - 2}, ${wrapFrom - 2})`);
+  await press(a, "End");
+  await a.ev('key("z", { metaKey: true })');
+  await a.paint();
+  const undone = await a.ev("[pm().state.selection.head, paintedY()]");
+  check(`${mode} undo after End draws the restored stop before a wrapped hidden run on the next line`, same(undone, [firstFrom, lines[firstWrap][1]]), { undone, want: [firstFrom, lines[firstWrap][1]] });
   if (b) {
     // A peer's edit earlier in the story moves the caret but keeps End's line end.
     await a.ev(`select(${wrapFrom - 3}, ${wrapFrom - 3})`);
