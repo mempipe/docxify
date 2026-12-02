@@ -23,7 +23,7 @@ export const helpers = `(() => {
 })()`;
 
 async function press(t, key, modifiers = 0) {
-  const vk = { ArrowLeft: 37, ArrowRight: 39 }[key];
+  const vk = { ArrowLeft: 37, ArrowRight: 39, End: 35 }[key];
   for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk, modifiers });
   await t.paint();
   return t.ev(`[pm().state.selection.head, caretY()]`);
@@ -63,6 +63,13 @@ export async function run(mode, a) {
   for (const key of ["ArrowRight", "ArrowLeft", "ArrowLeft"]) heads.push((await press(a, key, 8))[0]);
   const anchor = await a.ev("pm().state.selection.anchor");
   check(`${mode} Shift with the arrows extends the selection by the same stops`, anchor === first && same(heads, [end + 1, first, first - 1]), { anchor, heads });
+  // End keeps the caret at its line's end, but only until the caret next moves.
+  const [wrapFrom, wrapTo] = runs[wrap];
+  await a.ev(`select(${wrapFrom - 3}, ${wrapFrom - 3})`);
+  const moves = [];
+  for (const key of ["End", "ArrowRight", "ArrowLeft"]) moves.push(await press(a, key));
+  const afterEnd = [[wrapFrom, lines[wrap][0]], [wrapTo + 1, lines[wrap][1]], [wrapFrom, lines[wrap][1]]];
+  check(`${mode} after End, the arrows draw the stop before a wrapped hidden run on the next line`, same(moves, afterEnd), { moves, afterEnd });
   // A caret inside hidden text, such as a peer's, is drawn with the text after it.
   const [from] = runs[wrap];
   check(`${mode} a caret inside hidden text at a wrap is drawn on the next line`, await a.ev(`caretY(${from + 2})`) === lines[wrap][1]);

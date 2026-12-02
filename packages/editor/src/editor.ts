@@ -39,7 +39,7 @@ import {
   type Transaction,
 } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, leafOf, paragraphDepth, pastHidden, removedRevision, schema } from "./model.ts";
+import { atomText, blocks, buildDoc, clipboardSerializer, drawn, insertionOf, invisibleInline, isHidden, leafOf, paragraphDepth, pastHidden, removedRevision, schema } from "./model.ts";
 import type { Resolution, Command, EffectiveRun, Fill, InspectNode, NodeId, Pages, Point, Settings, Splice, Style, Track } from "./types.ts";
 
 const STRUCTURE =
@@ -317,7 +317,12 @@ export function pointAt($pos: ResolvedPos, after = false): Point | null {
 export function hiddenArrow(state: EditorState, step: -1 | 1): { skip: number } | { stop: number } | null {
   const { doc, selection: { $head } } = state;
   const skip = pastHidden(doc, $head.pos, step);
-  if (skip !== $head.pos) return { skip };
+  if (skip !== $head.pos) {
+    const $skip = doc.resolve(skip);
+    // Word does not move past hidden text that ends the story.
+    const last = step > 0 && $skip.parentOffset === $skip.parent.content.size && !Selection.findFrom(doc.resolve($skip.after()), 1, true);
+    return last ? { stop: pastHidden(doc, $head.pos, -1) } : { skip };
+  }
   if (step > 0) return null;
   const before = $head.nodeBefore;
   let landing: number | undefined;
@@ -343,7 +348,7 @@ export function clipboardContent(content: Fragment, fieldText?: (leaf: NodeId) =
   }
   const visible: PMNode[] = [];
   content.forEach((node) => {
-    if (schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden) return;
+    if (isHidden(node)) return;
     if (node.type === schema.nodes.inline_control && node.attrs.prompt?.placeholder) {
       const prompt = atomText(displayed(node.attrs.prompt), true);
       visible.push(prompt ? node.copy(Fragment.from(schema.text(prompt))) : node);

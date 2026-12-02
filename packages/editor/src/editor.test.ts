@@ -139,11 +139,11 @@ test("arrow keys give hidden text no caret stop, and stop before it, as Word doe
   const hidden = schema.marks.run.create({ info: { effective: { hidden: true } } });
   const text = (value: string, id: string, ...marks: Mark[]) => schema.text(value, [schema.marks.leaf.create({ id }), ...marks]);
   const paragraph = (id: string, ...content: PMNode[]) => schema.node("paragraph", { id, info: {} }, content);
-  // Positions: AB 1-3, secret 3-9, 😀C 9-12 | D 14-15, xy 15-17 | EF 19-21.
+  // Positions: AB 1-3, secret 3-9, 😀C 9-12 | D 14-15, xy 15-17 | EF 19-21, zz 21-23.
   const doc = schema.node("doc", null, [
     paragraph("n1", text("AB", "n2"), text("secret", "n3", hidden), text("😀C", "n4")),
     paragraph("n5", text("D", "n6"), text("xy", "n7", hidden)),
-    paragraph("n8", text("EF", "n9")),
+    paragraph("n8", text("EF", "n9"), text("zz", "n10", hidden)),
   ]);
   const arrow = (pos: number, step: -1 | 1) => hiddenArrow(EditorState.create({ doc, selection: TextSelection.create(doc, pos) }), step);
   assert.equal(arrow(2, 1), null);
@@ -157,6 +157,9 @@ test("arrow keys give hidden text no caret stop, and stop before it, as Word doe
   assert.deepEqual(arrow(15, 1), { skip: 17 });
   assert.deepEqual(arrow(19, -1), { stop: 15 });
   assert.equal(arrow(20, -1), null);
+  // Word does not move past hidden text that ends the story.
+  assert.deepEqual(arrow(21, 1), { stop: 21 });
+  assert.deepEqual(arrow(22, 1), { stop: 21 });
 });
 
 test("each reason the reader reports is told to the person once, in plain words", () => {

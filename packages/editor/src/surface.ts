@@ -561,6 +561,8 @@ export class Surface {
         update: (view, previous) => {
           // Peer offsets belong to the old document until the session resolves them again.
           if (view.state.doc !== previous.doc) this.remote.delete(key);
+          // A line end that End or a click chose lasts until the caret next moves.
+          if (!view.state.selection.eq(previous.selection)) this.bias = 1;
           this.schedule();
         },
       }),
@@ -819,8 +821,8 @@ export class Surface {
     const { view } = story;
     const { doc } = view.state;
     const selection = TextSelection.create(doc, Math.min(anchor, doc.content.size), Math.min(head, doc.content.size));
-    this.bias = bias;
     view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
+    this.bias = bias;
   }
 
   /** Switches editing to another story, as a double-click on a header does in Word. */

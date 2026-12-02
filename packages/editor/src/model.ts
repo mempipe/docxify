@@ -202,7 +202,7 @@ export const drawn = (node: InspectNode): boolean => node.type === "content_cont
 export const invisibleInline = (node: InspectNode): boolean => node.type === "marker" || node.type === "field_code";
 
 /** Whether an inline node is in a run Word hides, so the page draws none of it. */
-const isHidden = (node: PMNode | null | undefined): boolean =>
+export const isHidden = (node: PMNode | null | undefined): boolean =>
   !!node && !!schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden;
 
 /** The position past the hidden content after (1) or before (-1) `pos`, or `pos` if there is none. */
