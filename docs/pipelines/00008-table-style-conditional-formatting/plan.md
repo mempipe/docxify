@@ -13,9 +13,14 @@ The engine's inspection already resolves each cell's fill and borders, and each 
 
 ## Verification
 
-| Check | Covers | Status |
+| Check | Covers | Result |
 | --- | --- | --- |
-| Word's PDF of `table-styles.docx` | D1 to D4 | Read before building; see the spec |
-| `cargo test -p docx-engine` | Each decision on the fixture's tables | |
-| `moon check --all` | The fixture through the WebAssembly module, and the editor | |
-| The demo's page beside Word's PDF | The drawn result | |
+| Word's PDF of `table-styles.docx` | D1 to D4 | Read before building. The spec records what Word drew. |
+| `cargo test -p docx-engine --test codec table_style` | Each decision on the fixture's tables A to M, and bands of two | Passes. The main test failed on the engine before the change. |
+| `moon check --all` | Format, lint, every crate's tests, the fixture through the WebAssembly module, and the editor | All 21 tasks pass |
+| The demo's pages beside Word's PDF | The drawn result | Tables A to M match Word in fills, text and borders, compared by eye in headless Chrome |
+
+## Seen but not changed
+
+- Word draws text in the automatic colour white on a dark fill, as in the probe tables' last rows. The page draws it black. Word's built-in styles state white for their dark parts, so they are not affected.
+- A double border 4 eighths wide is drawn as one line at screen scale, where Word draws two thin lines. That is the page's border drawing, not the style's.

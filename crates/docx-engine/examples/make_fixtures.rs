@@ -512,7 +512,9 @@ fn table_styles() -> Fixture {
     ]
     .concat();
     let part = |kind: &str, fill: &str| {
-        format!(r#"<w:tblStylePr w:type="{kind}"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="{fill}"/></w:tcPr></w:tblStylePr>"#)
+        format!(
+            r#"<w:tblStylePr w:type="{kind}"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="{fill}"/></w:tcPr></w:tblStylePr>"#
+        )
     };
     let parts: String = [
         ("band1Vert", "FFFF99"),
@@ -526,10 +528,17 @@ fn table_styles() -> Fixture {
     ]
     .map(|(kind, fill)| part(kind, fill))
     .concat();
-    let corners: String = [("nwCell", "663300"), ("neCell", "006666"), ("swCell", "660066"), ("seCell", "999900")]
-        .map(|(kind, fill)| part(kind, fill))
-        .concat();
-    let run = |kind: &str, props: &str| format!(r#"<w:tblStylePr w:type="{kind}"><w:rPr>{props}</w:rPr></w:tblStylePr>"#);
+    let corners: String = [
+        ("nwCell", "663300"),
+        ("neCell", "006666"),
+        ("swCell", "660066"),
+        ("seCell", "999900"),
+    ]
+    .map(|(kind, fill)| part(kind, fill))
+    .concat();
+    let run = |kind: &str, props: &str| {
+        format!(r#"<w:tblStylePr w:type="{kind}"><w:rPr>{props}</w:rPr></w:tblStylePr>"#)
+    };
     let bands: String = [
         run("band1Vert", "<w:i/>"),
         run("band2Vert", r#"<w:color w:val="C00000"/>"#),
@@ -542,7 +551,9 @@ fn table_styles() -> Fixture {
     ]
     .concat();
     let probe = |id: &str, parts: &str| {
-        format!(r#"<w:style w:type="table" w:styleId="{id}"><w:name w:val="{id}"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblStyleColBandSize w:val="1"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders></w:tblPr>{parts}</w:style>"#)
+        format!(
+            r#"<w:style w:type="table" w:styleId="{id}"><w:name w:val="{id}"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblStyleColBandSize w:val="1"/><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:left w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:right w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="000000"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="000000"/></w:tblBorders></w:tblPr>{parts}</w:style>"#
+        )
     };
     let styles = styles().replace(
         "</w:styles>",

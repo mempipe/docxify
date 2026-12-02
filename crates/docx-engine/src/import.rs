@@ -442,6 +442,9 @@ impl<'a> Importer<'a> {
         if let Some(tbl_pr) = child(el, W, "tblPr") {
             info.style = w_val(tbl_pr, "tblStyle").map(str::to_string);
             info.props = Box::new(table_props(tbl_pr));
+            if let Some(tbl_look) = child(tbl_pr, W, "tblLook") {
+                info.look = look(tbl_look);
+            }
         }
         if let Some(grid) = child(el, W, "tblGrid") {
             info.grid = grid_columns(grid);
@@ -1175,6 +1178,52 @@ pub(crate) fn table_props(tbl_pr: X) -> TableProps {
     }
 }
 
+/// The options a table turns on. Attributes state each one; a look with
+/// only `w:val` states them as Word's bitmask.
+fn look(tbl_look: X) -> Look {
+    let mask = w_attr(tbl_look, "val")
+        .and_then(|v| u32::from_str_radix(v, 16).ok())
+        .unwrap_or(0);
+    let flag = |name: &str, bit: u32| match w_attr(tbl_look, name) {
+        Some(v) => matches!(v, "1" | "true" | "on"),
+        None => mask & bit != 0,
+    };
+    Look {
+        first_row: flag("firstRow", 0x20),
+        last_row: flag("lastRow", 0x40),
+        first_column: flag("firstColumn", 0x80),
+        last_column: flag("lastColumn", 0x100),
+        row_bands: !flag("noHBand", 0x200),
+        column_bands: !flag("noVBand", 0x400),
+    }
+}
+
+fn part_props(part: X, theme: &Theme) -> PartProps {
+    let tc_pr = child(part, W, "tcPr");
+    let borders = tc_pr.and_then(|t| child(t, W, "tcBorders"));
+    let inside = |name| borders.and_then(|b| child(b, W, name)).and_then(border);
+    PartProps {
+        run: child(part, W, "rPr")
+            .map(|r| run_props(r, theme))
+            .unwrap_or_default(),
+        paragraph: child(part, W, "pPr").map(para_props).unwrap_or_default(),
+        cell: TableProps {
+            borders: TableBorders {
+                outer: borders.map(|b| edges(b, border)).unwrap_or_default(),
+                inside_h: inside("insideH"),
+                inside_v: inside("insideV"),
+            },
+            shading: tc_pr.and_then(shading),
+            ..TableProps::default()
+        },
+    }
+}
+
+fn band(style: X, name: &str) -> Option<usize> {
+    let size = child(style, W, "tblPr").and_then(|t| w_val(t, name))?;
+    size.parse().ok().filter(|&n| n > 0)
+}
+
 fn cell_props(tc_pr: X) -> CellProps {
     CellProps {
         borders: child(tc_pr, W, "tcBorders")
@@ -1244,6 +1293,14 @@ pub struct Style {
     /// A table style's own table properties, before conditional formatting.
     #[serde(skip)]
     pub table: TableProps,
+    /// A table style's conditional formatting, by part.
+    #[serde(skip)]
+    pub parts: BTreeMap<Part, PartProps>,
+    /// How many rows and columns each band covers.
+    #[serde(skip)]
+    pub row_band: Option<usize>,
+    #[serde(skip)]
+    pub column_band: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -1298,6 +1355,15 @@ impl Styles {
                         shading: child(el, W, "tcPr").and_then(shading),
                         ..child(el, W, "tblPr").map(table_props).unwrap_or_default()
                     },
+                    parts: elements(el)
+                        .filter(|p| is(*p, W, "tblStylePr"))
+                        .filter_map(|p| {
+                            let part = Part::parse(w_attr(p, "type")?)?;
+                            Some((part, part_props(p, theme)))
+                        })
+                        .collect(),
+                    row_band: band(el, "tblStyleRowBandSize"),
+                    column_band: band(el, "tblStyleColBandSize"),
                 },
             );
         }

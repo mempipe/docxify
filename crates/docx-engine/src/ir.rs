@@ -513,6 +513,78 @@ impl TableProps {
     }
 }
 
+/// The parts of a table style a table turns on (`w:tblLook`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    pub first_row: bool,
+    pub last_row: bool,
+    pub first_column: bool,
+    pub last_column: bool,
+    pub row_bands: bool,
+    pub column_bands: bool,
+}
+
+impl Default for Look {
+    /// Word's options for a table that states none: the header row, the
+    /// first column and banded rows.
+    fn default() -> Self {
+        Look {
+            first_row: true,
+            last_row: false,
+            first_column: true,
+            last_column: false,
+            row_bands: true,
+            column_bands: false,
+        }
+    }
+}
+
+/// A part of a table that a table style formats on its own (`w:tblStylePr`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Part {
+    Band1Horz,
+    Band2Horz,
+    Band1Vert,
+    Band2Vert,
+    FirstCol,
+    LastCol,
+    FirstRow,
+    LastRow,
+    NeCell,
+    NwCell,
+    SeCell,
+    SwCell,
+}
+
+impl Part {
+    pub fn parse(kind: &str) -> Option<Part> {
+        Some(match kind {
+            "band1Horz" => Part::Band1Horz,
+            "band2Horz" => Part::Band2Horz,
+            "band1Vert" => Part::Band1Vert,
+            "band2Vert" => Part::Band2Vert,
+            "firstCol" => Part::FirstCol,
+            "lastCol" => Part::LastCol,
+            "firstRow" => Part::FirstRow,
+            "lastRow" => Part::LastRow,
+            "neCell" => Part::NeCell,
+            "nwCell" => Part::NwCell,
+            "seCell" => Part::SeCell,
+            "swCell" => Part::SwCell,
+            _ => return None,
+        })
+    }
+}
+
+/// What a table style gives one part. `cell` holds the part's fill, and its
+/// borders for the area the part covers, inside borders included.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PartProps {
+    pub run: RunProps,
+    pub paragraph: ParaProps,
+    pub cell: TableProps,
+}
+
 /// A cell's own properties, before the table and its style are applied.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CellProps {
@@ -543,6 +615,8 @@ pub struct TableInfo {
     /// The table's own properties, which inspection lays over its style's.
     #[serde(skip)]
     pub props: Box<TableProps>,
+    #[serde(skip)]
+    pub look: Look,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

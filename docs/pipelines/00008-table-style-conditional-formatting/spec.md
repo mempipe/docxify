@@ -12,7 +12,7 @@ A table's `w:tblLook` turns on the header row, the last row, the first and last 
 - A table with no `w:tblLook` takes Word's default options: the header row, the first column and banded rows. Table H, with no look, matched table A, with Word's default look.
 - The header row is every row at the top marked as a header row (`w:tblHeader`), or the first row when none is. In table I, both header rows took the header row's fill and text, and banding started at the third row.
 - The first and last columns are the cells that start at the grid's first column and end at its last.
-- Banded rows count from the first row after the header rows, and stop before the last row, when those options are on. Groups of `w:tblStyleRowBandSize` rows, one by default, alternate between `band1Horz` and `band2Horz`. Banded columns work the same way between the first and last columns.
+- Banded rows count from the first row after the header rows, and stop before the last row, when those options are on. Groups of `w:tblStyleRowBandSize` rows, one by default, alternate between `band1Horz` and `band2Horz`. Banded columns work the same way between the first and last columns. Every style read uses bands of one, so larger bands follow the OOXML definition and were not checked in Word.
 - A band applies across the other direction's edges. In table L, the column bands set the header row's and last row's text, and the row bands set the first and last columns' text. Table F, with banded columns only, started banding at the first column.
 - A corner cell takes its part only when both of its options are on. In table M, with the header row and the last column on, the top-right cell took `neCell` and the top-left cell did not take `nwCell`.
 
