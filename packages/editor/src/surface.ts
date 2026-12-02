@@ -30,7 +30,7 @@ import { FontResolver, installed } from "./fonts.ts";
 import { caretX, extent, type Line, offsetAt } from "./lines.ts";
 import { ARROW_WIDTH, type Balloon, BALLOON_FONT, markup, MARKUP_WIDTH, NO_MARKUP } from "./markup.ts";
 import { CanvasMeasurer } from "./measure.ts";
-import { paragraphDepth, typedIn } from "./model.ts";
+import { paragraphDepth, pastHidden, typedIn } from "./model.ts";
 import { formatNumber } from "./numbering.ts";
 import { type Fragment, type Page, Paginator } from "./paginate.ts";
 import { type Caret, PAINT_CSS, Painter, type Rect } from "./paint.ts";
@@ -694,7 +694,11 @@ export class Surface {
 
   /** The painted line holding a position, preferring the caret's page for a repeated header. */
   private locate(story: Edited, pos: number, bias = this.bias): Placed | undefined {
-    const lines = this.linesAt(story.view.state.doc.resolve(pos));
+    const { doc } = story.view.state;
+    const lines = this.linesAt(doc.resolve(pos));
+    // Word draws a caret before or in hidden text where the text after it is
+    // drawn, so at a wrap it starts the next line.
+    if (bias > 0) pos = pastHidden(doc, pos, 1);
     // An undrawn control edge can fall between lines. Use the closest painted
     // position, keeping the earlier one on a tie, for line lookup only.
     let nearest = Infinity;

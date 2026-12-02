@@ -2,8 +2,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Mark, Node as PMNode } from "prosemirror-model";
 import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
-import { changedRange, clipboardContent, copiedText, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, textChange } from "./editor.ts";
+import { changedRange, clipboardContent, copiedText, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, textChange } from "./editor.ts";
 import { buildDoc, schema } from "./model.ts";
 import type { InspectNode, NodeId, Point } from "./types.ts";
 
@@ -132,6 +133,30 @@ test("a copy holds what the body shows: a tracked deletion's words stay out, at 
   ]);
   const copy = clipboardContent(doc.content);
   assert.equal(copiedText(copy), " paragraph.\naddedAda\tL\nend");
+});
+
+test("arrow keys give hidden text no caret stop, and stop before it, as Word does", () => {
+  const hidden = schema.marks.run.create({ info: { effective: { hidden: true } } });
+  const text = (value: string, id: string, ...marks: Mark[]) => schema.text(value, [schema.marks.leaf.create({ id }), ...marks]);
+  const paragraph = (id: string, ...content: PMNode[]) => schema.node("paragraph", { id, info: {} }, content);
+  // Positions: AB 1-3, secret 3-9, 😀C 9-12 | D 14-15, xy 15-17 | EF 19-21.
+  const doc = schema.node("doc", null, [
+    paragraph("n1", text("AB", "n2"), text("secret", "n3", hidden), text("😀C", "n4")),
+    paragraph("n5", text("D", "n6"), text("xy", "n7", hidden)),
+    paragraph("n8", text("EF", "n9")),
+  ]);
+  const arrow = (pos: number, step: -1 | 1) => hiddenArrow(EditorState.create({ doc, selection: TextSelection.create(doc, pos) }), step);
+  assert.equal(arrow(2, 1), null);
+  assert.equal(arrow(2, -1), null);
+  assert.deepEqual(arrow(3, 1), { skip: 9 });
+  assert.deepEqual(arrow(6, 1), { skip: 9 });
+  assert.deepEqual(arrow(11, -1), { stop: 3 });
+  assert.deepEqual(arrow(9, -1), { skip: 3 });
+  assert.deepEqual(arrow(6, -1), { skip: 3 });
+  assert.equal(arrow(12, -1), null);
+  assert.deepEqual(arrow(15, 1), { skip: 17 });
+  assert.deepEqual(arrow(19, -1), { stop: 15 });
+  assert.equal(arrow(20, -1), null);
 });
 
 test("each reason the reader reports is told to the person once, in plain words", () => {

@@ -1,0 +1,69 @@
+// Arrows across hidden runs with real key presses, in a line, at a line wrap
+// and at a paragraph's end, and checks where the caret stops and is painted.
+// Word 16.109.1 for Mac stopped and drew the caret in the same places.
+//
+//   node scripts/check-browser.mjs hidden
+
+import { check, same } from "./harness.mjs";
+
+export const fixture = "generated/hidden-text.docx";
+
+export const helpers = `(() => {
+  window.hiddenRuns = () => {
+    const out = [];
+    pm().state.doc.firstChild.forEach((n, at) => {
+      if (n.marks.some((m) => m.attrs.info?.effective?.hidden)) out.push([at + 1, at + 1 + n.nodeSize]);
+    });
+    return out;
+  };
+  window.caretY = (pos) => {
+    if (pos !== undefined) select(pos, pos);
+    return Math.round(docxDemo.surface.caretRect().top);
+  };
+})()`;
+
+async function press(t, key, modifiers = 0) {
+  const vk = { ArrowLeft: 37, ArrowRight: 39 }[key];
+  for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk, modifiers });
+  await t.paint();
+  return t.ev(`[pm().state.selection.head, caretY()]`);
+}
+
+export async function run(mode, a) {
+  const runs = await a.ev("hiddenRuns()");
+  // Each run follows a word of four characters, `wNN `, and the second
+  // character of a word is on one line only.
+  const lines = await a.ev(`hiddenRuns().map(([from, to]) => [caretY(from - 3), caretY(to + 1)])`);
+  const wrap = lines.findIndex(([before, after], i) => i > 0 && after > before && lines.slice(0, i).some(([b, f]) => f > b));
+  check(`${mode} the fixture wraps a second time at a hidden run`, wrap > 0, lines);
+  const next = await a.ev("start(1)");
+  const nextY = await a.ev(`caretY(${next + 1})`);
+  const last = runs.length - 1;
+  const cases = [
+    ["in a line", 0],
+    ["at a line wrap", wrap],
+    ["at a paragraph's end", last],
+  ];
+  for (const [label, i] of cases) {
+    const [from, to] = runs[i];
+    const [above, below] = lines[i];
+    const after = i === last ? [next, nextY] : [to + 1, below];
+    const onward = i === last ? [next + 1, nextY] : [to + 2, below];
+    // Word draws the caret before hidden text where the text after it is drawn.
+    const want = [[from, i === last ? above : below], after, onward, after, [from, i === last ? above : below], [from - 1, above]];
+    await a.ev(`select(${from - 1}, ${from - 1})`);
+    const got = [];
+    for (const key of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) got.push(await press(a, key));
+    check(`${mode} ${label}: arrows stop before the hidden run and cross it in one press`, same(got.map(([head]) => head), want.map(([head]) => head)), { got, want });
+    check(`${mode} ${label}: the caret is drawn where Word draws it`, same(got, want), { got, want });
+  }
+  const [first, end] = runs[0];
+  await a.ev(`select(${first}, ${first})`);
+  const heads = [];
+  for (const key of ["ArrowRight", "ArrowLeft", "ArrowLeft"]) heads.push((await press(a, key, 8))[0]);
+  const anchor = await a.ev("pm().state.selection.anchor");
+  check(`${mode} Shift with the arrows extends the selection by the same stops`, anchor === first && same(heads, [end + 1, first, first - 1]), { anchor, heads });
+  // A caret inside hidden text, such as a peer's, is drawn with the text after it.
+  const [from] = runs[wrap];
+  check(`${mode} a caret inside hidden text at a wrap is drawn on the next line`, await a.ev(`caretY(${from + 2})`) === lines[wrap][1]);
+}
