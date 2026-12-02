@@ -201,6 +201,20 @@ export const drawn = (node: InspectNode): boolean => node.type === "content_cont
 /** Kinds that hold nothing a reader sees: they get no position in the view. */
 export const invisibleInline = (node: InspectNode): boolean => node.type === "marker" || node.type === "field_code";
 
+/** Whether an inline node is in a run Word hides, so the page draws none of it. */
+export const isHidden = (node: PMNode | null | undefined): boolean =>
+  !!node && !!schema.marks.run.isInSet(node.marks)?.attrs.info.effective?.hidden;
+
+/** The position past the hidden content after (1) or before (-1) `pos`, or `pos` if there is none. */
+export function pastHidden(doc: PMNode, pos: number, step: -1 | 1): number {
+  for (;;) {
+    const $pos = doc.resolve(pos);
+    const node = step < 0 ? $pos.nodeBefore : $pos.nodeAfter;
+    if (!node || !isHidden(node)) return pos;
+    pos += step * node.nodeSize;
+  }
+}
+
 /** The paragraph containing a position, including one inside an inline control. */
 export function paragraphDepth($pos: ResolvedPos): number | null {
   for (let depth = $pos.depth; depth > 0; depth--) {

@@ -451,6 +451,15 @@ fn control_placeholders() -> String {
     .concat()
 }
 
+/// A paragraph with a hidden run after every word, so that one sits at each
+/// line wrap whatever the fonts measure, and one ends the paragraph.
+fn hidden_text() -> String {
+    let words: String = (0..60)
+        .map(|i| format!(r#"<w:r><w:t xml:space="preserve">w{i:02} </w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>HIDDEN</w:t></w:r>"#))
+        .collect();
+    format!("<w:p>{words}</w:p>{}", p("After the hidden text."))
+}
+
 fn unknown() -> String {
     concat!(
         r#"<w:p x:paraFlag="keep"><w:r><w:t>Before the unknown block.</w:t></w:r></w:p>"#,
@@ -1016,6 +1025,7 @@ fn main() {
         ("anchored-image", anchored_image()),
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),
         ("control-placeholders", Fixture::new(format!("{}{SECT}", control_placeholders()))),
+        ("hidden-text", Fixture::new(format!("{}{SECT}", hidden_text()))),
         ("fields", Fixture::new(fields())),
     ];
 

@@ -30,7 +30,7 @@ import { FontResolver, installed } from "./fonts.ts";
 import { caretX, extent, type Line, offsetAt } from "./lines.ts";
 import { ARROW_WIDTH, type Balloon, BALLOON_FONT, markup, MARKUP_WIDTH, NO_MARKUP } from "./markup.ts";
 import { CanvasMeasurer } from "./measure.ts";
-import { paragraphDepth, typedIn } from "./model.ts";
+import { paragraphDepth, pastHidden, typedIn } from "./model.ts";
 import { formatNumber } from "./numbering.ts";
 import { type Fragment, type Page, Paginator } from "./paginate.ts";
 import { type Caret, PAINT_CSS, Painter, type Rect } from "./paint.ts";
@@ -228,6 +228,8 @@ export class Surface {
   /** The page whose copy of a repeated header or footer the caret is in. */
   private page = 0;
   private bias: Bias = 1;
+  /** Whether the surface is moving the selection itself, with the bias it chose. */
+  private selecting = false;
   /** The x a run of Up and Down keys keeps to, and the position it last put the caret at. */
   private goal: { x: number; at: number } | null = null;
 
@@ -557,6 +559,12 @@ export class Surface {
   /** Lays the views out again when their documents change, and steers line-wise keys. */
   private plugin(key: NodeId) {
     return new Plugin({
+      // A line end that End or a click chose lasts until something else places
+      // the caret. An edit that only maps the caret, such as a peer's, keeps it.
+      appendTransaction: (trs) => {
+        if (!this.selecting && trs.some((tr) => tr.selectionSet)) this.bias = 1;
+        return null;
+      },
       view: () => ({
         update: (view, previous) => {
           // Peer offsets belong to the old document until the session resolves them again.
@@ -694,7 +702,11 @@ export class Surface {
 
   /** The painted line holding a position, preferring the caret's page for a repeated header. */
   private locate(story: Edited, pos: number, bias = this.bias): Placed | undefined {
-    const lines = this.linesAt(story.view.state.doc.resolve(pos));
+    const { doc } = story.view.state;
+    const lines = this.linesAt(doc.resolve(pos));
+    // Word draws a caret before or in hidden text where the text after it is
+    // drawn, so at a wrap it starts the next line.
+    if (bias > 0) pos = pastHidden(doc, pos, 1);
     // An undrawn control edge can fall between lines. Use the closest painted
     // position, keeping the earlier one on a tie, for line lookup only.
     let nearest = Infinity;
@@ -816,7 +828,9 @@ export class Surface {
     const { doc } = view.state;
     const selection = TextSelection.create(doc, Math.min(anchor, doc.content.size), Math.min(head, doc.content.size));
     this.bias = bias;
+    this.selecting = true;
     view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
+    this.selecting = false;
   }
 
   /** Switches editing to another story, as a double-click on a header does in Word. */
