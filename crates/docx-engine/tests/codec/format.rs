@@ -1313,3 +1313,21 @@ fn format_range_refuses_hidden() {
     assert!(error.to_string().contains("show or hide"), "{error}");
     assert!(!doc.is_dirty());
 }
+
+#[test]
+fn text_typed_at_a_hidden_runs_edge_in_a_plain_text_control_is_visible() {
+    let bytes = with_body(
+        "<w:p><w:sdt><w:sdtPr><w:alias w:val=\"Name\"/><w:text/></w:sdtPr><w:sdtContent>\
+         <w:r><w:t>AB</w:t></w:r>\
+         <w:r><w:rPr><w:vanish/></w:rPr><w:t>secret</w:t></w:r>\
+         <w:r><w:t>CD</w:t></w:r>\
+         </w:sdtContent></w:sdt></w:p>",
+    );
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    edit(&mut doc, insert(at(secret, 6), "Q"));
+    assert!(!hidden_bold_italic(&doc, "Q").0);
+    assert!(hidden_bold_italic(&doc, "secret").0);
+    assert!(!hidden_bold_italic(&reopen("plain-text control", &doc), "Q").0);
+    assert_editor_undo("plain-text control", &bytes, &mut doc);
+}

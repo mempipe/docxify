@@ -225,12 +225,18 @@ impl Inline {
         }
     }
 
+    /// Plain text is formatted uniformly, but text typed at a hidden run's
+    /// edge stays visible inside it.
     fn plain_text(&mut self, uniform: Format) {
-        match self {
-            Self::Char(c) => c.format = uniform,
-            Self::Object { format, .. } | Self::Source { format, .. } => *format = uniform,
-            _ => {}
-        }
+        let format = match self {
+            Self::Char(c) => &mut c.format,
+            Self::Object { format, .. } | Self::Source { format, .. } => format,
+            _ => return,
+        };
+        *format = Format {
+            hidden: format.hidden,
+            ..uniform
+        };
     }
 
     fn basis(&self) -> Option<NodeId> {
