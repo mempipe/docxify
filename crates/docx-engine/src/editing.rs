@@ -14,7 +14,7 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/19`, a basis names the source run or paragraph, or
+//! In `docx-engine.yrs/20`, a basis names the source run or paragraph, or
 //! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
@@ -627,6 +627,7 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
         bold: set(BOLD),
         italic: set(ITALIC),
         underline: set(UNDERLINE),
+        hidden: set(HIDDEN),
     };
     match &unit.content {
         Content::Char(c) => {
@@ -696,6 +697,7 @@ fn plain_format(unit: &Unit) -> Format {
         bold: property(PLAIN_BOLD),
         italic: property(PLAIN_ITALIC),
         underline: property(PLAIN_UNDERLINE),
+        hidden: None,
     }
 }
 
@@ -1866,6 +1868,14 @@ impl Editor {
         true
     }
 }
+
+/// Whether an inline is hidden, by what it states or else by its source run.
+fn is_hidden(base: &Document, inline: &Inline) -> bool {
+    inline.format().hidden.unwrap_or_else(|| {
+        (inline.basis()).is_some_and(|run| base.effective_run_props(run).hidden == Some(true))
+    })
+}
+
 fn value(set: Option<bool>) -> Option<&'static str> {
     set.map(|on| if on { "1" } else { "0" })
 }
@@ -2412,7 +2422,17 @@ impl Working {
             Some(Inline::Char(c)) if named_source.is_none() => c.source_text,
             _ => empty_leaf,
         };
-        let (basis, format) = if let Some(node) = named_source {
+        let hidden_at = |i: Option<usize>| -> Result<bool, SessionError> {
+            let inline = i.and_then(|i| units.get(i)).map(inline_of).transpose()?;
+            Ok(inline.flatten().is_some_and(|c| is_hidden(&self.base, &c)))
+        };
+        // Word shows text typed at a hidden run's edge and keeps its other
+        // formatting. Text typed between two hidden characters stays hidden.
+        let shown = len == 0
+            && named_source.is_none()
+            && char.as_ref().is_some_and(|c| is_hidden(&self.base, c))
+            && !(hidden_at(at.checked_sub(1))? && hidden_at(Some(at))?);
+        let (basis, mut format) = if let Some(node) = named_source {
             (Some(node), Format::default())
         } else {
             match (char, like) {
@@ -2420,6 +2440,9 @@ impl Working {
                 (None, like) => (like, Format::default()),
             }
         };
+        if shown {
+            format.hidden = Some(false);
+        }
         let text_basis = basis
             .map(|id| source_text.map_or_else(|| id.to_string(), |leaf| format!("{id}/{leaf}")))
             .unwrap_or_else(|| BARE.to_owned());
@@ -2488,6 +2511,7 @@ impl Working {
             (BOLD, value(format.bold)),
             (ITALIC, value(format.italic)),
             (UNDERLINE, value(format.underline)),
+            (HIDDEN, value(format.hidden)),
             (INSERTION, revision.as_deref()),
         ];
         // The new content goes in before the old comes out, so it lands
@@ -2638,6 +2662,7 @@ impl Working {
                 (BOLD, value(format.bold)),
                 (ITALIC, value(format.italic)),
                 (UNDERLINE, value(format.underline)),
+                (HIDDEN, value(format.hidden)),
             ],
         )?;
         Ok(())
@@ -3262,6 +3287,9 @@ impl Working {
                 self.paragraph_values(values)?;
             }
             Command::FormatRange { from, to, format } => {
+                if format.hidden.is_some() {
+                    return Err(unsupported("cannot show or hide text"));
+                }
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
                 let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;

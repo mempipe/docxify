@@ -291,6 +291,7 @@ const PARAGRAPH: [&str; 2] = ["pStyle", "numPr"];
 const BOLD: [&str; 2] = ["b", "bCs"];
 const ITALIC: [&str; 2] = ["i", "iCs"];
 const UNDERLINE: [&str; 1] = ["u"];
+const HIDDEN: [&str; 1] = ["vanish"];
 const RUN_STYLE: [&str; 1] = ["rStyle"];
 
 impl Document {
@@ -575,6 +576,13 @@ impl Document {
                     .then(|| vec![format!("<{prefix}u {val}=\"{value}\"/>")]),
             )?;
         }
+        if let Some(on) = change.hidden {
+            set(
+                &HIDDEN,
+                (inherited.map(|p| p.hidden.unwrap_or(false)) != Some(on))
+                    .then(|| toggle(on, &HIDDEN)),
+            )?;
+        }
         Ok(rpr)
     }
 
@@ -659,6 +667,7 @@ impl Document {
             .iter()
             .chain(&ITALIC)
             .chain(&UNDERLINE)
+            .chain(&HIDDEN)
             .chain(&RUN_STYLE)
             .copied()
             .collect();
@@ -668,7 +677,7 @@ impl Document {
             "rPr",
             properties,
             |e| w_local(e).is_some_and(|n| changeable.contains(&n)),
-            "only bold, italic, underline and the character style can change this way",
+            "only bold, italic, underline, hidden and the character style can change this way",
         )?;
         if let NodeKind::Run(info) = &mut self.nodes[id.index()].kind {
             (info.style, info.props) = parsed;

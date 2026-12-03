@@ -724,3 +724,34 @@ fn revision_ids_stay_within_what_word_reads() {
     }
     assert_valid("revisions", &doc.export().unwrap());
 }
+
+#[test]
+fn tracked_text_typed_after_hidden_text_is_a_visible_insertion() {
+    let bytes = with_body(
+        "<w:p><w:r><w:t>AB</w:t></w:r>\
+         <w:r><w:rPr><w:b/><w:vanish/></w:rPr><w:t>secret</w:t></w:r>\
+         <w:r><w:t>CD</w:t></w:r></w:p>",
+    );
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    edit(
+        &mut doc,
+        tracked(at(secret, 6), at(secret, 6), "Q", &alice()),
+    );
+    let run = doc.node(text_node(&doc, "Q")).unwrap().parent.unwrap();
+    let props = doc.effective_run_props(run);
+    assert_eq!(
+        (props.hidden.unwrap_or(false), props.bold),
+        (false, Some(true))
+    );
+    let xml = normalized(&part(&doc.export().unwrap(), DOCUMENT));
+    assert!(
+        xml.contains(&ins(
+            1,
+            &alice(),
+            r#"<w:r><w:rPr><w:b/></w:rPr><w:t>Q</w:t></w:r>"#
+        )),
+        "{xml}"
+    );
+    assert_editor_undo("tracked beside hidden", &bytes, &mut doc);
+}

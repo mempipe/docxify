@@ -36,7 +36,7 @@ Type in the text, and press Download DOCX. Use `?fixture=real-world/python-docx.
 
 ## Editing
 
-The page shows the document on pages, laid out as Word lays it out, and you edit on the pages. Click to place the caret, and drag or Shift+click to select. Up and Down move by the lines on the page. Left and Right pass over hidden text in one press, as in Word, and stop before it. Double-click a header or footer to edit it, and double-click the body to go back.
+The page shows the document on pages, laid out as Word lays it out, and you edit on the pages. Click to place the caret, and drag or Shift+click to select. Up and Down move by the lines on the page. Left and Right pass over hidden text in one press, as in Word, and stop before it. Delete and Backspace beside hidden text change nothing, and text typed beside it is visible, as in Word. Double-click a header or footer to edit it, and double-click the body to go back.
 
 Each story keeps a hidden ProseMirror view (the package's `editor` module) that takes the keyboard. ProseMirror never holds the document. Its state is a view built from the inspection, and each character carries a `leaf` mark naming its engine text node. Every edit becomes engine commands first, and the commands go to a replica of the document's editing state, whether one person edits or several:
 

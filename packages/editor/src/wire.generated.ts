@@ -426,6 +426,11 @@ export interface Track {
  */
 export interface Format {
   bold?: boolean | null;
+  /**
+   * Whether text is hidden. The engine states it to show text typed at a
+   * hidden run's edge, as Word does. `FormatRange` refuses it.
+   */
+  hidden?: boolean | null;
   italic?: boolean | null;
   /**
    * A single underline, or none.

@@ -556,6 +556,9 @@ fn stated_format(base: &Document, inline: &Inline) -> Format {
     if format.underline == underlined {
         format.underline = None;
     }
+    if format.hidden == info.props.hidden {
+        format.hidden = None;
+    }
     format
 }
 

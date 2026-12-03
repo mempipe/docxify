@@ -333,6 +333,12 @@ export function hiddenArrow(state: EditorState, step: -1 | 1): { skip: number } 
   return stop === landing ? null : { stop };
 }
 
+/** Whether Backspace (`back`) or Delete at the caret would erase hidden text, which Word leaves as it is. */
+export function erasesHidden(state: EditorState, back: boolean): boolean {
+  const { $head, empty } = state.selection;
+  return empty && isHidden(back ? $head.nodeBefore : $head.nodeAfter);
+}
+
 function rangePoints($from: ResolvedPos, $to: ResolvedPos): [Point | null, Point | null] {
   const from = pointAt($from, $from.pos !== $to.pos);
   return [from, $from.pos === $to.pos ? from : pointAt($to)];
@@ -1100,6 +1106,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
           pos += forward ? node.nodeSize : -node.nodeSize;
           continue;
         }
+        if (isHidden(node)) return true;
         if (node?.isText) {
           if (pos !== from) view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos)));
           return false;
@@ -1395,6 +1402,10 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
           return true;
         }
         if (!event.cancelable || event.isComposing || view.composing) return false;
+        if ((inputType === "deleteContentBackward" || inputType === "deleteContentForward") && erasesHidden(view.state, inputType === "deleteContentBackward")) {
+          event.preventDefault();
+          return true;
+        }
 
         const selection = view.state.selection;
         let { from, to } = selection;
