@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # A table style's conditional formatting
