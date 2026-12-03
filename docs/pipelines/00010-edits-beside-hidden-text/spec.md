@@ -39,7 +39,8 @@ Proposed: awaiting operator approval.
 This settles where the caret goes at the visible start of a line or paragraph that hidden text opens. Before D4, Home, Up and Down put the caret just after the hidden run there, so Backspace did nothing under D1. The operator chose to match Word on 2026-12-03.
 
 - Home puts the caret before hidden text that opens its line. So does Up or Down when it lands at a line's start. The caret is drawn at the start of that line.
-- Backspace there deletes what ends the line above: it joins the paragraph to the one above, or deletes the line break or the space before the line.
+- Backspace there deletes what ends the line above: it joins the paragraph to the one above, or deletes the line break or the space before the line. At the start of a text control, the first Backspace leaves the control, as it does without hidden text, and the next one deletes.
+- Shift with these keys extends the selection to the same stop, as Shift with the arrows does (00007 D1). So Shift+Home on a line that hidden text opens selects that hidden text, and deleting the selection deletes it.
 - D1 is unchanged. With the caret just after hidden text, Backspace does nothing, in Word too.
 - A click is unchanged, as D2 says. So is Up or Down that lands inside a line.
 
@@ -62,6 +63,7 @@ Word does the same, with Track Changes off and on. The Word version was not reco
 - Word-deleting keys, such as Option+Backspace, still let the browser choose the range, which can include hidden text. Word was not checked for them.
 - A click at a line's start can still put the caret just after hidden text that opens the line, and Backspace there does nothing. Word was not checked for clicks.
 - Up or Down that lands inside a line just after hidden text leaves the caret there. Word was not checked for this.
+- Word was not checked for Shift+Home, or Shift+Up or Down, on a line that hidden text opens.
 - The engine reads whether a source run is hidden from the paragraph style the file gives it. Suppose `SetParagraphStyle` gives a paragraph a style that hides text. Text typed just after a run that the new style hides then stays hidden. Few documents have a paragraph style that hides text, and undo recovers the typed text. Typing already builds the current view. A fix needs the source run's properties under its paragraph's current style. Whether the view's rebuilt paragraph still resolves the source run was not checked.
 
 ## Verification
@@ -84,7 +86,7 @@ Word does the same, with Track Changes off and on. The Word version was not reco
     - after ArrowLeft stops before the run;
     - at the start of the paragraph that hidden `LEAD` opens;
     - with Track Changes on, just after the run.
-  - D4: Home on a wrapped line, on a line after a break and on a paragraph that hidden text opens puts the caret before the hidden text, drawn on that line. Backspace there then changes the document, and joins the paragraphs when Track Changes is off. Undo restores the export. Each holds with Track Changes off and on. These checks failed before D4: Home left the caret just after the hidden text, and Backspace changed nothing.
+  - D4: Home on a wrapped line, on a line after a break and on a paragraph that hidden text opens puts the caret before the hidden text, drawn on that line. With Track Changes off, Backspace there then deletes exactly the space, the break or the paragraph mark; with it on, Backspace changes the export. Undo restores the export. Each holds with Track Changes off and on. These checks failed before D4: Home left the caret just after the hidden text, and Backspace changed nothing.
   - In shared tabs, the other tab shows the same.
 - The new tests failed before the change, except `text_typed_or_replaced_inside_hidden_text_stays_hidden`, which holds the old behavior. The editor unit test failed for want of `erasesHidden`. With the typing rule disabled, the replica test failed, and 30 of the 111 browser checks failed: every typing case except the click left of the run in a line and ArrowLeft, which land before the run. A click right of the run in a line put the caret just after it. With the editor guard also disabled, every Delete and Backspace check failed.
 - `moon check --all`: 21 tasks passed. `node scripts/check-browser.mjs` in `apps/demo`: every feature passed.
