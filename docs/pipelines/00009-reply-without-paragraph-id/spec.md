@@ -2,8 +2,6 @@
 
 ### D1 — The ID is derived when comments are materialized, not stored
 
-Proposed: awaiting operator approval.
-
 The paragraph ID is not a fact in the shared state. Each replica gives it while it materializes comments from the stored facts, in `Comments::build`. The rule is: a comment from the file that an active reply answers gets an ID if its last paragraph has none.
 
 - Every replica reads the same facts, so every replica writes the same ID.
@@ -14,8 +12,6 @@ Storing the ID as a fact would add a second copy of something the reply already 
 
 ### D2 — The ID comes from the comment's ID, moved to the next free value
 
-Proposed: awaiting operator approval.
-
 The ID is the 64-bit FNV-1a hash of the comment's ID, kept to 31 bits. If zero or another paragraph in the comments part has that value, the next value is taken. The taken values are the IDs the comments part held when it was opened, and the IDs of the engine's own comments. The engine records the part's IDs when it reads the part at open, as it records the other numbers a file uses. That record includes a paragraph inside content the engine keeps whole, such as a `w:customXml` block, which has no node of its own.
 
 This is the same hash the engine uses for its own comments' paragraph IDs. The comment's ID is unique within the part, so its text, author and date add nothing to the input.
@@ -25,8 +21,6 @@ The specification requires the value to be unique in the part, greater than 0 an
 The engine's own comments still take their IDs from their content without this check. A collision with a paragraph ID from the file is possible there, as before this pipeline.
 
 ### D3 — A comment with no paragraph is still refused
-
-Proposed: awaiting operator approval.
 
 A comment with no paragraph has nothing to give an ID to. A reply to it would export without a thread, so the command is refused: "has no paragraph, so Word could not thread a reply to it".
 
