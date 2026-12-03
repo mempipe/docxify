@@ -457,7 +457,7 @@ fn hidden_text() -> String {
     let words: String = (0..60)
         .map(|i| format!(r#"<w:r><w:t xml:space="preserve">w{i:02} </w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>HIDDEN</w:t></w:r>"#))
         .collect();
-    let lead = r#"<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>LEAD</w:t></w:r><w:r><w:t xml:space="preserve"> opens this paragraph hidden.</w:t></w:r></w:p>"#;
+    let lead = r#"<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>LEAD</w:t></w:r><w:r><w:t xml:space="preserve"> opens this paragraph hidden.</w:t><w:br/></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>HID</w:t></w:r><w:r><w:t xml:space="preserve"> opens the line after a break.</w:t></w:r></w:p>"#;
     let control = r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Note"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>AB</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>secret</w:t></w:r><w:r><w:t>CD</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
     format!(
         "<w:p>{words}</w:p>{}{lead}{control}",

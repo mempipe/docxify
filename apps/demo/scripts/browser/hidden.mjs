@@ -18,6 +18,13 @@ export const helpers = `(() => {
     });
     return out;
   };
+  window.hiddenText = (text) => {
+    let out = null;
+    pm().state.doc.descendants((n, at) => {
+      if (n.isText && n.text === text && n.marks.some((m) => m.attrs.info?.effective?.hidden)) out = [at, at + n.nodeSize];
+    });
+    return out;
+  };
   window.controlRun = () => {
     let out = null;
     pm().state.doc.descendants((n, at, parent) => {
@@ -214,7 +221,7 @@ async function edits(mode, a, b, runs, wrap) {
     await press(a, "ArrowDown");
     return (await press(a, "ArrowUp"))[0];
   }));
-  check(`${mode} Home, Down and Up put the caret just after the hidden run that starts the line`, lands.every((h) => h === wrapTo), lands);
+  check(`${mode} Home, Down and Up put the caret before the hidden run that starts the line, as Word does`, lands.every((h) => h === wrapFrom), lands);
   await typesVisible("ArrowLeft back to a hidden run", async () => {
     const [, to] = runs[0];
     await a.ev(`select(${to + 1}, ${to + 1})`);
@@ -227,4 +234,32 @@ async function edits(mode, a, b, runs, wrap) {
   const [, to] = runs[0];
   await typesVisible("tracked, after a hidden run", () => a.ev(`(select(${to}, ${to}), ${to})`));
   await a.ev("toggleTracking()");
+
+  // Word puts the caret before hidden text that opens a line, so Backspace
+  // there deletes what ends the line above: a space, a break or a paragraph mark.
+  const [hidFrom, hidTo] = await a.ev(`hiddenText("HID")`);
+  const opens = [
+    ["a wrapped line", wrapTo + 2, wrapFrom],
+    ["a line after a break", hidTo + 3, hidFrom],
+    ["a paragraph", lead + 8, lead],
+  ];
+  for (const tracking of ["", "tracked "]) {
+    if (tracking) await a.ev("toggleTracking()");
+    for (const [label, from, before] of opens) {
+      await a.ev(`select(${from}, ${from})`);
+      await a.paint();
+      const line = await a.ev("paintedY()");
+      const [head, y] = await press(a, "Home");
+      check(`${mode} ${tracking}Home on ${label} that hidden text opens puts the caret before it, drawn on that line`, head === before && y === line, { head, before, y, line });
+      const paragraphs = await a.ev("pm().state.doc.childCount");
+      await press(a, "Backspace");
+      const joined = (await a.ev("pm().state.doc.childCount")) < paragraphs;
+      const changed = (await a.digest()) !== original;
+      check(`${mode} ${tracking}Backspace there deletes what ends the line above`, changed && (label !== "a paragraph" || tracking || joined), { changed, joined });
+      await a.ev('key("z", { metaKey: true })');
+      await a.paint();
+      check(`${mode} ${tracking}undo restores it`, (await a.digest()) === original);
+    }
+    if (tracking) await a.ev("toggleTracking()");
+  }
 }
