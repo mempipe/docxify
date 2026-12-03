@@ -34,8 +34,6 @@ The new "hidden" state is a new key in the shared state. A replica on `docx-engi
 
 ### D4 — Home, Up and Down stop before hidden text that opens a line
 
-Proposed: awaiting operator approval.
-
 This settles where the caret goes at the visible start of a line or paragraph that hidden text opens. Before D4, Home, Up and Down put the caret just after the hidden run there, so Backspace did nothing under D1. The operator chose to match Word on 2026-12-03.
 
 - Home puts the caret before hidden text that opens its line. So does Up or Down when it lands at a line's start. The caret is drawn at the start of that line.
