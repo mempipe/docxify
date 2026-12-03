@@ -59,7 +59,8 @@ Word does the same, with Track Changes off and on. The Word version was not reco
 
 `ReplaceRange` with a non-empty range leaves the hidden characters at the range's start in place, and replaces the rest. The rule is in the engine, so Delete, Backspace, cut and typing over a selection all follow it, as do API callers, Track Changes and shared editing.
 
-- An empty run or a marker, such as a bookmark's start or end, draws nothing. Inside the hidden text it is kept with the hidden text on both sides of it. Right after the hidden text, an end marker is kept with it, and anything else is part of the selection. So a bookmark or field pair is never split by the kept text.
+- An empty run or a marker, such as a bookmark's start or end, draws nothing. Inside the hidden text it is kept with the hidden text on both sides of it. Right after the hidden text, an end marker is kept with it, together with any empty run before it. Anything else is part of the selection. So a bookmark or field pair is never split by the kept text.
+- A hidden field, such as an index entry, is hidden text, so it is kept whole.
 - Hidden text in the middle or at the end of the range is deleted as before.
 - A range that holds only hidden text deletes nothing.
 - Text typed over the range takes its formatting as D2 says for a replacement. After hidden text, the typed text is hidden.
@@ -92,7 +93,15 @@ Word does the same, with hidden text not shown and Track Changes off and on. The
   - `text_typed_beside_text_a_style_hides_turns_hidden_off`: after a run hidden by a character style, `Q` exports with `<w:vanish w:val="0"/>`.
   - `format_range_refuses_hidden`.
   - `deleting_a_selection_keeps_hidden_text_at_its_start_as_word_does`, `a_tracked_deletion_skips_hidden_text_at_the_selections_start` and `typing_over_a_selection_that_starts_with_hidden_text_keeps_it_and_types_hidden` (D5). Each failed before D5.
-  - `units_that_draw_nothing_do_not_split_the_hidden_text_at_a_selections_start`: between hidden `FIRST` and `CD` sits a bookmark around hidden `SECOND`, an empty run before hidden `SECOND`, a bookmark around visible `vis`, or a field. Deleting, tracked deleting and typing over `FIRST` through `C` keep the hidden text and are not refused. Track Changes cannot delete a complex field, so the field case leaves tracked deletion out. The first two cases failed when the scan stopped at the unit that draws nothing, and the third and fourth when it kept every marker after the hidden text.
+  - `units_that_draw_nothing_do_not_split_the_hidden_text_at_a_selections_start`: between hidden `FIRST` and `CD` sits one of these:
+    - a bookmark around hidden `SECOND`;
+    - an empty run before hidden `SECOND`;
+    - a bookmark around hidden `SECOND` and an empty run;
+    - a hidden index entry field;
+    - a bookmark around visible `vis`;
+    - a visible field.
+
+    Deleting, tracked deleting and typing over `FIRST` through `C` keep the hidden text and are not refused. Track Changes cannot delete a complex field, so the visible field case leaves tracked deletion out. The first two cases failed when the scan stopped at the unit that draws nothing, and the last two when it kept every marker after the hidden text. The third failed when the end-marker scan stopped at the empty run. The fourth failed when the field's instruction run was read by its paragraph's properties.
   - `text_typed_at_a_hidden_runs_edge_in_a_plain_text_control_is_visible`: a plain-text control's uniform formatting keeps the typed text's visibility.
 - `crates/docx-engine/tests/codec/revisions.rs`, `tracked_text_typed_after_hidden_text_is_a_visible_insertion`: the tracked `Q` is one `w:ins` holding a bold run without `w:vanish`.
 - `crates/docx-engine-yrs/tests/editing.rs`, `replicas_show_text_typed_after_hidden_text`: two synced replicas and a third that joins from the saved state show the same visible bold `Q` and export the same bytes.
