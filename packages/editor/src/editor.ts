@@ -1075,7 +1075,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return;
     }
     session.record(editor);
-    const pos = back ? pastHidden(view.state.doc, at[0], 1) : replacementEnd(command, $from, $to, view.state.doc);
+    const pos = back ? pastHidden(before, at[0], 1) : replacementEnd(command, $from, $to, view.state.doc);
     placeCaret(pos);
   };
 

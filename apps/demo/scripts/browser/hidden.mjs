@@ -251,6 +251,17 @@ async function edits(mode, a, b, runs, wrap) {
   await a.ev("toggleTracking()");
   const [, to] = runs[0];
   await typesVisible("tracked, after a hidden run", () => a.ev(`(select(${to}, ${to}), ${to})`));
+  // Backspace removes the author's own tracked typing outright; the hidden text after it was never selected.
+  const [from] = runs[0];
+  await a.ev(`select(${from}, ${from})`);
+  await a.send("Input.insertText", { text: "Q" });
+  await a.paint();
+  const [cancelled] = await press(a, "Backspace");
+  await press(a, "Backspace");
+  check(`${mode} tracked Backspace over typing before a hidden run leaves the caret there, and Backspace again deletes`, cancelled === from && (await a.digest()) !== original, { cancelled, from });
+  await a.ev('key("z", { metaKey: true })');
+  await a.paint();
+  check(`${mode} tracked undo restores it`, (await a.digest()) === original);
   await a.ev("toggleTracking()");
 
   // Word puts the caret before hidden text that opens a line, so Backspace
