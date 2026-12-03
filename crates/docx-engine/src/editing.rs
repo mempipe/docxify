@@ -1885,7 +1885,14 @@ fn draws_nothing(doc: &Document, id: NodeId) -> bool {
 /// Whether an inline is hidden, by what it states or else by its source run.
 fn is_hidden(base: &Document, inline: &Inline) -> bool {
     inline.format().hidden.unwrap_or_else(|| {
-        (inline.basis()).is_some_and(|run| base.effective_run_props(run).hidden == Some(true))
+        // A run kept whole, such as a field's instruction, has its paragraph as basis.
+        let run = match inline {
+            Inline::Source { node, .. } if matches!(base.n(*node).kind, NodeKind::Run(_)) => {
+                Some(*node)
+            }
+            _ => inline.basis(),
+        };
+        run.is_some_and(|run| base.effective_run_props(run).hidden == Some(true))
     })
 }
 
@@ -2352,14 +2359,20 @@ impl Working {
             at += 1;
         }
         // An end marker closes a pair the kept text opened, or one the range
-        // already splits; a start marker opens into what is deleted.
-        while kept > range.start && kept < range.end {
-            match unit(kept)? {
-                Some(Inline::Source { node, .. }) if matches!(&self.base.n(node).kind, NodeKind::Marker { element, .. } if element.ends_with("End")) => {
-                    kept += 1
-                }
+        // already splits; a start marker opens into what is deleted. Empty
+        // runs before an end marker go with it.
+        let mut at = kept;
+        while kept > range.start && at < range.end {
+            match unit(at)? {
+                Some(Inline::Source { node, .. }) => match &self.base.n(node).kind {
+                    NodeKind::Marker { element, .. } if element.ends_with("End") => kept = at + 1,
+                    NodeKind::Marker { .. } => break,
+                    _ if draws_nothing(&self.base, node) => {}
+                    _ => break,
+                },
                 _ => break,
             }
+            at += 1;
         }
         Ok(kept)
     }

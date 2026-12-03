@@ -1425,6 +1425,19 @@ fn units_that_draw_nothing_do_not_split_the_hidden_text_at_a_selections_start() 
         ),
         ("an empty run", format!("<w:r/>{}", hidden("SECOND")), &["SECOND"][..]),
         (
+            "an empty run before a bookmark's end",
+            format!(
+                "<w:bookmarkStart w:id=\"91\" w:name=\"m\"/>{}<w:r/><w:bookmarkEnd w:id=\"91\"/>",
+                hidden("SECOND")
+            ),
+            &["SECOND"][..],
+        ),
+        (
+            "a hidden index entry",
+            format!("<w:r>{HIDDEN}<w:fldChar w:fldCharType=\"begin\"/></w:r><w:r>{HIDDEN}<w:instrText>XE \"term\"</w:instrText></w:r><w:r>{HIDDEN}<w:fldChar w:fldCharType=\"end\"/></w:r>"),
+            &["XE"][..],
+        ),
+        (
             "a bookmark around visible text",
             "<w:bookmarkStart w:id=\"91\" w:name=\"m\"/><w:r><w:t>vis</w:t></w:r><w:bookmarkEnd w:id=\"91\"/>".into(),
             &[][..],
@@ -1446,7 +1459,7 @@ fn units_that_draw_nothing_do_not_split_the_hidden_text_at_a_selections_start() 
             ("type over", "x", None),
         ] {
             // Track Changes cannot delete a complex field, with or without hidden text.
-            if name.contains("field") && track.is_some() {
+            if name == "a field after the hidden text" && track.is_some() {
                 continue;
             }
             let mut doc = EditingDocument::open(&bytes).unwrap();
