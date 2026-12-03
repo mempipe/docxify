@@ -69,8 +69,8 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | --- | --- | --- | --- | --- |
 | Typing, Enter, line breaks | ✓ | ✓ | ✓ | |
 | Arrow keys, Home and End, Up and Down by page lines | ✓ | ✓ | ? | |
-| Caret beside hidden text | ✓ | ◐ arrows only | ? | #17 |
-| Delete and Backspace beside hidden text | ✓ | ◐ erase hidden text | ? | #9 |
+| Caret beside hidden text | ✓ | ✓ | ? | 00010 (#17) |
+| Delete and Backspace beside hidden text | ✓ | ◐ word-deleting keys unchecked | ? | 00010 (#9) |
 | Undo and redo | ✓ | ✓ | ✓ | |
 | Find and replace | ✓ | ✗ | ✓ | |
 | Spelling and grammar | ✓ | ✗ | ? | |

@@ -6,7 +6,7 @@ With nothing selected, Delete just before a hidden run and Backspace just after 
 
 Word does the same. With visible `AB`, hidden `secret` and visible `CD`, Word changed nothing for Delete just before `secret` or Backspace just after it, with Track Changes on and off. The same keys beside visible text deleted a character, so the keys reached Word.
 
-A selection that includes hidden text is deleted as before. Visible text keeps the browser's native deletion, so its character boundaries are unchanged.
+The same holds inside a text control. A selection that includes hidden text is deleted as before. Visible text keeps the browser's native deletion, so its character boundaries are unchanged.
 
 ### D2 — Text inserted at a hidden run's edge is visible
 
@@ -36,6 +36,7 @@ The new "hidden" state is a new key in the shared state. A replica on `docx-engi
 
 - A line break, tab or picture inserted with `InsertInline` at a hidden run's edge still takes the run's hidden property. Shift+Enter in the editor inserts a break this way. A line break in `ReplaceRange` text follows D2.
 - Word-deleting keys, such as Option+Backspace, still let the browser choose the range, which can include hidden text. Word was not checked for them.
+- The engine reads whether a source run is hidden from the paragraph style the file gives it. Suppose `SetParagraphStyle` gives a paragraph a style that hides text. Text typed just after a run that the new style hides then stays hidden. Few documents have a paragraph style that hides text. Reading the current style would add a view lookup to every insertion.
 
 ## Verification
 
@@ -44,15 +45,16 @@ The new "hidden" state is a new key in the shared state. A replica on `docx-engi
   - `text_typed_or_replaced_inside_hidden_text_stays_hidden`: typing inside `secret`, and replacing its last character, stay hidden.
   - `text_typed_beside_text_a_style_hides_turns_hidden_off`: after a run hidden by a character style, `Q` exports with `<w:vanish w:val="0"/>`.
   - `format_range_refuses_hidden`.
+  - `text_typed_at_a_hidden_runs_edge_in_a_plain_text_control_is_visible`: a plain-text control's uniform formatting keeps the typed text's visibility.
 - `crates/docx-engine/tests/codec/revisions.rs`, `tracked_text_typed_after_hidden_text_is_a_visible_insertion`: the tracked `Q` is one `w:ins` holding a bold run without `w:vanish`.
 - `crates/docx-engine-yrs/tests/editing.rs`, `replicas_show_text_typed_after_hidden_text`: two synced replicas and a third that joins from the saved state show the same visible bold `Q` and export the same bytes.
 - `packages/editor/src/editor.test.ts`, "Delete and Backspace beside hidden text erase nothing, as in Word".
-- `apps/demo/scripts/browser/hidden.mjs`, alone and in two shared tabs. `fixtures/generated/hidden-text.docx` gained a last paragraph that opens with hidden `LEAD`.
-  - Delete before and Backspace after a hidden run, in a line and at a line wrap, with Track Changes off and on, leave the export's bytes and the caret unchanged. Delete after the run still deletes the next character.
+- `apps/demo/scripts/browser/hidden.mjs`, alone and in two shared tabs. `fixtures/generated/hidden-text.docx` gained a paragraph that opens with hidden `LEAD`, and a last paragraph whose plain-text control holds `AB`, hidden `secret` and `CD`.
+  - Delete before and Backspace after a hidden run, in a line, at a line wrap and in a text control, with Track Changes off and on, leave the export's bytes and the caret unchanged. Delete after the run still deletes the next character.
   - `Q` is visible in the view, on the page and in the export, and undo restores the export, when typed:
-    - with the caret just after the run, in a line and at a wrap;
-    - after a click a little left or right of the run's edge, in a line and at a wrap;
-    - after Home, Down or Up into the line that the wrapped run starts;
+    - with the caret just after the run, in a line, at a wrap and in a text control;
+    - after a click a little left or right of the run's edge, in a line and at a wrap. The click on the right lands just after the run;
+    - after Home, Down or Up into the line that the wrapped run starts, which put the caret just after the run;
     - after ArrowLeft stops before the run;
     - at the start of the paragraph that hidden `LEAD` opens;
     - with Track Changes on, just after the run.

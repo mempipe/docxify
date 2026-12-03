@@ -8,7 +8,7 @@ This answers "Decide whether the arrow keys should step over a hidden run in one
 - ArrowLeft that would land just after a hidden run stops before the run instead.
 - Shift with either key extends the selection to the same stops.
 
-The caret stops before hidden text because typing there stays visible, except at a paragraph's start. Typing just after a hidden run joined that run, so the typed text was hidden too. In Chrome, typing `Q` after the first hidden run of `fixtures/generated/hidden-text.docx` stored `HIDDENQ` as hidden text. Since [pipeline 00010](../00010-edits-beside-hidden-text/spec.md), text typed on either side of a hidden run is visible.
+Text typed on either side of a hidden run is visible, since [pipeline 00010](../00010-edits-beside-hidden-text/spec.md). When this decision was made, only the stop before the run kept typed text visible. Typing just after a hidden run joined that run: in Chrome, typing `Q` after the first hidden run of `fixtures/generated/hidden-text.docx` stored `HIDDENQ` as hidden text.
 
 Word 16.109.1 for Mac, with hidden text not shown, was driven by real key presses through System Events. Positions are Word's character offsets.
 
