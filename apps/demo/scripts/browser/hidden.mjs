@@ -18,6 +18,13 @@ export const helpers = `(() => {
     });
     return out;
   };
+  window.controlRun = () => {
+    let out = null;
+    pm().state.doc.descendants((n, at, parent) => {
+      if (parent.type.name === "inline_control" && n.marks.some((m) => m.attrs.info?.effective?.hidden)) out = [at, at + n.nodeSize];
+    });
+    return out;
+  };
   window.caretY = (pos) => {
     if (pos !== undefined) select(pos, pos);
     return Math.round(docxDemo.surface.caretRect().top);
@@ -134,7 +141,7 @@ export async function run(mode, a, b) {
 
 async function edits(mode, a, b, runs, wrap) {
   const original = await a.digest();
-  const where = [["in a line", runs[0]], ["at a line wrap", runs[wrap]]];
+  const where = [["in a line", runs[0]], ["at a line wrap", runs[wrap]], ["in a text control", await a.ev("controlRun()")]];
   for (const tracking of ["", "tracked "]) {
     if (tracking) await a.ev("toggleTracking()");
     for (const [label, [from, to]] of where) {
@@ -177,32 +184,37 @@ async function edits(mode, a, b, runs, wrap) {
     await a.paint();
     return a.ev("pm().state.selection.head");
   };
-  for (const [label, [from, to]] of where) {
+  for (const [label, [from, to]] of where.slice(0, 2)) {
     await typesVisible(`after a hidden run ${label}`, () => a.ev(`(select(${to}, ${to}), ${to})`));
     const heads = [];
     for (const dx of [-2, 2]) {
       const point = await a.ev(`caretPoint(${to}, ${dx})`);
       heads.push(await typesVisible(`a click ${dx < 0 ? "left" : "right"} of a hidden run ${label}`, () => clickAt(point)));
     }
-    check(`${mode} clicks beside a hidden run ${label} land on either side of it`, heads.every((h) => h === from || h === to || h === from - 1 || h === to + 1), heads);
+    // A click right of the run puts the caret just after it, where typed text took the run's hidden property.
+    check(`${mode} clicks beside a hidden run ${label} land on either side of it, the right one just after it`, heads[1] === to && heads.every((h) => h === from || h === to || h === from - 1), heads);
   }
+  const [, controlTo] = where[2][1];
+  await typesVisible("after a hidden run in a text control", () => a.ev(`(select(${controlTo}, ${controlTo}), ${controlTo})`));
   const [, wrapTo] = runs[wrap];
   const [wrapFrom] = runs[wrap];
-  await typesVisible("Home on a line that a hidden run starts", async () => {
+  const lands = [];
+  lands.push(await typesVisible("Home on a line that a hidden run starts", async () => {
     await a.ev(`select(${wrapTo + 2}, ${wrapTo + 2})`);
     return (await press(a, "Home"))[0];
-  });
-  await typesVisible("Down into a line that a hidden run starts", async () => {
+  }));
+  lands.push(await typesVisible("Down into a line that a hidden run starts", async () => {
     await a.ev(`select(${wrapFrom - 3}, ${wrapFrom - 3})`);
     await press(a, "Home");
     return (await press(a, "ArrowDown"))[0];
-  });
-  await typesVisible("Up into a line that a hidden run starts", async () => {
+  }));
+  lands.push(await typesVisible("Up into a line that a hidden run starts", async () => {
     await a.ev(`select(${wrapTo + 2}, ${wrapTo + 2})`);
     await press(a, "Home");
     await press(a, "ArrowDown");
     return (await press(a, "ArrowUp"))[0];
-  });
+  }));
+  check(`${mode} Home, Down and Up put the caret just after the hidden run that starts the line`, lands.every((h) => h === wrapTo), lands);
   await typesVisible("ArrowLeft back to a hidden run", async () => {
     const [, to] = runs[0];
     await a.ev(`select(${to + 1}, ${to + 1})`);

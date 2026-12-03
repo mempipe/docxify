@@ -1175,6 +1175,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const inside = $head.parent.type === schema.nodes.inline_control;
     const adjacent = forward ? $head.nodeAfter : $head.nodeBefore;
     if (inside && adjacent?.isText) {
+      if (isHidden(adjacent)) return true;
       const value = $head.parent.textBetween(0, $head.parent.content.size, undefined, "￼");
       const cluster = graphemes.segment(value).containing($head.parentOffset - (forward ? 0 : 1))!;
       const edge = $head.start() + cluster.index + (forward ? cluster.segment.length : 0);
