@@ -323,15 +323,10 @@ impl Comments {
             names.insert(number.to_string(), id.clone());
         }
         // After the composed comments, so a given ID avoids theirs.
-        let roots: std::collections::BTreeSet<&String> = order
-            .iter()
-            .filter_map(|id| match &all[id].parent {
-                Some(Parent::Source(root)) => Some(root),
-                _ => None,
-            })
-            .collect();
-        for root in roots {
-            document.give_para_id(root);
+        for id in &order {
+            if let Some(Parent::Source(root)) = &all[id].parent {
+                document.give_para_id(root);
+            }
         }
         let mut edges: BTreeMap<usize, Vec<(u32, bool)>> = BTreeMap::new();
         for (id, (from, to)) in &ranges {

@@ -479,6 +479,30 @@ fn a_reply_gives_a_comment_without_a_paragraph_id_one() {
 }
 
 #[test]
+fn a_given_paragraph_id_skips_every_id_in_the_part() {
+    let original = generated("comments");
+    let xml = part(&original, COMMENTS);
+    // `0601A015` is the ID comment 2 gets when nothing else has it.
+    let modeled = xml.replace("10000001", "0601A015");
+    let opaque = xml.replace(
+        "<w:p><w:r><w:t>No paragraph ID here.</w:t></w:r></w:p>",
+        r#"<w:customXml w:element="data" w:uri="urn:review"><w:p w14:paraId="0601A015"><w:r><w:t>Preserved.</w:t></w:r></w:p></w:customXml><w:p><w:r><w:t>No paragraph ID here.</w:t></w:r></w:p>"#,
+    );
+    for (name, xml) in [("modeled", modeled), ("opaque", opaque)] {
+        let bytes = rewrite(&original, COMMENTS, Some(xml.as_bytes()));
+        let mut doc = EditingDocument::open(&bytes).unwrap();
+        edit(&mut doc, reply("2", "Noted."));
+        let out = doc.export().unwrap();
+        assert_valid(name, &out);
+        let after = part(&out, COMMENTS);
+        assert!(
+            after.contains(r#"<w:p w14:paraId="0601A016"><w:r><w:t>No paragraph ID here."#),
+            "{name}: {after}"
+        );
+    }
+}
+
+#[test]
 fn undo_takes_back_a_comment_and_its_parts() {
     for (name, command) in [
         ("simple-paragraphs", None),

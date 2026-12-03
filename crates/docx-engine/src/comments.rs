@@ -212,28 +212,32 @@ impl Document {
     /// or the next one no paragraph of the part has, so every replica gives
     /// the same one.
     pub(crate) fn give_para_id(&mut self, comment: &str) {
-        let Some(paragraph) = self
-            .find_comment(comment)
-            .and_then(|c| self.last_paragraph(c))
-        else {
+        let Some(node) = self.find_comment(comment) else {
             return;
         };
-        let story = self.comments_story().expect("a comment is in the story");
-        let taken: std::collections::HashSet<u32> = self
-            .descendants(self.stories[story].root)
-            .into_iter()
-            .filter_map(|n| match &self.n(n).kind {
-                NodeKind::Paragraph(info) => info.word_para_id.as_deref(),
-                _ => None,
-            })
-            .filter_map(|id| u32::from_str_radix(id, 16).ok())
-            .collect();
-        let NodeKind::Paragraph(info) = &self.n(paragraph).kind else {
-            unreachable!("a paragraph")
+        let Some(paragraph) = self.last_paragraph(node) else {
+            return;
         };
-        if info.word_para_id.is_some() {
+        if self.last_para_id(node).is_some() {
             return;
         }
+        let story = &self.stories[self.comments_story().expect("a comment is in the story")];
+        // The source XML also holds the IDs of paragraphs inside opaque
+        // content, which the tree does not model.
+        let source = xml::parse(&story.part, &story.xml.text).expect("parsed at open");
+        let taken: std::collections::HashSet<u32> =
+            source
+                .descendants()
+                .filter_map(|n| n.attribute((W14, "paraId")))
+                .map(str::to_owned)
+                .chain(self.descendants(story.root).into_iter().filter_map(
+                    |n| match &self.n(n).kind {
+                        NodeKind::Paragraph(info) => info.word_para_id.clone(),
+                        _ => None,
+                    },
+                ))
+                .filter_map(|id| u32::from_str_radix(&id, 16).ok())
+                .collect();
         let mut id = (fnv1a(comment.as_bytes()) as u32) & 0x7FFF_FFFF;
         while id == 0 || taken.contains(&id) {
             id = (id + 1) & 0x7FFF_FFFF;
