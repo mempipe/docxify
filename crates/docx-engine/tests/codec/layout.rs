@@ -575,6 +575,18 @@ fn table_styles_format_the_parts_each_table_turns_on() {
         (double.clone(), double),
         "the heavier border wins"
     );
+
+    // N to P: a row that is the header row is not also the last row, and a
+    // column that is the first column is not also the last.
+    assert_eq!(
+        [fill('N', 1, 1), fill('N', 1, 4)],
+        [json!("FF0000"), json!("FF0000")]
+    );
+    assert_eq!(
+        [fill('O', 1, 1), fill('O', 1, 2), fill('O', 1, 3)],
+        [json!("663300"), json!("FF0000"), json!("006666")]
+    );
+    assert_eq!(fill('P', 2, 1), "FF00FF");
 }
 
 #[test]
