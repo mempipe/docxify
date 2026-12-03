@@ -421,8 +421,7 @@ export interface Track {
   date: string;
 }
 /**
- * Character formatting a range can be given. `None` leaves a property as
- * it is.
+ * Character formatting of text. `None` leaves a property as it is.
  */
 export interface Format {
   bold?: boolean | null;

@@ -34,8 +34,7 @@ pub enum Point {
     End { end: NodeId },
 }
 
-/// Character formatting a range can be given. `None` leaves a property as
-/// it is.
+/// Character formatting of text. `None` leaves a property as it is.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Format {

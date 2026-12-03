@@ -6,7 +6,7 @@
 //! names the paragraph of the file it is, or the one a paragraph a replica
 //! added is like. Text states its *basis*: the run of the file it came
 //! with, whose properties are the file's own bytes, known to the engine or
-//! not. Bold, italic and underline are ranges over text.
+//! not. Bold, italic, underline and hidden are ranges over text.
 //!
 //! A document is built from a reading with the engine's building calls
 //! (`Document::arrange` and the makers of loose nodes). A paragraph that
