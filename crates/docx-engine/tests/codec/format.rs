@@ -1189,12 +1189,7 @@ fn beside_hidden() -> Vec<u8> {
 }
 
 fn insert(at: Point, text: &str) -> Command {
-    Command::ReplaceRange {
-        from: at,
-        to: at,
-        text: text.into(),
-        track: None,
-    }
+    replace(at, at, text, None)
 }
 
 /// Whether the run holding `needle` is hidden, bold and italic.
@@ -1238,7 +1233,7 @@ fn text_typed_at_a_hidden_runs_edge_is_visible_and_keeps_its_other_formatting() 
     let mut doc = EditingDocument::open(&bytes).unwrap();
     let secret = text_node(&doc, "secret");
     edit(&mut doc, insert(at(secret, 6), "Q"));
-    let xml = normalized(&part(&doc.export().unwrap(), DOCUMENT));
+    let xml = exported(&doc);
     assert!(
         xml.contains(r#"<w:r><w:rPr><w:b/></w:rPr><w:t>Q</w:t></w:r>"#),
         "{xml}"
@@ -1287,7 +1282,7 @@ fn text_typed_beside_text_a_style_hides_turns_hidden_off() {
     assert!(hidden_bold_italic(&doc, "secret").0);
     edit(&mut doc, insert(at(secret, 6), "Q"));
     assert!(!hidden_bold_italic(&doc, "Q").0);
-    let xml = normalized(&part(&doc.export().unwrap(), DOCUMENT));
+    let xml = exported(&doc);
     assert!(
         xml.contains(
             r#"<w:r><w:rPr><w:rStyle w:val="Secret"/><w:vanish w:val="0"/></w:rPr><w:t>Q</w:t></w:r>"#
