@@ -25,6 +25,8 @@ export const helpers = `(() => {
     });
     return out;
   };
+  // The document's text, with "¶" between paragraphs and "↵" for a break.
+  window.flat = () => pm().state.doc.textBetween(0, pm().state.doc.content.size, "¶", "↵");
   window.controlRun = () => {
     let out = null;
     pm().state.doc.descendants((n, at, parent) => {
@@ -239,23 +241,29 @@ async function edits(mode, a, b, runs, wrap) {
   // there deletes what ends the line above: a space, a break or a paragraph mark.
   const [hidFrom, hidTo] = await a.ev(`hiddenText("HID")`);
   const opens = [
-    ["a wrapped line", wrapTo + 2, wrapFrom],
-    ["a line after a break", hidTo + 3, hidFrom],
-    ["a paragraph", lead + 8, lead],
+    ["a wrapped line", wrapTo + 2, wrapFrom, " "],
+    ["a line after a break", hidTo + 3, hidFrom, "↵"],
+    ["a paragraph", lead + 8, lead, "¶"],
   ];
+  const removed = (before, after) => {
+    let i = 0;
+    while (before[i] === after[i]) i++;
+    return before.slice(i, i + before.length - after.length);
+  };
   for (const tracking of ["", "tracked "]) {
     if (tracking) await a.ev("toggleTracking()");
-    for (const [label, from, before] of opens) {
+    for (const [label, from, before, ending] of opens) {
       await a.ev(`select(${from}, ${from})`);
       await a.paint();
       const line = await a.ev("paintedY()");
       const [head, y] = await press(a, "Home");
       check(`${mode} ${tracking}Home on ${label} that hidden text opens puts the caret before it, drawn on that line`, head === before && y === line, { head, before, y, line });
-      const paragraphs = await a.ev("pm().state.doc.childCount");
+      const text = await a.ev("flat()");
       await press(a, "Backspace");
-      const joined = (await a.ev("pm().state.doc.childCount")) < paragraphs;
+      // A tracked deletion stays in the view, so only the export shows it.
+      const gone = tracking ? null : removed(text, await a.ev("flat()"));
       const changed = (await a.digest()) !== original;
-      check(`${mode} ${tracking}Backspace there deletes what ends the line above`, changed && (label !== "a paragraph" || tracking || joined), { changed, joined });
+      check(`${mode} ${tracking}Backspace there deletes what ends the line above`, changed && (tracking || gone === ending), { changed, gone, ending });
       await a.ev('key("z", { metaKey: true })');
       await a.paint();
       check(`${mode} ${tracking}undo restores it`, (await a.digest()) === original);
