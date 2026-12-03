@@ -379,11 +379,135 @@ fn comment_ids_go_above_every_comment_and_revisions_above_them() {
     );
 }
 
+/// The `w14:paraId` on the start tag of comment `comment`'s first paragraph.
+fn first_para_id(comments: &str, comment: &str) -> Option<String> {
+    let at = comments.find(&format!("<w:comment w:id=\"{comment}\""))?;
+    let start = at + comments[at..].find("<w:p")?;
+    let tag = &comments[start..start + comments[start..].find('>')?];
+    let value = tag.split("w14:paraId=\"").nth(1)?;
+    Some(value[..value.find('"')?].to_string())
+}
+
+#[test]
+fn a_reply_gives_a_comment_without_a_paragraph_id_one() {
+    let original = generated("comments");
+    let mut doc = EditingDocument::open(&original).unwrap();
+    edit(&mut doc, reply("2", "Noted."));
+    let out = doc.export().unwrap();
+    assert_valid("reply", &out);
+
+    let before = part(&original, COMMENTS);
+    let after = part(&out, COMMENTS);
+    let id = first_para_id(&after, "2").expect("comment 2 has a paragraph ID");
+    let value = u32::from_str_radix(&id, 16).unwrap();
+    assert!(id.len() == 8 && (1..0x8000_0000).contains(&value), "{id}");
+    let reply_id = first_para_id(&after, "3").unwrap();
+    assert!(
+        ![
+            "10000001".to_string(),
+            "10000002".to_string(),
+            reply_id.clone()
+        ]
+        .contains(&id),
+        "{id} is unique in the part"
+    );
+    // Only that start tag changes before the reply.
+    let tag = r#"<w:comment w:id="2" w:author="Reviewer" w:date="2026-11-14T02:00:00Z" w:initials="R"><w:p>"#;
+    let expected = before.replace(
+        tag,
+        &tag.replace("<w:p>", &format!(r#"<w:p w14:paraId="{id}">"#)),
+    );
+    let end = expected.rfind("</w:comments>").unwrap();
+    assert!(after.starts_with(&expected[..end]), "{after}");
+    assert_eq!(after.matches("w14:textId").count(), 2, "{after}");
+
+    let threads = part(&out, THREADS);
+    assert!(
+        threads.contains(&format!(
+            r#"<w15:commentEx w15:paraId="{reply_id}" w15:paraIdParent="{id}" w15:done="0"/>"#
+        )),
+        "{threads}"
+    );
+    let changed: Vec<String> = entries(&out)
+        .into_iter()
+        .filter(|(name, data)| {
+            entries(&original)
+                .into_iter()
+                .find(|(n, _)| n == name)
+                .is_none_or(|(_, d)| d != *data)
+        })
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(changed, [DOCUMENT, COMMENTS, THREADS]);
+
+    let reopened = Document::open(&out).unwrap();
+    let last = comments(&reopened).pop().unwrap();
+    assert_eq!(
+        last,
+        (
+            "3".into(),
+            "Alice".into(),
+            Some("2".into()),
+            "Noted.".into()
+        )
+    );
+
+    // A part that does not declare `w14` gets a declaration on the tag.
+    let bare = before
+        .replace(
+            r#" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#,
+            "",
+        )
+        .replace(r#"mc:Ignorable="w14 x""#, r#"mc:Ignorable="x""#)
+        .replace(r#" w14:paraId="10000001" w14:textId="77777777""#, "")
+        .replace(r#" w14:paraId="10000002" w14:textId="77777777""#, "");
+    let bare = rewrite(&original, COMMENTS, Some(bare.as_bytes()));
+    let mut doc = EditingDocument::open(&bare).unwrap();
+    edit(&mut doc, reply("0", "Noted."));
+    let out = doc.export().unwrap();
+    assert_valid("undeclared", &out);
+    let after = part(&out, COMMENTS);
+    let id = first_para_id(&after, "0").unwrap();
+    assert!(
+        after.contains(&format!(
+            r#"<w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" w14:paraId="{id}">"#
+        )),
+        "{after}"
+    );
+    let reopened = Document::open(&out).unwrap();
+    assert_eq!(comments(&reopened).pop().unwrap().2, Some("0".into()));
+}
+
+#[test]
+fn a_given_paragraph_id_skips_every_id_in_the_part() {
+    let original = generated("comments");
+    let xml = part(&original, COMMENTS);
+    // `0601A015` is the ID comment 2 gets when nothing else has it.
+    let modeled = xml.replace("10000001", "0601A015");
+    let opaque = xml.replace(
+        "<w:p><w:r><w:t>No paragraph ID here.</w:t></w:r></w:p>",
+        r#"<w:customXml w:element="data" w:uri="urn:review"><w:p w14:paraId="0601A015"><w:r><w:t>Preserved.</w:t></w:r></w:p></w:customXml><w:p><w:r><w:t>No paragraph ID here.</w:t></w:r></w:p>"#,
+    );
+    for (name, xml) in [("modeled", modeled), ("opaque", opaque)] {
+        let bytes = rewrite(&original, COMMENTS, Some(xml.as_bytes()));
+        let mut doc = EditingDocument::open(&bytes).unwrap();
+        edit(&mut doc, reply("2", "Noted."));
+        let out = doc.export().unwrap();
+        assert_valid(name, &out);
+        let after = part(&out, COMMENTS);
+        assert!(
+            after.contains(r#"<w:p w14:paraId="0601A016"><w:r><w:t>No paragraph ID here."#),
+            "{name}: {after}"
+        );
+    }
+}
+
 #[test]
 fn undo_takes_back_a_comment_and_its_parts() {
     for (name, command) in [
         ("simple-paragraphs", None),
         ("comments", Some(reply("0", "Undo me."))),
+        ("comments", Some(reply("2", "Undo me."))),
         ("comments", None),
     ] {
         let original = generated(name);
@@ -401,8 +525,16 @@ fn undo_takes_back_a_comment_and_its_parts() {
 fn comments_that_cannot_be_written_are_refused() {
     let doc = Document::open(&generated("comments")).unwrap();
     let plain = text_node(&doc, "A plain");
-    let err = refused(&doc, reply("2", "Hm."));
-    assert!(err.to_string().contains("no paragraph ID"), "{err}");
+    let empty = part(&generated("comments"), COMMENTS)
+        .replace("<w:p><w:r><w:t>No paragraph ID here.</w:t></w:r></w:p>", "");
+    let empty = Document::open(&rewrite(
+        &generated("comments"),
+        COMMENTS,
+        Some(empty.as_bytes()),
+    ))
+    .unwrap();
+    let err = refused(&empty, reply("2", "Hm."));
+    assert!(err.to_string().contains("no paragraph"), "{err}");
     let err = refused(&doc, reply("9", "Hm."));
     assert!(err.to_string().contains("is not a comment"), "{err}");
     let err = refused(&doc, comment(at(plain, 3), at(plain, 1), "Backwards"));

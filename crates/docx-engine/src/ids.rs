@@ -1,10 +1,11 @@
-//! The numbers Word knows drawings, comments, revisions and lists by: which
-//! ones the opened file already uses, and which free one a new object takes.
+//! The numbers Word knows drawings, comments, revisions, lists and comment
+//! paragraphs by: which ones the opened file already uses, and which free
+//! one a new object takes.
 
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
-use crate::xml::{self, W, WP};
+use crate::xml::{self, W, W14, WP};
 
 /// Word fails to load a file with a drawing ID of 0 or above 2147483646.
 pub(crate) const DRAWING_IDS: RangeInclusive<u32> = 1..=2_147_483_646;
@@ -27,12 +28,20 @@ pub(crate) struct SourceIds {
     pub lists: BTreeSet<u32>,
     /// Abstract numbering IDs, both assigned and referenced.
     pub abstracts: BTreeSet<u32>,
+    /// The comments part's `w14:paraId` values, which are unique in that part.
+    pub comment_paragraphs: BTreeSet<u32>,
 }
 
 impl SourceIds {
     pub fn read(&mut self, part: &roxmltree::Document) {
         let number = |value: Option<&str>| value?.trim().parse::<u32>().ok();
+        let comments = xml::is(part.root_element(), W, "comments");
         for el in part.descendants().filter(|n| n.is_element()) {
+            if comments {
+                let id = el.attribute((W14, "paraId"));
+                let id = id.and_then(|id| u32::from_str_radix(id, 16).ok());
+                self.comment_paragraphs.extend(id);
+            }
             if xml::is(el, WP, "docPr") {
                 self.drawings.extend(number(el.attribute("id")));
             } else if el.tag_name().namespace() == Some(W) {

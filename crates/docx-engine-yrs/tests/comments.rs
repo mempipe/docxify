@@ -187,6 +187,39 @@ fn replies_to_original_comments_and_collapsed_comments_are_exportable() {
     let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
     assert!(b.export().unwrap() == out);
 }
+#[test]
+fn replicas_give_a_comment_without_a_paragraph_id_the_same_one() {
+    let bytes = generated("comments");
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    for (replica, name) in [(&mut a, "Alice"), (&mut b, "Bob")] {
+        replica
+            .apply(&Command::ReplyToComment {
+                comment: "2".into(),
+                text: name.into(),
+                by: by(name),
+                initials: None,
+                id: None,
+            })
+            .unwrap();
+    }
+    sync(&mut a, &mut b);
+    let out = a.export().unwrap();
+    let reopened = Document::open(&out).unwrap();
+    let parents: Vec<Option<String>> = comments(&reopened).into_iter().map(|c| c.1).collect();
+    assert_eq!(
+        parents,
+        [
+            None,
+            Some("0".into()),
+            None,
+            Some("2".into()),
+            Some("2".into())
+        ]
+    );
+    let xml = part(&out, "word/comments.xml");
+    assert_eq!(xml.matches("w14:paraId=").count(), 5, "{xml}");
+}
 
 /// The text between a comment's range marks in the exported main part.
 fn covered(bytes: &[u8]) -> Vec<String> {

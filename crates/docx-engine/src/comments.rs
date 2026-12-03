@@ -12,6 +12,8 @@
 //! export writes once it holds a comment. Comment IDs a command takes are
 //! one above every ID a comment or comment marker has, and paragraph IDs
 //! come from the comment's content alone for deterministic serialization.
+//! A comment from the file that a reply answers, and whose last paragraph
+//! has no ID, gets one from its comment ID.
 
 use std::collections::BTreeMap;
 
@@ -188,18 +190,61 @@ impl Document {
         }
     }
 
-    /// The `w14:paraId` of a comment's last paragraph, which a reply names.
-    pub(crate) fn last_para_id(&self, comment: NodeId) -> Option<&str> {
-        let last = self
-            .n(comment)
+    pub(crate) fn last_paragraph(&self, comment: NodeId) -> Option<NodeId> {
+        self.n(comment)
             .children
             .iter()
             .rev()
-            .find_map(|&c| match &self.n(c).kind {
-                NodeKind::Paragraph(info) => Some(info),
-                _ => None,
-            })?;
-        last.word_para_id.as_deref()
+            .copied()
+            .find(|&c| matches!(self.n(c).kind, NodeKind::Paragraph(_)))
+    }
+
+    /// The `w14:paraId` of a comment's last paragraph, which a reply names.
+    pub(crate) fn last_para_id(&self, comment: NodeId) -> Option<&str> {
+        match &self.n(self.last_paragraph(comment)?).kind {
+            NodeKind::Paragraph(info) => info.word_para_id.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Gives the last paragraph of comment `comment` a `w14:paraId` if it
+    /// has none, so a reply can name it. The ID comes from the comment's ID,
+    /// or the next one no paragraph of the part has, so every replica gives
+    /// the same one.
+    pub(crate) fn give_para_id(&mut self, comment: &str) {
+        let Some(node) = self.find_comment(comment) else {
+            return;
+        };
+        let Some(paragraph) = self.last_paragraph(node) else {
+            return;
+        };
+        if self.last_para_id(node).is_some() {
+            return;
+        }
+        let root = self.stories[self.comments_story().expect("a comment is in the story")].root;
+        let mut taken = self.source_ids.comment_paragraphs.clone();
+        taken.extend(
+            self.descendants(root)
+                .into_iter()
+                .filter_map(|n| match &self.n(n).kind {
+                    NodeKind::Paragraph(info) => info.word_para_id.as_deref(),
+                    _ => None,
+                })
+                .filter_map(|id| u32::from_str_radix(id, 16).ok()),
+        );
+        let mut id = (fnv1a(comment.as_bytes()) as u32) & 0x7FFF_FFFF;
+        while id == 0 || taken.contains(&id) {
+            id = (id + 1) & 0x7FFF_FFFF;
+        }
+        let id = format!("{id:08X}");
+        let head = self.head(paragraph);
+        let name = crate::format::qname(&head);
+        let attribute = self.scope(paragraph).attribute(W14, "w14", "paraId");
+        let head = format!("<{name} {attribute}=\"{id}\"{}", &head[1 + name.len()..]);
+        self.set_head(paragraph, head);
+        if let NodeKind::Paragraph(info) = &mut self.nodes[paragraph.index()].kind {
+            info.word_para_id = Some(id);
+        }
     }
 
     pub(crate) fn find_comment(&self, comment: &str) -> Option<NodeId> {
