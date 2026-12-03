@@ -16,7 +16,7 @@ Storing the ID as a fact would add a second copy of something the reply already 
 
 Proposed: awaiting operator approval.
 
-The ID is the 64-bit FNV-1a hash of the comment's ID, kept to 31 bits. If zero or another paragraph in the comments part has that value, the next value is taken. The taken values are read from the part's source XML and from the engine's own comments. The source XML matters because a paragraph inside content the engine keeps whole, such as a `w:customXml` block, has no node of its own.
+The ID is the 64-bit FNV-1a hash of the comment's ID, kept to 31 bits. If zero or another paragraph in the comments part has that value, the next value is taken. The taken values are the IDs the comments part held when it was opened, and the IDs of the engine's own comments. The engine records the part's IDs when it reads the part at open, as it records the other numbers a file uses. That record includes a paragraph inside content the engine keeps whole, such as a `w:customXml` block, which has no node of its own.
 
 This is the same hash the engine uses for its own comments' paragraph IDs. The comment's ID is unique within the part, so its text, author and date add nothing to the input.
 
@@ -41,5 +41,5 @@ A comment with no paragraph has nothing to give an ID to. A reply to it would ex
 - The same file, `comments_that_cannot_be_written_are_refused`: D3.
 - `crates/docx-engine-yrs/tests/comments.rs`, `replicas_give_a_comment_without_a_paragraph_id_the_same_one`. Two replicas reply to comment 2 at the same time. After sync their exports are byte-identical and both replies thread to comment 2.
 - `crates/docx-engine/tests/codec/comments.rs`, `a_given_paragraph_id_skips_every_id_in_the_part`: the derived value `0601A015` is taken first by a paragraph, then by a paragraph inside a `w:customXml` block. Comment 2 gets `0601A016` both times.
-- The new tests failed before the change. The `customXml` case failed when the taken values came from the tree alone. The D3 test failed with the refusal disabled.
+- The new tests failed before the change. The `customXml` case failed when the taken values came from the engine's nodes alone. The D3 test failed with the refusal disabled.
 - Word 16.109.1 for Mac opened the reply to "Check this wording." in `complex-mixed.docx`. The reply showed in the comment's thread. Word saved a copy that kept `paraIdParent` pointing to the engine's ID. A reply to comment 2 in `comments.docx` kept its thread the same way.
