@@ -245,10 +245,12 @@ async function edits(mode, a, b, runs, wrap) {
     ["a line after a break", hidTo + 3, hidFrom, "↵"],
     ["a paragraph", lead + 8, lead, "¶"],
   ];
+  // What one deletion took from `before`, or null when `after` is not `before` less one stretch.
   const removed = (before, after) => {
+    const cut = before.length - after.length;
     let i = 0;
-    while (before[i] === after[i]) i++;
-    return before.slice(i, i + before.length - after.length);
+    while (i < after.length && before[i] === after[i]) i++;
+    return before.slice(i + cut) === after.slice(i) ? before.slice(i, i + cut) : null;
   };
   for (const tracking of ["", "tracked "]) {
     if (tracking) await a.ev("toggleTracking()");
