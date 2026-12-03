@@ -312,10 +312,12 @@ impl<'a> TableStyle<'a> {
             start,
             end,
         };
+        // Word takes a header row that is also the last row as a header row
+        // only, and a first column that is also the last as the first only.
         let first_row = look.first_row && row < self.header;
-        let last_row = look.last_row && row + 1 == rows;
+        let last_row = look.last_row && row + 1 == rows && !first_row;
         let first_column = look.first_column && start == 0;
-        let last_column = look.last_column && end >= columns;
+        let last_column = look.last_column && end >= columns && !first_column;
         let mut parts = Vec::new();
         if look.row_bands && !first_row && !last_row {
             let from = if look.first_row { self.header } else { 0 };
@@ -486,17 +488,9 @@ fn settle(first: Option<Border>, second: Option<Border>) -> Option<Border> {
 }
 
 /// How a border ranks against another where they meet, by Word's rules: its
-/// weight, then its style's place in the list of border styles, then the
-/// darkness of its colour by three measures in turn.
-fn rank(
-    border: &Border,
-) -> (
-    u32,
-    Reverse<usize>,
-    Reverse<u32>,
-    Reverse<u32>,
-    Reverse<u32>,
-) {
+/// weight, then its style's place in the list of border styles, later
+/// winning, then the darkness of its colour by three measures in turn.
+fn rank(border: &Border) -> (u32, usize, Reverse<u32>, Reverse<u32>, Reverse<u32>) {
     const STYLES: [&str; 25] = [
         "single",
         "thick",
@@ -546,7 +540,7 @@ fn rank(
     let (r, g, b) = (channel(0), channel(2), channel(4));
     (
         weight,
-        Reverse(place.unwrap_or(STYLES.len())),
+        place.map_or(0, |i| i + 1),
         Reverse(r + b + 2 * g),
         Reverse(b + 2 * g),
         Reverse(g),
@@ -1466,14 +1460,23 @@ mod tests {
 
     #[test]
     fn borders_of_equal_weight_settle_the_same_from_either_cell() {
-        let single = border("single", 12, "000000");
-        let double = border("double", 4, "000000");
-        assert_eq!(
-            settle(single.clone(), double.clone()),
-            single,
-            "single comes before double in the list of styles"
+        let later = |a: Option<Border>, b: Option<Border>| {
+            assert_eq!(settle(a.clone(), b.clone()), b);
+            assert_eq!(settle(b.clone(), a), b, "from either cell");
+        };
+        later(
+            border("single", 12, "000000"),
+            border("double", 4, "000000"),
         );
-        assert_eq!(settle(double, single.clone()), single);
+        later(border("single", 12, "000000"), border("thick", 6, "000000"));
+        later(
+            border("dotDotDash", 10, "000000"),
+            border("triple", 9, "000000"),
+        );
+        later(
+            border("single", 1, "000000"),
+            border("dotted", 24, "000000"),
+        );
         let red = border("single", 8, "FF0000");
         let blue = border("single", 8, "0000FF");
         assert_eq!(

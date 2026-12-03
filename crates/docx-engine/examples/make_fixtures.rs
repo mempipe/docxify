@@ -465,12 +465,16 @@ fn hidden_text() -> String {
 fn table_styles() -> Fixture {
     const ALL: &str = r#"w:firstRow="1" w:lastRow="1" w:firstColumn="1" w:lastColumn="1" w:noHBand="0" w:noVBand="0""#;
     const DEFAULT: &str = r#"w:val="04A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="0" w:noVBand="1""#;
-    let table = |style: &str, look: Option<&str>, header_rows: usize| {
+    let shaped = |style: &str,
+                  look: Option<&str>,
+                  header_rows: usize,
+                  rows: usize,
+                  columns: usize| {
         let look = look.map_or(String::new(), |look| format!("<w:tblLook {look}/>"));
-        let rows: String = (1..=5)
+        let rows: String = (1..=rows)
             .map(|r| {
                 let header = if r <= header_rows { "<w:trPr><w:tblHeader/></w:trPr>" } else { "" };
-                let cells: String = (1..=5)
+                let cells: String = (1..=columns)
                     .map(|c| format!(r#"<w:tc><w:tcPr><w:tcW w:w="1700" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>R{r}C{c}</w:t></w:r></w:p></w:tc>"#))
                     .collect();
                 format!("<w:tr>{header}{cells}</w:tr>")
@@ -478,8 +482,11 @@ fn table_styles() -> Fixture {
             .collect();
         format!(
             r#"<w:tbl><w:tblPr><w:tblStyle w:val="{style}"/><w:tblW w:w="0" w:type="auto"/>{look}</w:tblPr><w:tblGrid>{}</w:tblGrid>{rows}</w:tbl>"#,
-            r#"<w:gridCol w:w="1700"/>"#.repeat(5)
+            r#"<w:gridCol w:w="1700"/>"#.repeat(columns)
         )
+    };
+    let table = |style: &str, look: Option<&str>, header_rows: usize| {
+        shaped(style, look, header_rows, 5, 5)
     };
     let body = [
         p("A. Grid Table 4 Accent 1, with Word's default options."),
@@ -508,6 +515,12 @@ fn table_styles() -> Fixture {
         table("Bands", Some(ALL), 0),
         p("M. Corner cells, with only the header row and the last column."),
         table("Corners", Some(r#"w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="1" w:noHBand="1" w:noVBand="1""#), 0),
+        p("N. One row, with every option."),
+        shaped("Parts", Some(ALL), 0, 1, 4),
+        p("O. One row with corner cells, with every option."),
+        shaped("Corners", Some(ALL), 0, 1, 3),
+        p("P. One column, with only the first and last columns."),
+        shaped("Parts", Some(r#"w:firstRow="0" w:lastRow="0" w:firstColumn="1" w:lastColumn="1" w:noHBand="1" w:noVBand="1""#), 0, 3, 1),
         p("After the tables."),
     ]
     .concat();
