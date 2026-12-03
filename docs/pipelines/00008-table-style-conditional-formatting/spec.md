@@ -49,13 +49,13 @@ Word's rule for conflicting cell borders settles the edge. Microsoft documents i
 
 Both cells report the winning border when they share the whole side. A side across several cells keeps the cell's own border, as the top of a cell merged across two columns does. Each of those cells settles its part of the edge with it. The page draws both, so such an edge can show two lines where Word draws one. Settling each part of a merged edge separately would need the page to draw a side in parts.
 
-In table E, Grid Table 1 Light's header row states a bottom border 12 eighths wide. Word drew it in full over the table's 4-eighths inside border below. In table D, List Table 3's first column removes its right border, and the column band beside it states a left border. Word drew the band's border. In `table-layout.docx`, the cell "Own borders" states a `nil` bottom, and Word drew the table's inside border below it. Probe documents in Word checked the rest from either cell, on 2026-12-03 (#36):
+In table E, Grid Table 1 Light's header row states a bottom border 12 eighths wide. Word drew it in full over the table's 4-eighths inside border below. In table D, List Table 3's first column removes its right border, and the column band beside it states a left border. Word drew the band's border. In `table-layout.docx`, the cell "Own borders" states a `nil` bottom, and Word drew the table's inside border below it. Probe documents in Word checked these from either cell, on 2026-12-03 (#36):
 
 - Dotted and dashed borders 24 eighths wide lost to single 8.
 - `triple` 2 beat single 16, and `dotDash` 2 beat single 12.
 - At equal weight and style, red beat blue, magenta beat green, and `000A28` beat `001E00`.
 
-Merged edges follow MS-OE376 and were not seen in Word.
+The weights of the other styles, from `thinThickSmallGap` on, follow MS-OE376 and were not seen in Word. Nor were merged edges.
 
 ### D5 — What a part formats
 
