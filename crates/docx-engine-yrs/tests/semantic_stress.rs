@@ -177,6 +177,7 @@ fn edit(d: &mut Replica, r: &mut u64, author: &str, seed: u64) {
                 bold: (action == 4).then(|| next(r, 2) == 0),
                 italic: (action == 5).then(|| next(r, 2) == 0),
                 underline: (action == 6).then(|| next(r, 2) == 0),
+                hidden: None,
             },
         },
         7 => Command::ReplaceRange {

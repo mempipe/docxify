@@ -1,7 +1,7 @@
 use super::common;
 
 use common::*;
-use docx_engine::{Command, Document, Format, NodeId, NodeKind, Point, Support};
+use docx_engine::{Command, Document, Format, NodeId, NodeKind, Point, Support, Track};
 
 const DOCUMENT: &str = "word/document.xml";
 
@@ -13,6 +13,7 @@ const BOLD: Format = Format {
     bold: Some(true),
     italic: None,
     underline: None,
+    hidden: None,
 };
 
 /// The run that holds `text`, and its effective bold, italic and underline.
@@ -153,6 +154,7 @@ fn properties_go_where_the_schema_orders_them_and_the_rest_keep_their_bytes() {
         bold: Some(true),
         italic: Some(true),
         underline: Some(true),
+        hidden: None,
     };
     edit(
         &mut doc,
@@ -304,6 +306,7 @@ fn every_fixture_formats_ranges_undoes_and_redoes_exactly() {
         bold: Some(true),
         italic: Some(true),
         underline: Some(true),
+        hidden: None,
     };
     let mut formatted = 0;
     for (name, bytes) in all_fixtures() {
@@ -399,6 +402,7 @@ fn a_run_with_a_tracked_formatting_change_is_formatted_whole_and_keeps_it() {
         bold: Some(true),
         italic: Some(true),
         underline: Some(true),
+        hidden: None,
     };
     edit(&mut doc, format_range(at(plain, 0), at(changed, 7), all));
     let changed = text_node(&doc, "changed");
@@ -876,6 +880,7 @@ fn formatting_reads_the_word_attribute_and_keeps_a_comment_beside_a_property() {
         bold: None,
         italic: Some(true),
         underline: None,
+        hidden: None,
     };
     edit(&mut doc, format_range(at(bold, 0), at(bold, 4), italic));
     // The extension's attribute of the same local name decides nothing.
@@ -886,6 +891,7 @@ fn formatting_reads_the_word_attribute_and_keeps_a_comment_beside_a_property() {
         bold: Some(false),
         italic: None,
         underline: None,
+        hidden: None,
     };
     edit(&mut doc, format_range(at(plain, 0), at(plain, 5), unbold));
     assert_eq!(shown(&doc, text_node(&doc, "plain")), (false, false, false));
@@ -1168,5 +1174,303 @@ fn style_commands_use_the_same_default_as_the_picker() {
                 .effective_style,
             Some("Body")
         );
+    }
+}
+
+/// `AB`, hidden bold `secret`, `CD`; then hidden italic `LEAD`, `Visible`.
+fn beside_hidden() -> Vec<u8> {
+    with_body(
+        "<w:p><w:r><w:t>AB</w:t></w:r>\
+         <w:r><w:rPr><w:b/><w:vanish/></w:rPr><w:t>secret</w:t></w:r>\
+         <w:r><w:t>CD</w:t></w:r></w:p>\
+         <w:p><w:r><w:rPr><w:i/><w:vanish/></w:rPr><w:t>LEAD</w:t></w:r>\
+         <w:r><w:t>Visible</w:t></w:r></w:p>",
+    )
+}
+
+fn insert(at: Point, text: &str) -> Command {
+    replace(at, at, text, None)
+}
+
+/// Whether the run holding `needle` is hidden, bold and italic.
+fn hidden_bold_italic(doc: &Document, needle: &str) -> (bool, bool, bool) {
+    let run = doc.node(text_node(doc, needle)).unwrap().parent.unwrap();
+    let props = doc.effective_run_props(run);
+    (
+        props.hidden.unwrap_or(false),
+        props.bold.unwrap_or(false),
+        props.italic.unwrap_or(false),
+    )
+}
+
+#[test]
+fn text_typed_at_a_hidden_runs_edge_is_visible_and_keeps_its_other_formatting() {
+    let bytes = beside_hidden();
+    let cases = [
+        ("after the run", "secret", 6, (false, true, false)),
+        ("at a paragraph's start", "LEAD", 0, (false, false, true)),
+        (
+            "after a run that starts a paragraph",
+            "LEAD",
+            4,
+            (false, false, true),
+        ),
+    ];
+    for (name, needle, offset, shown) in cases {
+        let mut doc = EditingDocument::open(&bytes).unwrap();
+        let text = text_node(&doc, needle);
+        edit(&mut doc, insert(at(text, offset), "Q"));
+        assert_eq!(hidden_bold_italic(&doc, "Q"), shown, "{name}");
+        assert!(hidden_bold_italic(&doc, needle).0, "{name}: {needle}");
+        let reopened = reopen(name, &doc);
+        assert_eq!(
+            hidden_bold_italic(&reopened, "Q"),
+            shown,
+            "{name}: reopened"
+        );
+        assert_editor_undo(name, &bytes, &mut doc);
+    }
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    edit(&mut doc, insert(at(secret, 6), "Q"));
+    let xml = exported(&doc);
+    assert!(
+        xml.contains(r#"<w:r><w:rPr><w:b/></w:rPr><w:t>Q</w:t></w:r>"#),
+        "{xml}"
+    );
+}
+
+#[test]
+fn text_typed_or_replaced_inside_hidden_text_stays_hidden() {
+    let bytes = beside_hidden();
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    edit(&mut doc, insert(at(secret, 3), "Q"));
+    assert_eq!(hidden_bold_italic(&doc, "secQret"), (true, true, false));
+
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    edit(
+        &mut doc,
+        Command::ReplaceRange {
+            from: at(secret, 5),
+            to: at(secret, 6),
+            text: "Q".into(),
+            track: None,
+        },
+    );
+    assert_eq!(hidden_bold_italic(&doc, "secreQ"), (true, true, false));
+}
+
+#[test]
+fn text_typed_beside_text_a_style_hides_turns_hidden_off() {
+    let bytes = generated("simple-paragraphs");
+    let styles = part(&bytes, "word/styles.xml").replace(
+        "</w:styles>",
+        r#"<w:style w:type="character" w:styleId="Secret"><w:name w:val="Secret"/><w:rPr><w:vanish/></w:rPr></w:style></w:styles>"#,
+    );
+    let bytes = rewrite(&bytes, "word/styles.xml", Some(styles.as_bytes()));
+    let body = part(
+        &with_body(
+            r#"<w:p><w:r><w:t>AB</w:t></w:r><w:r><w:rPr><w:rStyle w:val="Secret"/></w:rPr><w:t>secret</w:t></w:r></w:p>"#,
+        ),
+        DOCUMENT,
+    );
+    let bytes = rewrite(&bytes, DOCUMENT, Some(body.as_bytes()));
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    assert!(hidden_bold_italic(&doc, "secret").0);
+    edit(&mut doc, insert(at(secret, 6), "Q"));
+    assert!(!hidden_bold_italic(&doc, "Q").0);
+    let xml = exported(&doc);
+    assert!(
+        xml.contains(
+            r#"<w:r><w:rPr><w:rStyle w:val="Secret"/><w:vanish w:val="0"/></w:rPr><w:t>Q</w:t></w:r>"#
+        ),
+        "{xml}"
+    );
+    assert!(!hidden_bold_italic(&reopen("hidden by a style", &doc), "Q").0);
+    assert_editor_undo("hidden by a style", &bytes, &mut doc);
+}
+
+#[test]
+fn format_range_refuses_hidden() {
+    let bytes = beside_hidden();
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let ab = text_node(&doc, "AB");
+    let hidden = Format {
+        hidden: Some(true),
+        ..Format::default()
+    };
+    let error = doc
+        .run(format_range(at(ab, 0), at(ab, 2), hidden))
+        .expect_err("refused");
+    assert!(error.to_string().contains("show or hide"), "{error}");
+    assert!(!doc.is_dirty());
+}
+
+#[test]
+fn text_typed_at_a_hidden_runs_edge_in_a_plain_text_control_is_visible() {
+    let bytes = with_body(
+        "<w:p><w:sdt><w:sdtPr><w:alias w:val=\"Name\"/><w:text/></w:sdtPr><w:sdtContent>\
+         <w:r><w:t>AB</w:t></w:r>\
+         <w:r><w:rPr><w:vanish/></w:rPr><w:t>secret</w:t></w:r>\
+         <w:r><w:t>CD</w:t></w:r>\
+         </w:sdtContent></w:sdt></w:p>",
+    );
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    edit(&mut doc, insert(at(secret, 6), "Q"));
+    assert!(!hidden_bold_italic(&doc, "Q").0);
+    assert!(hidden_bold_italic(&doc, "secret").0);
+    assert!(!hidden_bold_italic(&reopen("plain-text control", &doc), "Q").0);
+    assert_editor_undo("plain-text control", &bytes, &mut doc);
+}
+
+fn replace(from: Point, to: Point, text: &str, track: Option<Track>) -> Command {
+    Command::ReplaceRange {
+        from,
+        to,
+        text: text.into(),
+        track,
+    }
+}
+
+fn exported(doc: &EditingDocument) -> String {
+    normalized(&part(&doc.export().unwrap(), DOCUMENT))
+}
+
+#[test]
+fn deleting_a_selection_keeps_hidden_text_at_its_start_as_word_does() {
+    let bytes = beside_hidden();
+    // Hidden `secret` and `C`: only `C` goes.
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let (secret, cd) = (text_node(&doc, "secret"), text_node(&doc, "CD"));
+    edit(&mut doc, replace(at(secret, 0), at(cd, 1), "", None));
+    assert!(hidden_bold_italic(&doc, "secret").0);
+    let xml = exported(&doc);
+    assert!(
+        xml.contains("<w:t>secret</w:t>") && !xml.contains(">CD<") && xml.contains(">D<"),
+        "{xml}"
+    );
+    assert_editor_undo("hidden at the start", &bytes, &mut doc);
+
+    // Hidden text alone: nothing goes.
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    let _ = doc.run(replace(at(secret, 0), at(secret, 6), "", None));
+    assert_eq!(
+        doc.export().unwrap(),
+        EditingDocument::open(&bytes).unwrap().export().unwrap()
+    );
+
+    // Visible text first: hidden text inside the selection goes too.
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let (ab, cd) = (text_node(&doc, "AB"), text_node(&doc, "CD"));
+    edit(&mut doc, replace(at(ab, 1), at(cd, 1), "", None));
+    assert!(!exported(&doc).contains("secret"));
+}
+
+#[test]
+fn a_tracked_deletion_skips_hidden_text_at_the_selections_start() {
+    let bytes = beside_hidden();
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let (secret, cd) = (text_node(&doc, "secret"), text_node(&doc, "CD"));
+    let track = Track {
+        author: "A".into(),
+        date: "2026-12-03T00:00:00Z".into(),
+    };
+    edit(&mut doc, replace(at(secret, 0), at(cd, 1), "", Some(track)));
+    let xml = exported(&doc);
+    let deleted = xml.split("<w:del ").skip(1).collect::<String>();
+    assert!(
+        deleted.contains(">C</w:delText>") && !deleted.contains("secret"),
+        "{xml}"
+    );
+}
+
+#[test]
+fn typing_over_a_selection_that_starts_with_hidden_text_keeps_it_and_types_hidden() {
+    let bytes = beside_hidden();
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let (secret, cd) = (text_node(&doc, "secret"), text_node(&doc, "CD"));
+    edit(&mut doc, replace(at(secret, 0), at(cd, 1), "x", None));
+    assert_eq!(hidden_bold_italic(&doc, "secretx"), (true, true, false));
+    assert!(!exported(&doc).contains(">CD<"));
+}
+
+#[test]
+fn units_that_draw_nothing_do_not_split_the_hidden_text_at_a_selections_start() {
+    const HIDDEN: &str = "<w:rPr><w:vanish/></w:rPr>";
+    let hidden = |text: &str| format!("<w:r>{HIDDEN}<w:t>{text}</w:t></w:r>");
+    let track = Track {
+        author: "A".into(),
+        date: "2026-12-03T00:00:00Z".into(),
+    };
+    // Each middle sits between hidden `FIRST` and visible `CD`. The
+    // selection runs from `FIRST` through `C`; every case keeps `FIRST`.
+    let cases = [
+        (
+            "a bookmark around hidden text",
+            format!(
+                "<w:bookmarkStart w:id=\"91\" w:name=\"m\"/>{}<w:bookmarkEnd w:id=\"91\"/>",
+                hidden("SECOND")
+            ),
+            &["SECOND"][..],
+        ),
+        ("an empty run", format!("<w:r/>{}", hidden("SECOND")), &["SECOND"][..]),
+        (
+            "an empty run before a bookmark's end",
+            format!(
+                "<w:bookmarkStart w:id=\"91\" w:name=\"m\"/>{}<w:r/><w:bookmarkEnd w:id=\"91\"/>",
+                hidden("SECOND")
+            ),
+            &["SECOND"][..],
+        ),
+        (
+            "a hidden index entry",
+            format!("<w:r>{HIDDEN}<w:fldChar w:fldCharType=\"begin\"/></w:r><w:r>{HIDDEN}<w:instrText>XE \"term\"</w:instrText></w:r><w:r>{HIDDEN}<w:fldChar w:fldCharType=\"end\"/></w:r>"),
+            &["XE"][..],
+        ),
+        (
+            "a bookmark around visible text",
+            "<w:bookmarkStart w:id=\"91\" w:name=\"m\"/><w:r><w:t>vis</w:t></w:r><w:bookmarkEnd w:id=\"91\"/>".into(),
+            &[][..],
+        ),
+        (
+            "a field after the hidden text",
+            "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>12</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>".into(),
+            &[][..],
+        ),
+    ];
+    for (name, middle, also) in cases {
+        let bytes = with_body(&format!(
+            "<w:p><w:r><w:t>AB</w:t></w:r>{}{middle}<w:r><w:t>CD</w:t></w:r></w:p>",
+            hidden("FIRST")
+        ));
+        for (action, text, track) in [
+            ("delete", "", None),
+            ("tracked delete", "", Some(track.clone())),
+            ("type over", "x", None),
+        ] {
+            // Track Changes cannot delete a complex field, with or without hidden text.
+            if name == "a field after the hidden text" && track.is_some() {
+                continue;
+            }
+            let mut doc = EditingDocument::open(&bytes).unwrap();
+            let (first, cd) = (text_node(&doc, "FIRST"), text_node(&doc, "CD"));
+            if let Err(error) = doc.run(replace(at(first, 0), at(cd, 1), text, track)) {
+                panic!("{name}, {action}: {error}");
+            }
+            let xml = exported(&doc);
+            let kept = xml.split("<w:del ").next().unwrap();
+            for hidden in ["FIRST"].iter().chain(also) {
+                assert!(
+                    kept.contains(&format!(">{hidden}")),
+                    "{name}, {action}: {xml}"
+                );
+            }
+            assert!(!kept.contains(">CD<"), "{name}, {action}: {xml}");
+        }
     }
 }

@@ -6,7 +6,7 @@
 //! names the paragraph of the file it is, or the one a paragraph a replica
 //! added is like. Text states its *basis*: the run of the file it came
 //! with, whose properties are the file's own bytes, known to the engine or
-//! not. Bold, italic and underline are ranges over text.
+//! not. Bold, italic, underline and hidden are ranges over text.
 //!
 //! A document is built from a reading with the engine's building calls
 //! (`Document::arrange` and the makers of loose nodes). A paragraph that
@@ -14,7 +14,7 @@
 //! Runs are an output: a changed paragraph gets a run for each stretch of
 //! text that reads alike.
 //!
-//! In `docx-engine.yrs/19`, a basis names the source run or paragraph, or
+//! In `docx-engine.yrs/20`, a basis names the source run or paragraph, or
 //! the content control whose properties typed text takes.
 //! Source text uses `run/leaf` to carry the original XML leaf as well.
 //! `BARE` (the empty string) requests bare properties. A missing basis is damage. A new paragraph mark is `+` followed by its
@@ -225,12 +225,18 @@ impl Inline {
         }
     }
 
+    /// Plain text is formatted uniformly, but text typed at a hidden run's
+    /// edge stays visible inside it.
     fn plain_text(&mut self, uniform: Format) {
-        match self {
-            Self::Char(c) => c.format = uniform,
-            Self::Object { format, .. } | Self::Source { format, .. } => *format = uniform,
-            _ => {}
-        }
+        let format = match self {
+            Self::Char(c) => &mut c.format,
+            Self::Object { format, .. } | Self::Source { format, .. } => format,
+            _ => return,
+        };
+        *format = Format {
+            hidden: format.hidden,
+            ..uniform
+        };
     }
 
     fn basis(&self) -> Option<NodeId> {
@@ -627,6 +633,7 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
         bold: set(BOLD),
         italic: set(ITALIC),
         underline: set(UNDERLINE),
+        hidden: set(HIDDEN),
     };
     match &unit.content {
         Content::Char(c) => {
@@ -696,6 +703,7 @@ fn plain_format(unit: &Unit) -> Format {
         bold: property(PLAIN_BOLD),
         italic: property(PLAIN_ITALIC),
         underline: property(PLAIN_UNDERLINE),
+        hidden: None,
     }
 }
 
@@ -1184,11 +1192,7 @@ impl View {
             && matches!(node.kind, NodeKind::ContentControl { .. })
             && doc.paragraph_of(id).is_some()
             && (node.kind.showing_placeholder()
-                || doc.descendant_ids(id).all(|id| match &doc.n(id).kind {
-                    NodeKind::Run(_) | NodeKind::Marker { .. } => true,
-                    NodeKind::Text { text } => text.is_empty(),
-                    _ => false,
-                }))
+                || doc.descendant_ids(id).all(|id| draws_nothing(doc, id)))
     }
 
     /// The control value or sequence of block paragraphs replaced by a text fill.
@@ -1866,6 +1870,32 @@ impl Editor {
         true
     }
 }
+
+/// Empty runs and range markers supply formatting and anchors, but nothing a
+/// reader sees.
+fn draws_nothing(doc: &Document, id: NodeId) -> bool {
+    match &doc.n(id).kind {
+        NodeKind::Run(_) => doc.descendant_ids(id).all(|id| draws_nothing(doc, id)),
+        NodeKind::Marker { .. } => true,
+        NodeKind::Text { text } => text.is_empty(),
+        _ => false,
+    }
+}
+
+/// Whether an inline is hidden, by what it states or else by its source run.
+fn is_hidden(base: &Document, inline: &Inline) -> bool {
+    inline.format().hidden.unwrap_or_else(|| {
+        // A run kept whole, such as a field's instruction, has its paragraph as basis.
+        let run = match inline {
+            Inline::Source { node, .. } if matches!(base.n(*node).kind, NodeKind::Run(_)) => {
+                Some(*node)
+            }
+            _ => inline.basis(),
+        };
+        run.is_some_and(|run| base.effective_run_props(run).hidden == Some(true))
+    })
+}
+
 fn value(set: Option<bool>) -> Option<&'static str> {
     set.map(|on| if on { "1" } else { "0" })
 }
@@ -2304,6 +2334,49 @@ impl Working {
         Ok(split_at)
     }
 
+    /// Word keeps hidden text at the start of a selection it deletes or types over.
+    fn past_hidden(&mut self, range: std::ops::Range<usize>) -> Result<usize, SessionError> {
+        if range.is_empty() {
+            return Ok(range.start);
+        }
+        let units = self.positions.reading()?;
+        let unit = |at: usize| {
+            units
+                .get(at)
+                .map(inline_of)
+                .transpose()
+                .map(Option::flatten)
+        };
+        // Units that draw nothing do not split the hidden text a reader sees as one.
+        let mut kept = range.start;
+        let mut at = range.start;
+        while at < range.end {
+            match unit(at)? {
+                Some(inline) if is_hidden(&self.base, &inline) => kept = at + 1,
+                Some(Inline::Source { node, .. }) if draws_nothing(&self.base, node) => {}
+                _ => break,
+            }
+            at += 1;
+        }
+        // An end marker closes a pair the kept text opened, or one the range
+        // already splits; a start marker opens into what is deleted. Empty
+        // runs before an end marker go with it.
+        let mut at = kept;
+        while kept > range.start && at < range.end {
+            match unit(at)? {
+                Some(Inline::Source { node, .. }) => match &self.base.n(node).kind {
+                    NodeKind::Marker { element, .. } if element.ends_with("End") => kept = at + 1,
+                    NodeKind::Marker { .. } => break,
+                    _ if draws_nothing(&self.base, node) => {}
+                    _ => break,
+                },
+                _ => break,
+            }
+            at += 1;
+        }
+        Ok(kept)
+    }
+
     fn replace(
         &mut self,
         command: &'static str,
@@ -2412,7 +2485,17 @@ impl Working {
             Some(Inline::Char(c)) if named_source.is_none() => c.source_text,
             _ => empty_leaf,
         };
-        let (basis, format) = if let Some(node) = named_source {
+        let hidden_at = |i: Option<usize>| -> Result<bool, SessionError> {
+            let inline = i.and_then(|i| units.get(i)).map(inline_of).transpose()?;
+            Ok(inline.flatten().is_some_and(|c| is_hidden(&self.base, &c)))
+        };
+        // Word shows text typed at a hidden run's edge and keeps its other
+        // formatting. Text typed between two hidden characters stays hidden.
+        let shown = len == 0
+            && named_source.is_none()
+            && char.as_ref().is_some_and(|c| is_hidden(&self.base, c))
+            && !(hidden_at(at.checked_sub(1))? && hidden_at(Some(at))?);
+        let (basis, mut format) = if let Some(node) = named_source {
             (Some(node), Format::default())
         } else {
             match (char, like) {
@@ -2420,6 +2503,9 @@ impl Working {
                 (None, like) => (like, Format::default()),
             }
         };
+        if shown {
+            format.hidden = Some(false);
+        }
         let text_basis = basis
             .map(|id| source_text.map_or_else(|| id.to_string(), |leaf| format!("{id}/{leaf}")))
             .unwrap_or_else(|| BARE.to_owned());
@@ -2488,6 +2574,7 @@ impl Working {
             (BOLD, value(format.bold)),
             (ITALIC, value(format.italic)),
             (UNDERLINE, value(format.underline)),
+            (HIDDEN, value(format.hidden)),
             (INSERTION, revision.as_deref()),
         ];
         // The new content goes in before the old comes out, so it lands
@@ -2638,6 +2725,7 @@ impl Working {
                 (BOLD, value(format.bold)),
                 (ITALIC, value(format.italic)),
                 (UNDERLINE, value(format.underline)),
+                (HIDDEN, value(format.hidden)),
             ],
         )?;
         Ok(())
@@ -2882,6 +2970,13 @@ impl Working {
                     (pos, pos, None)
                 } else {
                     self.replacement_span(from, to, track.is_some())?
+                };
+                // Text typed over hidden text alone replaces it, as D5 records.
+                let past = self.past_hidden(from..to)?;
+                let from = if past == to && !text.is_empty() {
+                    from
+                } else {
+                    past
                 };
                 self.replace(
                     command.name(),
@@ -3262,6 +3357,9 @@ impl Working {
                 self.paragraph_values(values)?;
             }
             Command::FormatRange { from, to, format } => {
+                if format.hidden.is_some() {
+                    return Err(unsupported("cannot show or hide text"));
+                }
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
                 let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;

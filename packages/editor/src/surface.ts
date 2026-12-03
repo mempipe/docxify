@@ -84,6 +84,9 @@ const MOVES: Record<string, "up" | "down" | "home" | "end" | "pageup" | "pagedow
   PageUp: "pageup",
   PageDown: "pagedown",
 };
+/** Word puts the caret at a line's start before hidden text that opens the line. */
+const lineStart = (doc: PMNode, from: number) => pastHidden(doc, from, -1);
+
 const mac = typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform);
 const words = new Intl.Segmenter(undefined, { granularity: "word" });
 
@@ -980,7 +983,7 @@ export class Surface {
     const goal = this.goal?.at === head ? this.goal.x : f.x + caretX(f.line, head - start, this.measurer);
     let target: number;
     let bias: Bias = 1;
-    if (move === "home") target = placed.from;
+    if (move === "home") target = lineStart(doc, placed.from);
     else if (move === "end") {
       target = placed.to;
       bias = -1;
@@ -990,6 +993,7 @@ export class Surface {
       else {
         const at = offsetAt(next.fragment.line, goal - next.fragment.x, this.measurer);
         target = next.fragment.paragraph.start! + at.offset;
+        if (target === next.from) target = lineStart(doc, target);
         bias = at.bias;
         this.page = next.page;
       }

@@ -22,7 +22,7 @@ pub(super) const LINK: &str = "link";
 pub(super) const UNLINKED: &str = "";
 
 /// Shared editing state understood by the reader and writer.
-pub const FORMAT: &str = "docx-engine.yrs/19";
+pub const FORMAT: &str = "docx-engine.yrs/20";
 pub(super) const MEDIA: &str = "media/";
 pub(crate) const CONTROL_START: &str = "sdt-start";
 pub(crate) const CONTROL_END: &str = "sdt-end";
@@ -44,3 +44,4 @@ pub(super) const BARE: &str = "";
 pub(super) const BOLD: &str = "b";
 pub(super) const ITALIC: &str = "i";
 pub(super) const UNDERLINE: &str = "u";
+pub(super) const HIDDEN: &str = "h";

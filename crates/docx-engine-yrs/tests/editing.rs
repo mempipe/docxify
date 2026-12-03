@@ -570,6 +570,7 @@ fn bold_italic_and_underline_show_what_the_commands_show() {
         bold,
         italic,
         underline,
+        hidden: None,
     };
     let range = |from: usize, to: usize, format: Format| -> Step {
         Box::new(move |d| Command::FormatRange {
@@ -1518,4 +1519,40 @@ fn tracking_a_range_keeps_its_bookmark_without_an_invisible_undo_step() {
         assert_eq!(replica.undo().unwrap(), !inside.is_empty());
         assert_eq!(replica.export().unwrap(), before);
     }
+}
+
+/// Text typed after hidden text is shown on every replica, including one
+/// that joins from the saved state.
+#[test]
+fn replicas_show_text_typed_after_hidden_text() {
+    let file = common::with_body(
+        "<w:p><w:r><w:t>AB</w:t></w:r>\
+         <w:r><w:rPr><w:b/><w:vanish/></w:rPr><w:t>secret</w:t></w:r>\
+         <w:r><w:t>CD</w:t></w:r></w:p>",
+    );
+    let mut alice = Replica::seed(1, &file).unwrap();
+    let mut bob = Replica::join(2, &file, &alice.save()).unwrap();
+    let secret = node(alice.view().unwrap(), "secret");
+    let at = Point::Text {
+        node: secret,
+        offset: 6,
+    };
+    alice
+        .apply(&Command::ReplaceRange {
+            from: at,
+            to: at,
+            text: "Q".into(),
+            track: None,
+        })
+        .unwrap();
+    sync(&mut alice, &mut bob);
+    let mut carol = Replica::join(3, &file, &alice.save()).unwrap();
+    for replica in [&mut alice, &mut bob, &mut carol] {
+        let view = replica.view().unwrap();
+        let run = view.node(node(view, "Q")).unwrap().parent.unwrap();
+        let props = view.effective_run_props(run);
+        assert_eq!((props.hidden, props.bold), (None, Some(true)));
+    }
+    let exported = alice.export().unwrap();
+    assert!(exported == bob.export().unwrap() && exported == carol.export().unwrap());
 }

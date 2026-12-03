@@ -333,6 +333,12 @@ export function hiddenArrow(state: EditorState, step: -1 | 1): { skip: number } 
   return stop === landing ? null : { stop };
 }
 
+/** Whether Backspace (`back`) or Delete at the caret would erase hidden text, which Word leaves as it is. */
+export function erasesHidden(state: EditorState, back: boolean): boolean {
+  const { $head, empty } = state.selection;
+  return empty && isHidden(back ? $head.nodeBefore : $head.nodeAfter);
+}
+
 function rangePoints($from: ResolvedPos, $to: ResolvedPos): [Point | null, Point | null] {
   const from = pointAt($from, $from.pos !== $to.pos);
   return [from, $from.pos === $to.pos ? from : pointAt($to)];
@@ -1053,7 +1059,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
    * Replaces a range of `before`, the view it is in, with `text`, tracked as
    * the session's author: what they inserted is removed, anything else is
    * marked deleted, and the text is marked inserted. The caret goes before
-   * the range for Backspace, and otherwise after what replaced it.
+   * the range for Backspace, past the hidden text the range kept at its
+   * start, and otherwise after what replaced it.
    */
   const track = (before: PMNode, { from, to, at }: Span, text: string, back = false) => {
     const author = session.tracking!;
@@ -1068,7 +1075,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return;
     }
     session.record(editor);
-    const pos = back ? at[0] : replacementEnd(command, $from, $to, view.state.doc);
+    const pos = back ? pastHidden(before, at[0], 1) : replacementEnd(command, $from, $to, view.state.doc);
     placeCaret(pos);
   };
 
@@ -1100,6 +1107,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
           pos += forward ? node.nodeSize : -node.nodeSize;
           continue;
         }
+        if (isHidden(node)) return true;
         if (node?.isText) {
           if (pos !== from) view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos)));
           return false;
@@ -1168,6 +1176,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const inside = $head.parent.type === schema.nodes.inline_control;
     const adjacent = forward ? $head.nodeAfter : $head.nodeBefore;
     if (inside && adjacent?.isText) {
+      if (isHidden(adjacent)) return true;
       const value = $head.parent.textBetween(0, $head.parent.content.size, undefined, "￼");
       const cluster = graphemes.segment(value).containing($head.parentOffset - (forward ? 0 : 1))!;
       const edge = $head.start() + cluster.index + (forward ? cluster.segment.length : 0);
@@ -1395,6 +1404,10 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
           return true;
         }
         if (!event.cancelable || event.isComposing || view.composing) return false;
+        if ((inputType === "deleteContentBackward" || inputType === "deleteContentForward") && erasesHidden(view.state, inputType === "deleteContentBackward")) {
+          event.preventDefault();
+          return true;
+        }
 
         const selection = view.state.selection;
         let { from, to } = selection;

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
-import { changedRange, clipboardContent, copiedText, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, textChange } from "./editor.ts";
+import { changedRange, clipboardContent, copiedText, erasesHidden, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, textChange } from "./editor.ts";
 import { buildDoc, schema } from "./model.ts";
 import type { InspectNode, NodeId, Point } from "./types.ts";
 
@@ -160,6 +160,24 @@ test("arrow keys give hidden text no caret stop, and stop before it, as Word doe
   // Word does not move past hidden text that ends the story.
   assert.deepEqual(arrow(21, 1), { stop: 21 });
   assert.deepEqual(arrow(22, 1), { stop: 21 });
+});
+
+test("Delete and Backspace beside hidden text erase nothing, as in Word", () => {
+  const hidden = schema.marks.run.create({ info: { effective: { hidden: true } } });
+  const text = (value: string, id: string, ...marks: Mark[]) => schema.text(value, [schema.marks.leaf.create({ id }), ...marks]);
+  // Positions: AB 1-3, secret 3-9, CD 9-11.
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", { id: "n1", info: {} }, [text("AB", "n2"), text("secret", "n3", hidden), text("CD", "n4")]),
+  ]);
+  const erases = (from: number, to: number, back: boolean) =>
+    erasesHidden(EditorState.create({ doc, selection: TextSelection.create(doc, from, to) }), back);
+  assert.equal(erases(3, 3, false), true);
+  assert.equal(erases(9, 9, true), true);
+  assert.equal(erases(3, 3, true), false);
+  assert.equal(erases(9, 9, false), false);
+  assert.equal(erases(6, 6, true), true);
+  // A selection is left to the deletion path, where the engine keeps hidden text at its start.
+  assert.equal(erases(2, 10, true), false);
 });
 
 test("each reason the reader reports is told to the person once, in plain words", () => {

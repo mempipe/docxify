@@ -8,7 +8,7 @@ This answers "Decide whether the arrow keys should step over a hidden run in one
 - ArrowLeft that would land just after a hidden run stops before the run instead.
 - Shift with either key extends the selection to the same stops.
 
-The caret stops before hidden text because typing there stays visible, except at a paragraph's start. Typing just after a hidden run joins that run, so the typed text is hidden too. In Chrome, typing `Q` after the first hidden run of `fixtures/generated/hidden-text.docx` stored `HIDDENQ` as hidden text.
+Text typed on either side of a hidden run is visible, since [pipeline 00010](../00010-edits-beside-hidden-text/spec.md). When this decision was made, only the stop before the run kept typed text visible. Typing just after a hidden run joined that run: in Chrome, typing `Q` after the first hidden run of `fixtures/generated/hidden-text.docx` stored `HIDDENQ` as hidden text.
 
 Word 16.109.1 for Mac, with hidden text not shown, was driven by real key presses through System Events. Positions are Word's character offsets.
 
@@ -31,8 +31,6 @@ A caret placed at the end of a line, as End or a click does, stays at that line'
 
 ## Limits
 
-- A click can still put the caret just after a hidden run, where typing becomes hidden. A click a little right of the run's edge in `hidden-text.docx` did this. Word kept text typed at that position visible. This is [issue #17](https://github.com/mempipe/docxify/issues/17).
-- Home, and Up or Down into a line's first column, can put the caret just after a hidden run that starts the line. Typing there becomes hidden. It is tracked in [issue #17](https://github.com/mempipe/docxify/issues/17#issuecomment-7341168019).
-- Typing at a paragraph's start before a hidden run joins that run, so the typed text is hidden. Word 16.109.1 for Mac kept a `z` typed before hidden `LEAD` visible. It is tracked in [issue #17](https://github.com/mempipe/docxify/issues/17#issuecomment-7341168019).
-- Delete and Backspace beside a hidden run are [issue #9](https://github.com/mempipe/docxify/issues/9). In Word 16.109.1 for Mac, Delete just before hidden `secret` changed nothing.
-- ArrowLeft from just after a hidden run crosses it and then moves as the browser does. If one visible character separates two hidden runs, the caret can stop after the earlier run. It is tracked in [issue #17](https://github.com/mempipe/docxify/issues/17#issuecomment-7341168019).
+- A click into a line's first column can put the caret just after a hidden run. Home, Up and Down stop before it since [pipeline 00010](../00010-edits-beside-hidden-text/spec.md)'s D4. Text typed on either side is visible, as in Word.
+- ArrowLeft from just after a hidden run crosses it and then moves as the browser does. If one visible character separates two hidden runs, the caret can stop after the earlier run. Text typed there is visible since pipeline 00010.
+- Delete and Backspace beside a hidden run change nothing since pipeline 00010, as in Word.

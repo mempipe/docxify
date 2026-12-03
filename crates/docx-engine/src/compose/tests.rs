@@ -240,6 +240,7 @@ fn a_loose_paragraph_and_a_formatted_run_are_built_without_a_command() {
         bold: Some(false),
         italic: Some(true),
         underline: None,
+        hidden: None,
     };
     doc.format_run(run, off).unwrap();
 

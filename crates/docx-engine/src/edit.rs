@@ -34,8 +34,7 @@ pub enum Point {
     End { end: NodeId },
 }
 
-/// Character formatting a range can be given. `None` leaves a property as
-/// it is.
+/// Character formatting of text. `None` leaves a property as it is.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Format {
@@ -46,6 +45,10 @@ pub struct Format {
     /// A single underline, or none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
+    /// Whether text is hidden. The engine states it to show text typed at a
+    /// hidden run's edge, as Word does. `FormatRange` refuses it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
 }
 
 /// Who makes a tracked change, and when: Word's author name, and a time as
