@@ -2320,6 +2320,19 @@ impl Working {
         Ok(split_at)
     }
 
+    /// Word keeps hidden text at the start of a selection it deletes or types over.
+    fn past_hidden(&mut self, range: std::ops::Range<usize>) -> Result<usize, SessionError> {
+        let units = self.positions.reading()?;
+        let mut at = range.start;
+        while at < range.end {
+            match units.get(at).map(inline_of).transpose()?.flatten() {
+                Some(inline) if is_hidden(&self.base, &inline) => at += 1,
+                _ => break,
+            }
+        }
+        Ok(at)
+    }
+
     fn replace(
         &mut self,
         command: &'static str,
@@ -2913,6 +2926,13 @@ impl Working {
                     (pos, pos, None)
                 } else {
                     self.replacement_span(from, to, track.is_some())?
+                };
+                // Text typed over hidden text alone replaces it, as D2 records.
+                let past = self.past_hidden(from..to)?;
+                let from = if past == to && !text.is_empty() {
+                    from
+                } else {
+                    past
                 };
                 self.replace(
                     command.name(),

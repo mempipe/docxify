@@ -1,7 +1,7 @@
 use super::common;
 
 use common::*;
-use docx_engine::{Command, Document, Format, NodeId, NodeKind, Point, Support};
+use docx_engine::{Command, Document, Format, NodeId, NodeKind, Point, Support, Track};
 
 const DOCUMENT: &str = "word/document.xml";
 
@@ -1330,4 +1330,76 @@ fn text_typed_at_a_hidden_runs_edge_in_a_plain_text_control_is_visible() {
     assert!(hidden_bold_italic(&doc, "secret").0);
     assert!(!hidden_bold_italic(&reopen("plain-text control", &doc), "Q").0);
     assert_editor_undo("plain-text control", &bytes, &mut doc);
+}
+
+fn replace(from: Point, to: Point, text: &str, track: Option<Track>) -> Command {
+    Command::ReplaceRange {
+        from,
+        to,
+        text: text.into(),
+        track,
+    }
+}
+
+fn exported(doc: &EditingDocument) -> String {
+    normalized(&part(&doc.export().unwrap(), DOCUMENT))
+}
+
+#[test]
+fn deleting_a_selection_keeps_hidden_text_at_its_start_as_word_does() {
+    let bytes = beside_hidden();
+    // Hidden `secret` and `C`: only `C` goes.
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let (secret, cd) = (text_node(&doc, "secret"), text_node(&doc, "CD"));
+    edit(&mut doc, replace(at(secret, 0), at(cd, 1), "", None));
+    assert!(hidden_bold_italic(&doc, "secret").0);
+    let xml = exported(&doc);
+    assert!(
+        xml.contains("<w:t>secret</w:t>") && !xml.contains(">CD<") && xml.contains(">D<"),
+        "{xml}"
+    );
+    assert_editor_undo("hidden at the start", &bytes, &mut doc);
+
+    // Hidden text alone: nothing goes.
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    let _ = doc.run(replace(at(secret, 0), at(secret, 6), "", None));
+    assert_eq!(
+        doc.export().unwrap(),
+        EditingDocument::open(&bytes).unwrap().export().unwrap()
+    );
+
+    // Visible text first: hidden text inside the selection goes too.
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let (ab, cd) = (text_node(&doc, "AB"), text_node(&doc, "CD"));
+    edit(&mut doc, replace(at(ab, 1), at(cd, 1), "", None));
+    assert!(!exported(&doc).contains("secret"));
+}
+
+#[test]
+fn a_tracked_deletion_skips_hidden_text_at_the_selections_start() {
+    let bytes = beside_hidden();
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let (secret, cd) = (text_node(&doc, "secret"), text_node(&doc, "CD"));
+    let track = Track {
+        author: "A".into(),
+        date: "2026-12-03T00:00:00Z".into(),
+    };
+    edit(&mut doc, replace(at(secret, 0), at(cd, 1), "", Some(track)));
+    let xml = exported(&doc);
+    let deleted = xml.split("<w:del ").skip(1).collect::<String>();
+    assert!(
+        deleted.contains(">C</w:delText>") && !deleted.contains("secret"),
+        "{xml}"
+    );
+}
+
+#[test]
+fn typing_over_a_selection_that_starts_with_hidden_text_keeps_it_and_types_hidden() {
+    let bytes = beside_hidden();
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let (secret, cd) = (text_node(&doc, "secret"), text_node(&doc, "CD"));
+    edit(&mut doc, replace(at(secret, 0), at(cd, 1), "x", None));
+    assert_eq!(hidden_bold_italic(&doc, "secretx"), (true, true, false));
+    assert!(!exported(&doc).contains(">CD<"));
 }

@@ -25,6 +25,22 @@ export const helpers = `(() => {
     });
     return out;
   };
+  // Hidden characters in the view, and in the export outside tracked deletions.
+  window.hiddenCount = () => {
+    let view = 0;
+    pm().state.doc.descendants((n) => { if (n.isText && n.marks.some((m) => m.attrs.info?.effective?.hidden)) view += n.text.length; });
+    const re = docxDemo.engine.open(docxDemo.session.replica.export());
+    let exported = 0;
+    const walk = (n, hidden, deleted) => {
+      if (n.type === "run") hidden = !!n.effective?.hidden;
+      if (n.type === "deletion" || n.deletion) deleted = true;
+      if (n.type === "text" && hidden && !deleted) exported += [...n.text].length;
+      n.children?.forEach((c) => walk(c, hidden, deleted));
+    };
+    re.inspect().stories.forEach((s) => walk(s, false, false));
+    re.free();
+    return { view, exported };
+  };
   // The document's text, with "¶" between paragraphs and "↵" for a break.
   window.flat = () => pm().state.doc.textBetween(0, pm().state.doc.content.size, "¶", "↵");
   window.controlRun = () => {
@@ -269,6 +285,21 @@ async function edits(mode, a, b, runs, wrap) {
       await a.ev('key("z", { metaKey: true })');
       await a.paint();
       check(`${mode} ${tracking}undo restores it`, (await a.digest()) === original);
+
+      // Word keeps hidden text at the start of a selection it deletes or types over.
+      const hidden = await a.ev("hiddenCount()");
+      for (const [action, run] of [["Backspace", () => press(a, "Backspace")], ["typing", () => a.send("Input.insertText", { text: "x" })]]) {
+        await a.ev(`select(${from}, ${from})`);
+        await press(a, "Home", 8);
+        await run();
+        await a.paint();
+        const kept = await a.ev("hiddenCount()");
+        const want = action === "typing" ? { view: hidden.view + 1, exported: hidden.exported + 1 } : hidden;
+        check(`${mode} ${tracking}Shift+Home on ${label} that hidden text opens, then ${action}, keeps the hidden text`, same(kept, want) && (await a.digest()) !== original, { kept, want });
+        await a.ev('key("z", { metaKey: true })');
+        await a.paint();
+        check(`${mode} ${tracking}undo restores it`, (await a.digest()) === original);
+      }
     }
     if (tracking) await a.ev("toggleTracking()");
   }
