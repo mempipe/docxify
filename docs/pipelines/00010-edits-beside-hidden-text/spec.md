@@ -6,7 +6,7 @@ With nothing selected, Delete just before a hidden run and Backspace just after 
 
 Word does the same. With visible `AB`, hidden `secret` and visible `CD`, Word changed nothing for Delete just before `secret` or Backspace just after it, with Track Changes on and off. The same keys beside visible text deleted a character, so the keys reached Word.
 
-The same holds inside a text control. A selection that includes hidden text is deleted as before. Visible text keeps the browser's native deletion, so its character boundaries are unchanged.
+The same holds inside a text control. A selection that includes hidden text is deleted as before, except hidden text at its start, which D5 keeps. Visible text keeps the browser's native deletion, so its character boundaries are unchanged.
 
 ### D2 — Text inserted at a hidden run's edge is visible
 
@@ -38,7 +38,7 @@ This settles where the caret goes at the visible start of a line or paragraph th
 
 - Home puts the caret before hidden text that opens its line. So does Up or Down when it lands at a line's start. The caret is drawn at the start of that line.
 - Backspace there deletes what ends the line above: it joins the paragraph to the one above, or deletes the line break or the space before the line. At the start of a text control, the first Backspace leaves the control, as it does without hidden text, and the next one deletes.
-- Shift with these keys extends the selection to the same stop, as Shift with the arrows does (00007 D1). So Shift+Home on a line that hidden text opens selects that hidden text, as it does in Word. Deleting that selection deletes the hidden text too, which Word does not do (see Limits).
+- Shift with these keys extends the selection to the same stop, as Shift with the arrows does (00007 D1). So Shift+Home on a line that hidden text opens selects that hidden text, as it does in Word. Deleting that selection keeps the hidden text, as D5 says.
 - D1 is unchanged. With the caret just after hidden text, Backspace does nothing, in Word too.
 - A click is unchanged, as D2 says. So is Up or Down that lands inside a line.
 
@@ -55,17 +55,31 @@ Word does the same, with Track Changes off and on. The Word version was not reco
 - Up and Down into those lines also landed before the hidden text. This rests on one complete run per case, because later runs lost every key press.
 - Where a click at a line's start lands was not checked.
 
+### D5 — A selection keeps the hidden text at its start
+
+`ReplaceRange` with a non-empty range leaves the hidden characters at the range's start in place, and replaces the rest. The rule is in the engine, so Delete, Backspace, cut and typing over a selection all follow it, as do API callers, Track Changes and shared editing.
+
+- Hidden text in the middle or at the end of the range is deleted as before.
+- A range that holds only hidden text deletes nothing.
+- Text typed over the range takes its formatting as D2 says for a replacement. After hidden text, the typed text is hidden.
+- Typing over a range that holds only hidden text replaces it, as before.
+
+This amends D1's "A selection that includes hidden text is deleted as before." The operator chose to follow Word on 2026-12-03.
+
+Word does the same, with hidden text not shown and Track Changes off and on. The Word version was not recorded.
+
+- Shift+Home from inside `Visible`, then Backspace, deleted `Vis` and kept hidden `LEAD`. The same held after a break and at a line wrap.
+- Selecting hidden `secret` and `C`, then Backspace or Delete, deleted only `C`. Selecting `secret` alone deleted nothing.
+- Selecting `B`, `secret` and `C`, or `B` and `secret`, deleted all of it.
+- Typing `x` over hidden `secret` and `C` kept `secret`, and the `x` was hidden.
+
 ## Limits
 
 - A line break, tab or picture inserted with `InsertInline` at a hidden run's edge still takes the run's hidden property. Shift+Enter in the editor inserts a break this way. A line break in `ReplaceRange` text follows D2.
 - Word-deleting keys, such as Option+Backspace, still let the browser choose the range, which can include hidden text. Word was not checked for them.
 - A click at a line's start can still put the caret just after hidden text that opens the line, and Backspace there does nothing. Word was not checked for clicks.
 - Up or Down that lands inside a line just after hidden text leaves the caret there. Word was not checked for this.
-- Deleting a selection that starts with hidden text deletes that hidden text. Word keeps it. With hidden text not shown, Word kept hidden text at a selection's start and deleted hidden text in its middle or at its end, with Track Changes off and on:
-  - Shift+Home from inside `Visible`, then Backspace, deleted `Vis` and kept hidden `LEAD`. The same held after a break and at a line wrap.
-  - Selecting hidden `secret` and `C`, then Backspace or Delete, deleted only `C`. Selecting `secret` alone deleted nothing.
-  - Selecting `B`, `secret` and `C`, or `B` and `secret`, deleted all of it.
-  - Typing `x` over hidden `secret` and `C` kept `secret`, and the `x` was hidden.
+- Typing over a selection that holds only hidden text replaces it, and the typed text is hidden, as D2 records. Word was not checked for this.
 - Word was not checked for Shift+Up or Shift+Down on a line that hidden text opens.
 - The engine reads whether a source run is hidden from the paragraph style the file gives it. Suppose `SetParagraphStyle` gives a paragraph a style that hides text. Text typed just after a run that the new style hides then stays hidden. Few documents have a paragraph style that hides text, and undo recovers the typed text. Typing already builds the current view. A fix needs the source run's properties under its paragraph's current style. Whether the view's rebuilt paragraph still resolves the source run was not checked.
 
@@ -76,6 +90,7 @@ Word does the same, with Track Changes off and on. The Word version was not reco
   - `text_typed_or_replaced_inside_hidden_text_stays_hidden`: typing inside `secret`, and replacing its last character, stay hidden.
   - `text_typed_beside_text_a_style_hides_turns_hidden_off`: after a run hidden by a character style, `Q` exports with `<w:vanish w:val="0"/>`.
   - `format_range_refuses_hidden`.
+  - `deleting_a_selection_keeps_hidden_text_at_its_start_as_word_does`, `a_tracked_deletion_skips_hidden_text_at_the_selections_start` and `typing_over_a_selection_that_starts_with_hidden_text_keeps_it_and_types_hidden` (D5). Each failed before D5.
   - `text_typed_at_a_hidden_runs_edge_in_a_plain_text_control_is_visible`: a plain-text control's uniform formatting keeps the typed text's visibility.
 - `crates/docx-engine/tests/codec/revisions.rs`, `tracked_text_typed_after_hidden_text_is_a_visible_insertion`: the tracked `Q` is one `w:ins` holding a bold run without `w:vanish`.
 - `crates/docx-engine-yrs/tests/editing.rs`, `replicas_show_text_typed_after_hidden_text`: two synced replicas and a third that joins from the saved state show the same visible bold `Q` and export the same bytes.
@@ -90,6 +105,7 @@ Word does the same, with Track Changes off and on. The Word version was not reco
     - at the start of the paragraph that hidden `LEAD` opens;
     - with Track Changes on, just after the run.
   - D4: Home on a wrapped line, on a line after a break and on a paragraph that hidden text opens puts the caret before the hidden text, drawn on that line. With Track Changes off, Backspace there then deletes exactly the space, the break or the paragraph mark; with it on, Backspace changes the export. Undo restores the export. Each holds with Track Changes off and on. These checks failed before D4: Home left the caret just after the hidden text, and Backspace changed nothing.
+  - D5: Shift+Home on a wrapped line, on a line after a break and on a paragraph that hidden text opens, then Backspace or typing `x`, keeps every hidden character in the view and in the export outside tracked deletions. The typed `x` is hidden. Undo restores the export. Each holds with Track Changes off and on, alone and in two shared tabs. With D5's engine rule disabled, 24 of these checks failed.
   - In shared tabs, the other tab shows the same.
 - The new tests failed before the change, except `text_typed_or_replaced_inside_hidden_text_stays_hidden`, which holds the old behavior. The editor unit test failed for want of `erasesHidden`. With the typing rule disabled, the replica test failed, and 30 of the 111 browser checks failed: every typing case except the click left of the run in a line and ArrowLeft, which land before the run. A click right of the run in a line put the caret just after it. With the editor guard also disabled, every Delete and Backspace check failed.
 - `moon check --all`: 21 tasks passed. `node scripts/check-browser.mjs` in `apps/demo`: every feature passed.
