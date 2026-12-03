@@ -25,6 +25,8 @@ The engine's inspection already resolves each cell's fill and borders, and each 
 
 ## Seen but not changed
 
-- Word draws text in the automatic colour white on a dark fill, as in the probe tables' last rows. The page draws it black. Word's built-in styles state white for their dark parts, so they are not affected.
-- A double border 4 eighths wide is drawn as one line at screen scale, where Word draws two thin lines. That is the page's border drawing, not the style's.
-- An edge across a merged cell can show two lines where Word draws one, as D4 records.
+Each is tracked: #33, #34 and #35 for what the page draws, and #36 for the rest of the deferred limits.
+
+- Word draws text in the automatic colour white on a dark fill, as in the probe tables' last rows. The page draws it black. Word's built-in styles state white for their dark parts, so they are not affected. (#33)
+- A double border 4 eighths wide is drawn as one line at screen scale, where Word draws two thin lines. That is the page's border drawing, not the style's. (#35)
+- An edge across a merged cell can show two lines where Word draws one, as D4 records. (#34)
