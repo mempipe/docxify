@@ -256,10 +256,11 @@ async function edits(mode, a, b, runs, wrap) {
   // Word puts the caret before hidden text that opens a line, so Backspace
   // there deletes what ends the line above: a space, a break or a paragraph mark.
   const [hidFrom, hidTo] = await a.ev(`hiddenText("HID")`);
+  const [, leadTo] = await a.ev(`hiddenText("LEAD")`);
   const opens = [
-    ["a wrapped line", wrapTo + 2, wrapFrom, " "],
-    ["a line after a break", hidTo + 3, hidFrom, "↵"],
-    ["a paragraph", lead + 8, lead, "¶"],
+    ["a wrapped line", wrapTo + 2, wrapFrom, wrapTo, " "],
+    ["a line after a break", hidTo + 3, hidFrom, hidTo, "↵"],
+    ["a paragraph", lead + 8, lead, leadTo, "¶"],
   ];
   // What one deletion took from `before`, or null when `after` is not `before` less one stretch.
   const removed = (before, after) => {
@@ -270,7 +271,7 @@ async function edits(mode, a, b, runs, wrap) {
   };
   for (const tracking of ["", "tracked "]) {
     if (tracking) await a.ev("toggleTracking()");
-    for (const [label, from, before, ending] of opens) {
+    for (const [label, from, before, end, ending] of opens) {
       await a.ev(`select(${from}, ${from})`);
       await a.paint();
       const line = await a.ev("paintedY()");
@@ -296,6 +297,13 @@ async function edits(mode, a, b, runs, wrap) {
         const kept = await a.ev("hiddenCount()");
         const want = action === "typing" ? { view: hidden.view + 1, exported: hidden.exported + 1 } : hidden;
         check(`${mode} ${tracking}Shift+Home on ${label} that hidden text opens, then ${action}, keeps the hidden text`, same(kept, want) && (await a.digest()) !== original, { kept, want });
+        if (action === "Backspace") {
+          // Word leaves the caret after the kept hidden text, where Backspace does nothing.
+          const deleted = await a.digest();
+          const caret = await a.ev("pm().state.selection.head");
+          const [head] = await press(a, "Backspace");
+          check(`${mode} ${tracking}the caret stays after the kept hidden text, and Backspace again changes nothing`, caret === end && head === end && (await a.digest()) === deleted, { caret, head, end });
+        }
         await a.ev('key("z", { metaKey: true })');
         await a.paint();
         check(`${mode} ${tracking}undo restores it`, (await a.digest()) === original);

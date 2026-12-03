@@ -1059,7 +1059,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
    * Replaces a range of `before`, the view it is in, with `text`, tracked as
    * the session's author: what they inserted is removed, anything else is
    * marked deleted, and the text is marked inserted. The caret goes before
-   * the range for Backspace, and otherwise after what replaced it.
+   * the range for Backspace, past the hidden text the range kept at its
+   * start, and otherwise after what replaced it.
    */
   const track = (before: PMNode, { from, to, at }: Span, text: string, back = false) => {
     const author = session.tracking!;
@@ -1074,7 +1075,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return;
     }
     session.record(editor);
-    const pos = back ? at[0] : replacementEnd(command, $from, $to, view.state.doc);
+    const pos = back ? pastHidden(view.state.doc, at[0], 1) : replacementEnd(command, $from, $to, view.state.doc);
     placeCaret(pos);
   };
 
