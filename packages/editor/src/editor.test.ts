@@ -176,7 +176,7 @@ test("Delete and Backspace beside hidden text erase nothing, as in Word", () => 
   assert.equal(erases(3, 3, true), false);
   assert.equal(erases(9, 9, false), false);
   assert.equal(erases(6, 6, true), true);
-  // A selection is deleted whole, hidden text included.
+  // A selection is left to the deletion path, where the engine keeps hidden text at its start.
   assert.equal(erases(2, 10, true), false);
 });
 

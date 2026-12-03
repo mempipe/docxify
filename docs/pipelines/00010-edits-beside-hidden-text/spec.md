@@ -59,6 +59,7 @@ Word does the same, with Track Changes off and on. The Word version was not reco
 
 `ReplaceRange` with a non-empty range leaves the hidden characters at the range's start in place, and replaces the rest. The rule is in the engine, so Delete, Backspace, cut and typing over a selection all follow it, as do API callers, Track Changes and shared editing.
 
+- A bookmark or other marker inside that hidden text has no position in the view, so it is kept with the hidden text on both sides of it.
 - Hidden text in the middle or at the end of the range is deleted as before.
 - A range that holds only hidden text deletes nothing.
 - Text typed over the range takes its formatting as D2 says for a replacement. After hidden text, the typed text is hidden.
@@ -91,6 +92,7 @@ Word does the same, with hidden text not shown and Track Changes off and on. The
   - `text_typed_beside_text_a_style_hides_turns_hidden_off`: after a run hidden by a character style, `Q` exports with `<w:vanish w:val="0"/>`.
   - `format_range_refuses_hidden`.
   - `deleting_a_selection_keeps_hidden_text_at_its_start_as_word_does`, `a_tracked_deletion_skips_hidden_text_at_the_selections_start` and `typing_over_a_selection_that_starts_with_hidden_text_keeps_it_and_types_hidden` (D5). Each failed before D5.
+  - `a_bookmark_inside_the_hidden_text_at_a_selections_start_keeps_all_of_it`: with a bookmark between hidden `FIRST` and `SECOND`, deleting, tracked deleting and typing over `FIRST` through `C` keep both. It failed when the scan stopped at the bookmark.
   - `text_typed_at_a_hidden_runs_edge_in_a_plain_text_control_is_visible`: a plain-text control's uniform formatting keeps the typed text's visibility.
 - `crates/docx-engine/tests/codec/revisions.rs`, `tracked_text_typed_after_hidden_text_is_a_visible_insertion`: the tracked `Q` is one `w:ins` holding a bold run without `w:vanish`.
 - `crates/docx-engine-yrs/tests/editing.rs`, `replicas_show_text_typed_after_hidden_text`: two synced replicas and a third that joins from the saved state show the same visible bold `Q` and export the same bytes.
