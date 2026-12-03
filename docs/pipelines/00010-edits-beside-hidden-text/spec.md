@@ -2,8 +2,6 @@
 
 ### D1 — Delete and Backspace beside hidden text change nothing
 
-Proposed: awaiting operator approval.
-
 With nothing selected, Delete just before a hidden run and Backspace just after one do nothing. The editor consumes the key, so neither the browser nor a command changes the text. This holds with Track Changes on and off.
 
 Word does the same. With visible `AB`, hidden `secret` and visible `CD`, Word changed nothing for Delete just before `secret` or Backspace just after it, with Track Changes on and off. The same keys beside visible text deleted a character, so the keys reached Word.
@@ -31,8 +29,6 @@ Word does the same:
 - With Track Changes on, text typed after `secret` was visible and bold, and was one tracked insertion.
 
 ### D3 — The shared format becomes `docx-engine.yrs/20`
-
-Proposed: awaiting operator approval.
 
 The new "hidden" state is a new key in the shared state. A replica on `docx-engine.yrs/19` would ignore it and show the typed text hidden, while a `/20` replica shows it visible. A replica refuses a state with another format's name, so the two never share a session. A `/19` session cannot be opened by the new engine. The demo keeps no sessions, so nothing stored needs migrating.
 
