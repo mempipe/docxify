@@ -1403,3 +1403,34 @@ fn typing_over_a_selection_that_starts_with_hidden_text_keeps_it_and_types_hidde
     assert_eq!(hidden_bold_italic(&doc, "secretx"), (true, true, false));
     assert!(!exported(&doc).contains(">CD<"));
 }
+
+#[test]
+fn a_bookmark_inside_the_hidden_text_at_a_selections_start_keeps_all_of_it() {
+    let bytes = with_body(
+        "<w:p><w:r><w:t>AB</w:t></w:r>\
+         <w:r><w:rPr><w:vanish/></w:rPr><w:t>FIRST</w:t></w:r>\
+         <w:bookmarkStart w:id=\"91\" w:name=\"mark\"/>\
+         <w:r><w:rPr><w:vanish/></w:rPr><w:t>SECOND</w:t></w:r>\
+         <w:bookmarkEnd w:id=\"91\"/>\
+         <w:r><w:t>CD</w:t></w:r></w:p>",
+    );
+    let track = Track {
+        author: "A".into(),
+        date: "2026-12-03T00:00:00Z".into(),
+    };
+    for (name, text, track) in [
+        ("delete", "", None),
+        ("tracked delete", "", Some(track)),
+        ("type over", "x", None),
+    ] {
+        let mut doc = EditingDocument::open(&bytes).unwrap();
+        let (first, cd) = (text_node(&doc, "FIRST"), text_node(&doc, "CD"));
+        edit(&mut doc, replace(at(first, 0), at(cd, 1), text, track));
+        let xml = exported(&doc);
+        let kept = xml.split("<w:del ").next().unwrap();
+        assert!(
+            kept.contains(">FIRST<") && kept.contains(">SECOND<") && xml.contains("w:bookmarkEnd"),
+            "{name}: {xml}"
+        );
+    }
+}

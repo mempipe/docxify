@@ -2322,15 +2322,24 @@ impl Working {
 
     /// Word keeps hidden text at the start of a selection it deletes or types over.
     fn past_hidden(&mut self, range: std::ops::Range<usize>) -> Result<usize, SessionError> {
+        if range.is_empty() {
+            return Ok(range.start);
+        }
         let units = self.positions.reading()?;
+        let mut hidden = false;
         let mut at = range.start;
         while at < range.end {
             match units.get(at).map(inline_of).transpose()?.flatten() {
-                Some(inline) if is_hidden(&self.base, &inline) => at += 1,
+                Some(inline) if is_hidden(&self.base, &inline) => hidden = true,
+                // A marker has no position in the view, so the hidden text on
+                // both sides of it reads as one stretch.
+                Some(Inline::Source { node, .. })
+                    if matches!(self.base.n(node).kind, NodeKind::Marker { .. }) => {}
                 _ => break,
             }
+            at += 1;
         }
-        Ok(at)
+        Ok(if hidden { at } else { range.start })
     }
 
     fn replace(
@@ -2927,7 +2936,7 @@ impl Working {
                 } else {
                     self.replacement_span(from, to, track.is_some())?
                 };
-                // Text typed over hidden text alone replaces it, as D2 records.
+                // Text typed over hidden text alone replaces it, as D5 records.
                 let past = self.past_hidden(from..to)?;
                 let from = if past == to && !text.is_empty() {
                     from
