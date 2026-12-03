@@ -32,10 +32,36 @@ Word does the same:
 
 The new "hidden" state is a new key in the shared state. A replica on `docx-engine.yrs/19` would ignore it and show the typed text hidden, while a `/20` replica shows it visible. A replica refuses a state with another format's name, so the two never share a session. A `/19` session cannot be opened by the new engine. The demo keeps no sessions, so nothing stored needs migrating.
 
+### D4 — Home, Up and Down stop before hidden text that opens a line
+
+Proposed: awaiting operator approval.
+
+This settles where the caret goes at the visible start of a line or paragraph that hidden text opens. Before D4, Home, Up and Down put the caret just after the hidden run there, so Backspace did nothing under D1. The operator chose to match Word on 2026-12-03.
+
+- Home puts the caret before hidden text that opens its line. So does Up or Down when it lands at a line's start. The caret is drawn at the start of that line.
+- Backspace there deletes what ends the line above: it joins the paragraph to the one above, or deletes the line break or the space before the line.
+- D1 is unchanged. With the caret just after hidden text, Backspace does nothing, in Word too.
+- A click is unchanged, as D2 says. So is Up or Down that lands inside a line.
+
+Word does the same, with Track Changes off and on. The Word version was not recorded. Repeated runs agreed, apart from runs where key presses were lost.
+
+| Case | Where Word's caret goes | What Backspace does |
+| --- | --- | --- |
+| Home on a paragraph that hidden `LEAD` opens | Before `LEAD` | Joins the paragraph to the one above |
+| Home on a line after a manual break, opened by hidden `HID` | Before `HID` | Deletes the break |
+| Home on a wrapped line that hidden text opens | Before the hidden run | Deletes the space ending the line above |
+| Caret placed just after the hidden run | Stays there | Nothing |
+
+- With Track Changes on, each of those deletions was one tracked deletion.
+- Up and Down into those lines also landed before the hidden text. This rests on one complete run per case, because later runs lost every key press.
+- Where a click at a line's start lands was not checked.
+
 ## Limits
 
 - A line break, tab or picture inserted with `InsertInline` at a hidden run's edge still takes the run's hidden property. Shift+Enter in the editor inserts a break this way. A line break in `ReplaceRange` text follows D2.
 - Word-deleting keys, such as Option+Backspace, still let the browser choose the range, which can include hidden text. Word was not checked for them.
+- A click at a line's start can still put the caret just after hidden text that opens the line, and Backspace there does nothing. Word was not checked for clicks.
+- Up or Down that lands inside a line just after hidden text leaves the caret there. Word was not checked for this.
 - The engine reads whether a source run is hidden from the paragraph style the file gives it. Suppose `SetParagraphStyle` gives a paragraph a style that hides text. Text typed just after a run that the new style hides then stays hidden. Few documents have a paragraph style that hides text, and undo recovers the typed text. Typing already builds the current view. A fix needs the source run's properties under its paragraph's current style. Whether the view's rebuilt paragraph still resolves the source run was not checked.
 
 ## Verification
@@ -49,15 +75,16 @@ The new "hidden" state is a new key in the shared state. A replica on `docx-engi
 - `crates/docx-engine/tests/codec/revisions.rs`, `tracked_text_typed_after_hidden_text_is_a_visible_insertion`: the tracked `Q` is one `w:ins` holding a bold run without `w:vanish`.
 - `crates/docx-engine-yrs/tests/editing.rs`, `replicas_show_text_typed_after_hidden_text`: two synced replicas and a third that joins from the saved state show the same visible bold `Q` and export the same bytes.
 - `packages/editor/src/editor.test.ts`, "Delete and Backspace beside hidden text erase nothing, as in Word".
-- `apps/demo/scripts/browser/hidden.mjs`, alone and in two shared tabs. `fixtures/generated/hidden-text.docx` gained a paragraph that opens with hidden `LEAD`, and a last paragraph whose plain-text control holds `AB`, hidden `secret` and `CD`.
+- `apps/demo/scripts/browser/hidden.mjs`, alone and in two shared tabs. `fixtures/generated/hidden-text.docx` gained a paragraph that opens with hidden `LEAD`, followed by a line break and hidden `HID`, and a last paragraph whose plain-text control holds `AB`, hidden `secret` and `CD`.
   - Delete before and Backspace after a hidden run, in a line, at a line wrap and in a text control, with Track Changes off and on, leave the export's bytes and the caret unchanged. Delete after the run still deletes the next character.
   - `Q` is visible in the view, on the page and in the export, and undo restores the export, when typed:
     - with the caret just after the run, in a line, at a wrap and in a text control;
     - after a click a little left or right of the run's edge, in a line and at a wrap. The click on the right lands just after the run;
-    - after Home, Down or Up into the line that the wrapped run starts, which put the caret just after the run;
+    - after Home, Down or Up into the line that the wrapped run starts, which put the caret before the run (D4);
     - after ArrowLeft stops before the run;
     - at the start of the paragraph that hidden `LEAD` opens;
     - with Track Changes on, just after the run.
+  - D4: Home on a wrapped line, on a line after a break and on a paragraph that hidden text opens puts the caret before the hidden text, drawn on that line. Backspace there then changes the document, and joins the paragraphs when Track Changes is off. Undo restores the export. Each holds with Track Changes off and on. These checks failed before D4: Home left the caret just after the hidden text, and Backspace changed nothing.
   - In shared tabs, the other tab shows the same.
 - The new tests failed before the change, except `text_typed_or_replaced_inside_hidden_text_stays_hidden`, which holds the old behavior. The editor unit test failed for want of `erasesHidden`. With the typing rule disabled, the replica test failed, and 30 of the 111 browser checks failed: every typing case except the click left of the run in a line and ArrowLeft, which land before the run. A click right of the run in a line put the caret just after it. With the editor guard also disabled, every Delete and Backspace check failed.
 - `moon check --all`: 21 tasks passed. `node scripts/check-browser.mjs` in `apps/demo`: every feature passed.

@@ -31,6 +31,6 @@ A caret placed at the end of a line, as End or a click does, stays at that line'
 
 ## Limits
 
-- A click, Home, or Up or Down into a line's first column can put the caret just after a hidden run. Since [pipeline 00010](../00010-edits-beside-hidden-text/spec.md), text typed there is visible, as in Word.
+- A click into a line's first column can put the caret just after a hidden run. Home, Up and Down stop before it since [pipeline 00010](../00010-edits-beside-hidden-text/spec.md)'s D4. Text typed on either side is visible, as in Word.
 - ArrowLeft from just after a hidden run crosses it and then moves as the browser does. If one visible character separates two hidden runs, the caret can stop after the earlier run. Text typed there is visible since pipeline 00010.
 - Delete and Backspace beside a hidden run change nothing since pipeline 00010, as in Word.
