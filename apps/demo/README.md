@@ -94,7 +94,7 @@ Open the server's address in two browsers. Both edit `complex-mixed.docx`, and e
 | Fonts | Calibri, Cambria, Arial, Times New Roman and Courier New use open fonts of the same widths. Other families use installed fonts when available. Open loads the families used by content and styles, including Tinos for review labels (32 files, 0.78 MB on a cold page). All five bundled families together are 132 WOFF2 files (2.8 MB). Successful loads are shared across opens. |
 | Pages | Size, orientation and margins per section; columns; how each section starts; first-page, even and odd headers and footers; page numbers, page counts and section page counts |
 | Keep rules | Keep with next, keep lines together, widow and orphan control, page break before |
-| Tables | Grid widths, borders and fills as the engine resolves them, cell margins, vertical alignment, merged cells, header rows repeated on each page, rows split between lines |
+| Tables | Grid widths, borders and fills as the engine resolves them, a table style's formatting for the header row, last row, first and last columns, bands and corners, cell margins, vertical alignment, merged cells, header rows repeated on each page, rows split between lines |
 | Pictures | Inline and anchored, with text wrapped around them or not, in front of or behind the text: PNG, JPEG, GIF, BMP, WebP and SVG |
 | Notes | Footnotes at the foot of the page that refers to them, endnotes after the body |
 | Tracked changes | Insertions and moved text on the line; deletions, moves and formatting changes in balloons beside the page, as Word shows them; change bars |
@@ -102,7 +102,7 @@ Open the server's address in two browsers. Both edit `complex-mixed.docx`, and e
 
 A click on a balloon puts the caret at its change, and a move's arrow goes to the move's other end.
 
-Not shown: conditional table formatting and balanced columns. A picture the browser cannot show, such as EMF or WMF, is a labelled box. The rendering rules are in the [spec](../../docs/pipelines/00004-docx-engine-demo/spec.md).
+Not shown: balanced columns. A picture the browser cannot show, such as EMF or WMF, is a labelled box. The rendering rules are in the [spec](../../docs/pipelines/00004-docx-engine-demo/spec.md).
 
 ## Checks
 

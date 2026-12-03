@@ -44,7 +44,10 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Footnotes and endnotes | ✓ | ✓ | ✓ | |
 | Keep rules, widows and orphans | ✓ | ✓ | ? | |
 | Tables: borders, fills, merged cells, repeated header rows | ✓ | ✓ | ✓ | |
-| Conditional table formatting | ✓ | ✗ | ? | #21 |
+| Conditional table formatting | ✓ | ✓ | ? | 00008 |
+| Automatic-colour text on a dark fill | ✓ white | ✗ black | ? | #33 |
+| Borders where a merged cell meets several cells | ✓ | ◐ two lines can show | ? | #34 |
+| Thin double borders | ✓ | ◐ one line at screen scale | ? | #35 |
 | Nested tables | ✓ | ? | ? | #22 |
 | Pictures, inline and anchored with wrapping | ✓ | ✓ | ✓ | |
 | EMF and WMF pictures | ✓ | ✗ labelled box | ◐ most draw | #23 |

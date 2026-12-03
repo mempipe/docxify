@@ -21,6 +21,28 @@ fn effective(doc: &Document, needle: &str) -> Value {
     view(doc, around(doc, needle, "paragraph"))["effective"].clone()
 }
 
+/// The cell at a row and column, counted from one, of the body's `table`th
+/// table, counted from zero.
+fn cell_at(doc: &Document, table: usize, row: usize, column: usize) -> NodeId {
+    let table = doc
+        .blocks()
+        .iter()
+        .copied()
+        .filter(|&b| doc.node(b).unwrap().kind.name() == "table")
+        .nth(table)
+        .unwrap();
+    let row = doc.node(table).unwrap().children[row - 1];
+    doc.node(row).unwrap().children[column - 1]
+}
+
+/// The effective formatting of the first run under `id`.
+fn first_run(doc: &Document, mut id: NodeId) -> Value {
+    while doc.node(id).unwrap().kind.name() != "run" {
+        id = doc.node(id).unwrap().children[0];
+    }
+    view(doc, id)["effective"].clone()
+}
+
 fn every(doc: &Document, kind: &str) -> Vec<Value> {
     let roots: Vec<NodeId> = doc.stories().map(|s| s.id).collect();
     roots
@@ -356,13 +378,21 @@ fn tables_resolve_borders_by_position_with_fills_margins_and_alignment() {
     assert_eq!(cell("Padded")["borders"]["top"], thin);
     assert_eq!(
         cell("Own borders")["borders"],
-        json!({ "top": { "style": "double", "size_eighths": 12, "color": "FF0000" }, "left": dotted, "right": dotted }),
-        "the cell's own top replaces the inside border, and nil removes its bottom"
+        json!({ "top": { "style": "double", "size_eighths": 12, "color": "FF0000" }, "left": dotted, "bottom": thin, "right": dotted }),
+        "the cell's own top replaces the inside border, and its nil bottom gives way to the cell below's border"
+    );
+    let red = json!({ "style": "single", "size_eighths": 24, "color": "C00000" });
+    assert_eq!(
+        (
+            &cell("Bottom aligned")["borders"]["top"],
+            &cell("Bottom aligned")["borders"]["bottom"]
+        ),
+        (&thin, &red)
     );
     assert_eq!(
         cell("After a skipped column")["borders"],
         json!({ "top": thin, "left": dotted, "bottom": heavy, "right": thin }),
-        "a skipped grid column puts an inside border on the cell's left"
+        "a skipped grid column puts an inside border on the cell's left, and a top across two cells keeps its own border"
     );
 
     assert_eq!(cell("Header A")["shading"], "D9E2F3");
@@ -403,6 +433,186 @@ fn tables_resolve_borders_by_position_with_fills_margins_and_alignment() {
         colour("Own fill"),
         "333333",
         "but not a paragraph style the author chose"
+    );
+}
+
+/// Each expectation is what Word for Mac 16.109.1 drew for the fixture's
+/// tables, lettered as the fixture labels them.
+#[test]
+fn table_styles_format_the_parts_each_table_turns_on() {
+    let doc = Document::open(&generated("table-styles")).unwrap();
+    let at = |table: char, row, column| cell_at(&doc, (table as u8 - b'A') as usize, row, column);
+    let fill = |table, row, column| view(&doc, at(table, row, column))["shading"].clone();
+    let border = |table, row, column, side: &str| {
+        view(&doc, at(table, row, column))["borders"][side].clone()
+    };
+    let run = |table, row, column| first_run(&doc, at(table, row, column));
+    let none = Value::Null;
+
+    // A: the header row, the first column and banded rows.
+    let header = json!({ "style": "single", "size_eighths": 4, "color": "156082" });
+    assert_eq!(fill('A', 1, 3), "156082");
+    assert_eq!(
+        (&run('A', 1, 3)["bold"], &run('A', 1, 3)["color"]),
+        (&json!(true), &json!("FFFFFF"))
+    );
+    assert_eq!(
+        [
+            fill('A', 2, 3),
+            fill('A', 3, 3),
+            fill('A', 4, 3),
+            fill('A', 5, 3)
+        ],
+        [json!("C1E4F5"), none.clone(), json!("C1E4F5"), none.clone()],
+        "bands count from the row after the header"
+    );
+    assert_eq!(
+        fill('A', 2, 1),
+        "C1E4F5",
+        "a row band crosses the first column"
+    );
+    assert_eq!(run('A', 3, 1)["bold"], true);
+    assert_eq!(run('A', 3, 2).get("bold"), None);
+    assert_eq!(fill('A', 3, 2), none, "no column bands");
+    assert_eq!(border('A', 1, 3, "top"), header);
+    assert_eq!(
+        border('A', 1, 3, "left"),
+        none,
+        "the header's inside borders are nil"
+    );
+    assert_eq!(
+        border('A', 1, 3, "bottom"),
+        header,
+        "the header's own border wins its edge"
+    );
+    assert_eq!(border('A', 2, 3, "top"), header, "for both cells");
+
+    // G states the same options as a bitmask, and H states none.
+    for table in ['G', 'H'] {
+        assert_eq!(
+            [fill(table, 1, 3), fill(table, 2, 3), fill(table, 3, 2)],
+            [json!("156082"), json!("C1E4F5"), none.clone()],
+            "{table}"
+        );
+        assert_eq!(run(table, 3, 1)["bold"], true, "{table}");
+    }
+
+    // I: both header rows take the header row's part.
+    assert_eq!(
+        [fill('I', 2, 3), fill('I', 3, 3), fill('I', 4, 3)],
+        [json!("156082"), json!("C1E4F5"), none.clone()]
+    );
+    assert_eq!(run('I', 2, 3)["color"], "FFFFFF");
+
+    // F: banded columns alone start at the first column.
+    assert_eq!(
+        [fill('F', 1, 1), fill('F', 1, 2), fill('F', 3, 3)],
+        [json!("F2F2F2"), none.clone(), json!("F2F2F2")]
+    );
+
+    // J and K: rows over columns over bands, and corners over all.
+    assert_eq!(
+        [
+            fill('J', 1, 1),
+            fill('J', 1, 5),
+            fill('J', 5, 1),
+            fill('J', 2, 1),
+            fill('J', 2, 5)
+        ],
+        ["FF0000", "FF0000", "0000FF", "FF00FF", "808080"].map(|f| json!(f))
+    );
+    assert_eq!(
+        [fill('J', 2, 2), fill('J', 2, 3), fill('J', 3, 2)],
+        ["FFFF99", "FFCC99", "FFFF99"].map(|f| json!(f)),
+        "column bands cover row bands"
+    );
+    assert_eq!(
+        [
+            fill('K', 1, 1),
+            fill('K', 1, 5),
+            fill('K', 5, 1),
+            fill('K', 5, 5),
+            fill('K', 1, 2)
+        ],
+        ["663300", "006666", "660066", "999900", "FF0000"].map(|f| json!(f))
+    );
+
+    // L: each band crosses the other direction's edges, not its own.
+    assert_eq!(run('L', 1, 2)["italic"], true);
+    assert_eq!(run('L', 1, 3)["color"], "C00000");
+    assert_eq!(
+        (run('L', 1, 1).get("italic"), run('L', 1, 5).get("color")),
+        (None, None)
+    );
+    assert_eq!(run('L', 2, 1)["underline"], "single");
+    assert_eq!(run('L', 3, 5)["strike"], true);
+    assert_eq!(
+        (&run('L', 5, 2)["italic"], run('L', 5, 2).get("underline")),
+        (&json!(true), None)
+    );
+
+    // M: a corner needs both of its options.
+    assert_eq!(
+        [fill('M', 1, 1), fill('M', 1, 5), fill('M', 5, 5)],
+        ["FF0000", "006666", "808080"].map(|f| json!(f))
+    );
+
+    // E and D: where two cells' borders meet.
+    let thick = json!({ "style": "single", "size_eighths": 12, "color": "666666" });
+    assert_eq!(
+        (border('E', 1, 2, "bottom"), border('E', 2, 2, "top")),
+        (thick.clone(), thick)
+    );
+    let orange = json!({ "style": "single", "size_eighths": 4, "color": "E97132" });
+    assert_eq!(
+        (border('D', 2, 1, "right"), border('D', 2, 2, "left")),
+        (orange.clone(), orange),
+        "a stated border beats the first column's nil"
+    );
+    let double = json!({ "style": "double", "size_eighths": 4, "color": "E97132" });
+    assert_eq!(
+        (border('D', 4, 3, "bottom"), border('D', 5, 3, "top")),
+        (double.clone(), double),
+        "the heavier border wins"
+    );
+}
+
+#[test]
+fn table_style_bands_cover_the_rows_and_columns_the_style_groups() {
+    let bytes = generated("table-styles");
+    let styles = part(&bytes, "word/styles.xml");
+    let at = styles.find(r#"w:styleId="Bands""#).unwrap();
+    let wide = styles[at..]
+        .replacen(
+            r#"<w:tblStyleRowBandSize w:val="1"/>"#,
+            r#"<w:tblStyleRowBandSize w:val="2"/>"#,
+            1,
+        )
+        .replacen(
+            r#"<w:tblStyleColBandSize w:val="1"/>"#,
+            r#"<w:tblStyleColBandSize w:val="2"/>"#,
+            1,
+        );
+    let styles = format!("{}{wide}", &styles[..at]);
+    let doc = Document::open(&rewrite(&bytes, "word/styles.xml", Some(styles.as_bytes()))).unwrap();
+    let run = |row, column| first_run(&doc, cell_at(&doc, 11, row, column));
+    assert_eq!(
+        [
+            &run(2, 1)["underline"],
+            &run(3, 1)["underline"],
+            &run(4, 1)["strike"]
+        ],
+        [&json!("single"), &json!("single"), &json!(true)],
+        "rows two and three are the first band"
+    );
+    assert_eq!(
+        [
+            &run(1, 2)["italic"],
+            &run(1, 3)["italic"],
+            &run(1, 4)["color"]
+        ],
+        [&json!(true), &json!(true), &json!("C00000")],
+        "columns two and three are the first band"
     );
 }
 
