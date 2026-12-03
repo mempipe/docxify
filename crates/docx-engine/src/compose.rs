@@ -176,7 +176,7 @@ impl Document {
         }
     }
 
-    fn set_head(&mut self, node: NodeId, head: String) {
+    pub(crate) fn set_head(&mut self, node: NodeId, head: String) {
         let placed = &mut self.nodes[node.index()];
         match &mut placed.made {
             Some(made) => made.head = head,

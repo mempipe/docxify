@@ -322,6 +322,17 @@ impl Comments {
             numbers.insert(id.clone(), number);
             names.insert(number.to_string(), id.clone());
         }
+        // After the composed comments, so a given ID avoids theirs.
+        let roots: std::collections::BTreeSet<&String> = order
+            .iter()
+            .filter_map(|id| match &all[id].parent {
+                Some(Parent::Source(root)) => Some(root),
+                _ => None,
+            })
+            .collect();
+        for root in roots {
+            document.give_para_id(root);
+        }
         let mut edges: BTreeMap<usize, Vec<(u32, bool)>> = BTreeMap::new();
         for (id, (from, to)) in &ranges {
             edges.entry(*from).or_default().push((numbers[id], false));
@@ -452,10 +463,10 @@ impl Working {
                     node = parent;
                 }
                 let root = doc.comment_id(node).to_owned();
-                if doc.last_para_id(node).is_none() {
+                if doc.last_paragraph(node).is_none() {
                     return Err(crate::EditError::Comment {
                         comment: root,
-                        reason: "has no paragraph ID, so Word could not thread a reply to it",
+                        reason: "has no paragraph, so Word could not thread a reply to it",
                     }
                     .into());
                 }
