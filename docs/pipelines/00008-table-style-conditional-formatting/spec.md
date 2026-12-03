@@ -4,8 +4,6 @@ The decisions below were settled in Word 16.109.1 for Mac. Word opened `fixtures
 
 ### D1 — Which parts a cell takes
 
-Proposed: awaiting operator approval.
-
 A table's `w:tblLook` turns on the header row, the last row, the first and last columns, banded rows and banded columns.
 
 - Attributes such as `w:firstRow` state the options. A look with only `w:val` states them as Word's bitmask.
@@ -17,8 +15,6 @@ A table's `w:tblLook` turns on the header row, the last row, the first and last 
 - A corner cell takes its part only when both of its options are on. In table M, with the header row and the last column on, the top-right cell took `neCell` and the top-left cell did not take `nwCell`.
 
 ### D2 — The order in which parts apply
-
-Proposed: awaiting operator approval.
 
 Later parts override earlier ones:
 
@@ -35,15 +31,11 @@ The parts set the same toggle property without cancelling each other. Grid Table
 
 ### D3 — A part's borders apply to its area
 
-Proposed: awaiting operator approval.
-
 A part's `w:tcBorders` describe the area the part covers. Its top, bottom, left and right borders apply to the area's outside edges, and its `w:insideH` and `w:insideV` to the edges between the area's cells. The header row of Grid Table 4 states `w:insideV` as `nil`, and Word drew no lines between its header cells.
 
 The area of a row part is its rows across the whole table. The area of a column part is its columns down the whole table. A corner's area is its cell.
 
 ### D4 — Where two cells' borders meet, one wins
-
-Proposed: awaiting operator approval.
 
 Word's rule for conflicting cell borders settles the edge. Microsoft documents it in [MS-OE376, section 2.4.63](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oe376/23213ddc-942c-4535-bda0-7f9b12d8596a). Each cell's border on that side comes from its own `w:tcBorders`, then its style parts', then the table's `w:tblBorders`. Then:
 
@@ -58,8 +50,6 @@ Both cells report the winning border when they share the whole side. A side acro
 In table E, Grid Table 1 Light's header row states a bottom border 12 eighths wide. Word drew it in full over the table's 4-eighths inside border below. In table D, List Table 3's first column removes its right border, and the column band beside it states a left border. Word drew the band's border. In `table-layout.docx`, the cell "Own borders" states a `nil` bottom, and Word drew the table's inside border below it. The weights past single, the style order, the colour measures and the merged edges follow MS-OE376 and were not seen in Word.
 
 ### D5 — What a part formats
-
-Proposed: awaiting operator approval.
 
 A part's cell fill, cell borders, paragraph formatting and run formatting are applied. Its table properties (`w:tblPr`), row properties (`w:trPr`), cell margins and vertical alignment are not. None of the five built-in styles read uses them. They wait for a document that does.
 
