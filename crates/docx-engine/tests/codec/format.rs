@@ -1405,32 +1405,64 @@ fn typing_over_a_selection_that_starts_with_hidden_text_keeps_it_and_types_hidde
 }
 
 #[test]
-fn a_bookmark_inside_the_hidden_text_at_a_selections_start_keeps_all_of_it() {
-    let bytes = with_body(
-        "<w:p><w:r><w:t>AB</w:t></w:r>\
-         <w:r><w:rPr><w:vanish/></w:rPr><w:t>FIRST</w:t></w:r>\
-         <w:bookmarkStart w:id=\"91\" w:name=\"mark\"/>\
-         <w:r><w:rPr><w:vanish/></w:rPr><w:t>SECOND</w:t></w:r>\
-         <w:bookmarkEnd w:id=\"91\"/>\
-         <w:r><w:t>CD</w:t></w:r></w:p>",
-    );
+fn units_that_draw_nothing_do_not_split_the_hidden_text_at_a_selections_start() {
+    const HIDDEN: &str = "<w:rPr><w:vanish/></w:rPr>";
+    let hidden = |text: &str| format!("<w:r>{HIDDEN}<w:t>{text}</w:t></w:r>");
     let track = Track {
         author: "A".into(),
         date: "2026-12-03T00:00:00Z".into(),
     };
-    for (name, text, track) in [
-        ("delete", "", None),
-        ("tracked delete", "", Some(track)),
-        ("type over", "x", None),
-    ] {
-        let mut doc = EditingDocument::open(&bytes).unwrap();
-        let (first, cd) = (text_node(&doc, "FIRST"), text_node(&doc, "CD"));
-        edit(&mut doc, replace(at(first, 0), at(cd, 1), text, track));
-        let xml = exported(&doc);
-        let kept = xml.split("<w:del ").next().unwrap();
-        assert!(
-            kept.contains(">FIRST<") && kept.contains(">SECOND<") && xml.contains("w:bookmarkEnd"),
-            "{name}: {xml}"
-        );
+    // Each middle sits between hidden `FIRST` and visible `CD`. The
+    // selection runs from `FIRST` through `C`; every case keeps `FIRST`.
+    let cases = [
+        (
+            "a bookmark around hidden text",
+            format!(
+                "<w:bookmarkStart w:id=\"91\" w:name=\"m\"/>{}<w:bookmarkEnd w:id=\"91\"/>",
+                hidden("SECOND")
+            ),
+            &["SECOND"][..],
+        ),
+        ("an empty run", format!("<w:r/>{}", hidden("SECOND")), &["SECOND"][..]),
+        (
+            "a bookmark around visible text",
+            "<w:bookmarkStart w:id=\"91\" w:name=\"m\"/><w:r><w:t>vis</w:t></w:r><w:bookmarkEnd w:id=\"91\"/>".into(),
+            &[][..],
+        ),
+        (
+            "a field after the hidden text",
+            "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t>12</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r>".into(),
+            &[][..],
+        ),
+    ];
+    for (name, middle, also) in cases {
+        let bytes = with_body(&format!(
+            "<w:p><w:r><w:t>AB</w:t></w:r>{}{middle}<w:r><w:t>CD</w:t></w:r></w:p>",
+            hidden("FIRST")
+        ));
+        for (action, text, track) in [
+            ("delete", "", None),
+            ("tracked delete", "", Some(track.clone())),
+            ("type over", "x", None),
+        ] {
+            // Track Changes cannot delete a complex field, with or without hidden text.
+            if name.contains("field") && track.is_some() {
+                continue;
+            }
+            let mut doc = EditingDocument::open(&bytes).unwrap();
+            let (first, cd) = (text_node(&doc, "FIRST"), text_node(&doc, "CD"));
+            if let Err(error) = doc.run(replace(at(first, 0), at(cd, 1), text, track)) {
+                panic!("{name}, {action}: {error}");
+            }
+            let xml = exported(&doc);
+            let kept = xml.split("<w:del ").next().unwrap();
+            for hidden in ["FIRST"].iter().chain(also) {
+                assert!(
+                    kept.contains(&format!(">{hidden}")),
+                    "{name}, {action}: {xml}"
+                );
+            }
+            assert!(!kept.contains(">CD<"), "{name}, {action}: {xml}");
+        }
     }
 }

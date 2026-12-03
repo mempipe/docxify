@@ -1192,11 +1192,7 @@ impl View {
             && matches!(node.kind, NodeKind::ContentControl { .. })
             && doc.paragraph_of(id).is_some()
             && (node.kind.showing_placeholder()
-                || doc.descendant_ids(id).all(|id| match &doc.n(id).kind {
-                    NodeKind::Run(_) | NodeKind::Marker { .. } => true,
-                    NodeKind::Text { text } => text.is_empty(),
-                    _ => false,
-                }))
+                || doc.descendant_ids(id).all(|id| draws_nothing(doc, id)))
     }
 
     /// The control value or sequence of block paragraphs replaced by a text fill.
@@ -1875,6 +1871,17 @@ impl Editor {
     }
 }
 
+/// Empty runs and range markers supply formatting and anchors, but nothing a
+/// reader sees.
+fn draws_nothing(doc: &Document, id: NodeId) -> bool {
+    match &doc.n(id).kind {
+        NodeKind::Run(_) => doc.descendant_ids(id).all(|id| draws_nothing(doc, id)),
+        NodeKind::Marker { .. } => true,
+        NodeKind::Text { text } => text.is_empty(),
+        _ => false,
+    }
+}
+
 /// Whether an inline is hidden, by what it states or else by its source run.
 fn is_hidden(base: &Document, inline: &Inline) -> bool {
     inline.format().hidden.unwrap_or_else(|| {
@@ -2326,20 +2333,35 @@ impl Working {
             return Ok(range.start);
         }
         let units = self.positions.reading()?;
-        let mut hidden = false;
+        let unit = |at: usize| {
+            units
+                .get(at)
+                .map(inline_of)
+                .transpose()
+                .map(Option::flatten)
+        };
+        // Units that draw nothing do not split the hidden text a reader sees as one.
+        let mut kept = range.start;
         let mut at = range.start;
         while at < range.end {
-            match units.get(at).map(inline_of).transpose()?.flatten() {
-                Some(inline) if is_hidden(&self.base, &inline) => hidden = true,
-                // A marker has no position in the view, so the hidden text on
-                // both sides of it reads as one stretch.
-                Some(Inline::Source { node, .. })
-                    if matches!(self.base.n(node).kind, NodeKind::Marker { .. }) => {}
+            match unit(at)? {
+                Some(inline) if is_hidden(&self.base, &inline) => kept = at + 1,
+                Some(Inline::Source { node, .. }) if draws_nothing(&self.base, node) => {}
                 _ => break,
             }
             at += 1;
         }
-        Ok(if hidden { at } else { range.start })
+        // An end marker closes a pair the kept text opened, or one the range
+        // already splits; a start marker opens into what is deleted.
+        while kept > range.start && kept < range.end {
+            match unit(kept)? {
+                Some(Inline::Source { node, .. }) if matches!(&self.base.n(node).kind, NodeKind::Marker { element, .. } if element.ends_with("End")) => {
+                    kept += 1
+                }
+                _ => break,
+            }
+        }
+        Ok(kept)
     }
 
     fn replace(
