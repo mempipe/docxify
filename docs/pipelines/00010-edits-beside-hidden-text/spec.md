@@ -38,7 +38,7 @@ This settles where the caret goes at the visible start of a line or paragraph th
 
 - Home puts the caret before hidden text that opens its line. So does Up or Down when it lands at a line's start. The caret is drawn at the start of that line.
 - Backspace there deletes what ends the line above: it joins the paragraph to the one above, or deletes the line break or the space before the line. At the start of a text control, the first Backspace leaves the control, as it does without hidden text, and the next one deletes.
-- Shift with these keys extends the selection to the same stop, as Shift with the arrows does (00007 D1). So Shift+Home on a line that hidden text opens selects that hidden text, and deleting the selection deletes it.
+- Shift with these keys extends the selection to the same stop, as Shift with the arrows does (00007 D1). So Shift+Home on a line that hidden text opens selects that hidden text, as it does in Word. Deleting that selection deletes the hidden text too, which Word does not do (see Limits).
 - D1 is unchanged. With the caret just after hidden text, Backspace does nothing, in Word too.
 - A click is unchanged, as D2 says. So is Up or Down that lands inside a line.
 
@@ -61,7 +61,12 @@ Word does the same, with Track Changes off and on. The Word version was not reco
 - Word-deleting keys, such as Option+Backspace, still let the browser choose the range, which can include hidden text. Word was not checked for them.
 - A click at a line's start can still put the caret just after hidden text that opens the line, and Backspace there does nothing. Word was not checked for clicks.
 - Up or Down that lands inside a line just after hidden text leaves the caret there. Word was not checked for this.
-- Word was not checked for Shift+Home, or Shift+Up or Down, on a line that hidden text opens.
+- Deleting a selection that starts with hidden text deletes that hidden text. Word keeps it. With hidden text not shown, Word kept hidden text at a selection's start and deleted hidden text in its middle or at its end, with Track Changes off and on:
+  - Shift+Home from inside `Visible`, then Backspace, deleted `Vis` and kept hidden `LEAD`. The same held after a break and at a line wrap.
+  - Selecting hidden `secret` and `C`, then Backspace or Delete, deleted only `C`. Selecting `secret` alone deleted nothing.
+  - Selecting `B`, `secret` and `C`, or `B` and `secret`, deleted all of it.
+  - Typing `x` over hidden `secret` and `C` kept `secret`, and the `x` was hidden.
+- Word was not checked for Shift+Up or Shift+Down on a line that hidden text opens.
 - The engine reads whether a source run is hidden from the paragraph style the file gives it. Suppose `SetParagraphStyle` gives a paragraph a style that hides text. Text typed just after a run that the new style hides then stays hidden. Few documents have a paragraph style that hides text, and undo recovers the typed text. Typing already builds the current view. A fix needs the source run's properties under its paragraph's current style. Whether the view's rebuilt paragraph still resolves the source run was not checked.
 
 ## Verification
