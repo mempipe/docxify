@@ -27,6 +27,7 @@ async function press(t, selector) {
 export async function run(mode, a, b) {
   await a.front(b);
   const before = await a.ev(`texts()`);
+  check(`${mode} the pages are styled without the host adding their rules`, await a.ev(`getComputedStyle(document.querySelector(".pages .page")).position === "relative" && !!document.querySelector(".docxify-editor > style")`));
 
   // The toolbar, with the caret out of a table and in one, wide and narrow.
   for (const width of [1440, 820]) {
@@ -40,6 +41,9 @@ export async function run(mode, a, b) {
     await a.paint();
     const inside = await a.ev(`[barHeight(), off("table")]`);
     check(`${mode} at ${width}px the Table menu is off outside a table, and says why`, outside[1] && outside[2].includes("table"), outside);
+    check(`${mode} at ${width}px the Table menu can still take the keyboard, to say why`, await a.ev(`select(start(0), start(0)), !$id("table").disabled`));
+    await press(a, ".pages .cell");
+    await a.paint();
     check(`${mode} at ${width}px the Table menu is on in a cell`, !inside[1], inside);
     check(`${mode} at ${width}px the toolbar keeps its height`, outside[0] === inside[0] && outside[0] > 0, [outside[0], inside[0]]);
   }
@@ -84,6 +88,16 @@ export async function run(mode, a, b) {
   await press(a, "#undo");
   await a.paint();
 
+  // A host can open the pages twice on one session and drop one, as React does in development. The session forgets the dropped one.
+  await a.ev(`docxDemo.surface.constructor.open(docxDemo.session.replica, docxDemo.session, () => {}).then((extra) => extra.destroy())`);
+  await a.ev(`select(start(0), start(0) + 3)`);
+  await a.paint();
+  await press(a, "#bullet");
+  await a.paint();
+  check(`${mode} a command still draws after another surface on the session was destroyed`, (await a.ev(`$id("bullet").getAttribute("aria-pressed")`)) === "true" && a.errors.length === 0, a.errors);
+  await press(a, "#undo");
+  await a.paint();
+
   // The status bar counts the pages the editor laid out.
   const status = await a.ev(`[document.querySelector(".docxify-status").textContent, docxDemo.surface.pages.length]`);
   check(`${mode} the status bar shows the page and the page count`, status[0].includes(`Page 1 of ${status[1]}`), status);
@@ -100,7 +114,30 @@ export async function run(mode, a, b) {
   check(`${mode} the demo names the document and offers Open and Download`, await a.ev(`$id("name").textContent.length > 0 && !!$id("download") && !!$id("file")`), await a.ev(`$id("name").textContent`));
   check(`${mode} the demo lists the samples`, await a.ev(`[...document.querySelectorAll(".demo-panel a")].some((link) => link.getAttribute("href") === "?fixture=generated/comments.docx")`));
 
-  if (!b) return;
+  if (!b) {
+    // Sharing takes a moment. What is typed in that moment must not be accepted and then lost.
+    await a.ev(`(() => {
+      const real = window.fetch;
+      window.fetch = (...args) => String(args[0]).startsWith("/share") ? new Promise((resolve) => { window.releaseShare = () => { window.fetch = real; resolve(real(...args)); }; }) : real(...args);
+    })()`);
+    await a.ev(`select(start(0), start(0))`);
+    await a.paint();
+    const kept = await a.ev(`texts()`);
+    await press(a, "#share");
+    await a.wait("the share request", `typeof window.releaseShare === "function"`);
+    await a.send("Input.insertText", { text: "DURING " });
+    await a.paint();
+    check(`${mode} nothing is typed into a document while it is being shared`, JSON.stringify(await a.ev(`texts()`)) === JSON.stringify(kept), await a.ev(`texts()`));
+    await a.ev(`releaseShare()`);
+    await a.wait("the room", `location.search.includes("room=") && !$id("file").disabled && !!docxDemo.surface`);
+    check(`${mode} the shared room holds the document as it was`, JSON.stringify(await a.ev(`texts()`)) === JSON.stringify(kept), await a.ev(`texts()`));
+    check(`${mode} a shared document says its edits reach the room, and keeps its name`, await a.ev(`$id("note").textContent.includes("Shared") && $id("name").textContent === "table.docx"`), await a.ev(`[$id("note").textContent, $id("name").textContent]`));
+    await a.ev(`select(start(0), start(0))`);
+    await a.send("Input.insertText", { text: "after " });
+    await a.paint();
+    check(`${mode} the shared room takes edits again`, (await a.ev(`texts()`))[0] === "after " + kept[0], await a.ev(`texts()`));
+    return;
+  }
 
   // A person has one colour: on their caret in the other tab, and in the list of people.
   await a.ev(`author("Ada"); select(start(0) + 1, start(0) + 1)`);
@@ -122,4 +159,10 @@ export async function run(mode, a, b) {
   check(`${mode} an address without the key opens view-only, locked`, await b.ev(
     `docxDemo.session.viewOnly && !document.querySelector('[data-docxify="mode-edit"]') && !document.querySelector('[data-docxify="bold"]') && document.querySelector(".docxify-badge").textContent.includes("View only")`));
   check(`${mode} a viewer's address does not carry the key`, !(await b.ev(`location.search`)).includes("key="));
+  check(`${mode} a viewer sees the name the document was shared with`, (await b.ev(`document.getElementById("name").textContent`)) === "table.docx", await b.ev(`document.getElementById("name").textContent`));
+  // The host cannot loosen what the server allows: asking for editing leaves a viewer viewing.
+  await b.ev(`docxDemo.setMode("edit")`);
+  await b.paint();
+  check(`${mode} a host that asks a viewer's editor to edit still gets view-only`, await b.ev(
+    `docxDemo.session.viewOnly && docxDemo.surface.viewOnly && !document.querySelector('[data-docxify="bold"]') && !document.querySelector('[data-docxify="mode-edit"]')`));
 }

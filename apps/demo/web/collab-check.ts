@@ -54,24 +54,22 @@ async function stop() {
 const events = { refused: (reason: string) => fail(`refused: ${reason}`) };
 async function enter(room: string, base: Uint8Array, name: string, key?: string) {
   const presence = { status: "", people: [] as Person[] };
-  const { session, provider, canEdit } = await connect(engine, {
+  const { session, provider } = await connect(engine, {
     url: `ws://127.0.0.1:${PORT}/collab`,
     room: `${engine.roomPrefix}${room}`,
     key,
     base,
-    user: { name, color: "#30638e" },
+    user: { name },
     events,
     changed() {},
     presence: (now) => Object.assign(presence, now),
   });
-  return { session, provider, presence, canEdit };
+  return { session, provider, presence, canEdit: session.canEdit };
 }
 
-/** Asks the server for a room on a fixture, or on a file's bytes. */
-async function share(from: string | Uint8Array) {
-  const response = typeof from === "string"
-    ? await fetch(`http://127.0.0.1:${PORT}/share?fixture=${encodeURIComponent(from)}`, { method: "POST" })
-    : await fetch(`http://127.0.0.1:${PORT}/share`, { method: "POST", body: from });
+/** Asks the server for a room on a document's bytes. */
+async function share(bytes: Uint8Array, name: string) {
+  const response = await fetch(`http://127.0.0.1:${PORT}/share?name=${encodeURIComponent(name)}`, { method: "POST", body: bytes });
   return { status: response.status, ...(response.ok ? ((await response.json()) as { room: string; key: string }) : { room: "", key: "" }) };
 }
 
@@ -148,8 +146,8 @@ const home = await fetch(`http://127.0.0.1:${PORT}/`, { redirect: "manual" });
 if (home.status !== 302 || home.headers.get("location") !== "/web/index.html") fail(`the root address leads to ${home.headers.get("location")}`);
 console.log("the root address opens the page alone, not a shared room");
 
-const { room, key } = await share(fixture);
-if (!room || !key) fail("the server made no room for a fixture");
+const { room, key } = await share(base, "complex-mixed.docx");
+if (!room || !key) fail("the server made no room for a document");
 a = await enter(room, base, "A", key);
 b = await enter(room, base, "B", key);
 if (!a.canEdit || !b.canEdit) fail("someone with the room's key cannot edit");
@@ -264,16 +262,16 @@ console.log("a viewer's edits changed nothing for anyone else, and a late editor
 
 // An uploaded file becomes a room others can open.
 const table = new Uint8Array(readFileSync(join(root, "fixtures/generated/table.docx")));
-const uploaded = await share(table);
-const served = new Uint8Array(await (await fetch(`http://127.0.0.1:${PORT}/room/${uploaded.room}.docx`)).arrayBuffer());
+const uploaded = await share(table, "Q3 table.docx");
+const download = await fetch(`http://127.0.0.1:${PORT}/room/${uploaded.room}.docx`);
+const served = new Uint8Array(await download.arrayBuffer());
 if (!same(served, table)) fail("the uploaded file is served back changed");
+if (decodeURIComponent(download.headers.get("x-document-name") ?? "") !== "Q3 table.docx") fail(`the room lost its document's name: ${download.headers.get("x-document-name")}`);
 const c = await enter(uploaded.room, table, "C", uploaded.key);
 if (c.session.replica.inspect().stories.length === 0) fail("the uploaded room has no stories");
 if (!c.canEdit) fail("the person who uploaded a file cannot edit its room");
-const refused = await share(new TextEncoder().encode("not a docx"));
+const refused = await share(new TextEncoder().encode("not a docx"), "not.docx");
 if (refused.status !== 400) fail(`a non-DOCX upload got ${refused.status}`);
-const missing = await share("generated/no-such-file.docx");
-if (missing.status !== 404) fail(`a room on a missing fixture got ${missing.status}`);
 const escaped = await fetch(`http://127.0.0.1:${PORT}/web/../Cargo.toml`);
 if (escaped.status !== 404) fail(`a path out of web/ got ${escaped.status}`);
 c.provider.destroy();
@@ -286,8 +284,9 @@ await stop();
 await start();
 const gone = await fetch(`http://127.0.0.1:${PORT}/room/${room}.docx`);
 if (gone.status !== 404) fail(`a room from before the restart got ${gone.status}`);
+await until("each replica hears that the room is gone", () => a!.presence.status === "refused" && b!.presence.status === "refused");
 if (!same(a.session.replica.export(), before)) fail("a replica lost its document when the server restarted");
-console.log("after a restart the room is gone, and a replica still holds every edit made before it");
+console.log("after a restart the room is gone, each replica is told so, and still holds every edit made before it");
 
 for (const { provider } of [a, b]) provider.destroy();
 await stop();

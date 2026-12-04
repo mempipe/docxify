@@ -125,7 +125,7 @@ export async function run(mode, a, b, fixture) {
 
   // Track Changes does not record a field update.
   await a.ev(`toggle()`);
-  check(`${mode} Suggesting disables the Fields menu, with the reason`, await a.ev(`$id("fields").disabled && $id("fields").title.includes("Suggesting")`), await a.ev(`$id("fields").title`));
+  check(`${mode} Suggesting disables the Fields menu, with the reason`, await a.ev(`$id("fields").getAttribute("aria-disabled") === "true" && document.getElementById($id("fields").getAttribute("aria-describedby")).textContent.includes("Suggesting")`));
   // The editor refuses too, whatever asks it.
   await a.ev(`docxDemo.surface.updateFieldResults()`); await settle();
   check(`${mode} Track Changes refuses an update, with the reason`, (await notice()).includes("to update fields") && (await a.ev(`exported()`)).hash === updated.hash, await notice());

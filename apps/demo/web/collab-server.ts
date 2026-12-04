@@ -6,8 +6,8 @@
 //   node web/collab-server.ts [--host 127.0.0.1] [--port 8766]
 //
 // Then open http://<host>:<port>/. The page opens a document alone. Sharing
-// it asks this server for a room: POST /share, with ?fixture=<path> or with a
-// file as the body, answers a random room name and a random edit key. The
+// it asks this server for a room: POST /share?name=<file name>, with the
+// document as the body, answers a random room name and a random edit key. The
 // server seeds a room's shared state from its base the first time it is
 // opened, so no two browsers race to seed it.
 //
@@ -37,7 +37,7 @@ const wasm = await readFile(fileURLToPath(import.meta.resolve("@mempipe/docxify-
 const engine = await loadDocxEngine(wasm);
 
 const MAX_UPLOAD = 32 * 1024 * 1024;
-const rooms = new Map<string, { base: Uint8Array; key: string }>();
+const rooms = new Map<string, { base: Uint8Array; key: string; name: string }>();
 const states = new Map<string, Uint8Array>();
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -77,8 +77,8 @@ async function body(request: IncomingMessage): Promise<Uint8Array | undefined> {
   return Buffer.concat(chunks);
 }
 
-function send(response: ServerResponse, status: number, type: string, content: string | Uint8Array) {
-  response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store" });
+function send(response: ServerResponse, status: number, type: string, content: string | Uint8Array, headers: Record<string, string> = {}) {
+  response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...headers });
   response.end(content);
 }
 
@@ -86,24 +86,19 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url ?? "/", "http://localhost");
   const path = decodeURIComponent(url.pathname).slice(1);
   if (request.method === "POST" && path === "share") {
-    const fixture = url.searchParams.get("fixture");
-    let bytes: Uint8Array | undefined;
-    if (fixture !== null) {
-      bytes = fixture.endsWith(".docx") ? await file(`fixtures/${fixture}`, ["fixtures"]) : undefined;
-      if (!bytes) return send(response, 404, "text/plain", "No such sample.");
-    } else {
-      bytes = await body(request);
-      if (!bytes) return send(response, 413, "text/plain", `Uploads are limited to ${MAX_UPLOAD / 1024 / 1024} MiB.`);
-      try {
-        engine.open(bytes).free();
-      } catch (e) {
-        return send(response, 400, "text/plain", `Not a DOCX the engine opens: ${(e as Error).message}`);
-      }
+    const bytes = await body(request);
+    if (!bytes) return send(response, 413, "text/plain", `Uploads are limited to ${MAX_UPLOAD / 1024 / 1024} MiB.`);
+    try {
+      engine.open(bytes).free();
+    } catch (e) {
+      return send(response, 400, "text/plain", `Not a DOCX the engine opens: ${(e as Error).message}`);
     }
     // The name lets someone read the room and the key lets them change it, so neither may be guessable.
     const room = randomBytes(16).toString("hex");
     const key = randomBytes(16).toString("hex");
-    rooms.set(room, { base: bytes, key });
+    // Everyone who opens the room sees the name it was shared with.
+    const name = (url.searchParams.get("name") ?? "").slice(0, 200) || "document.docx";
+    rooms.set(room, { base: bytes, key, name });
     return send(response, 200, "application/json", JSON.stringify({ room, key }));
   }
   if (request.method !== "GET" && request.method !== "HEAD") return send(response, 405, "text/plain", "Not allowed.");
@@ -112,7 +107,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return response.end();
   }
   const room = /^room\/([0-9a-f]{32})\.docx$/.exec(path);
-  const content = room ? rooms.get(room[1])?.base : await file(path, ["web", "fixtures"]);
+  if (room) {
+    const shared = rooms.get(room[1]);
+    if (!shared) return send(response, 404, "text/plain", "This room is gone. The server keeps rooms only while it runs.");
+    return send(response, 200, TYPES[".docx"], shared.base, { "X-Document-Name": encodeURIComponent(shared.name) });
+  }
+  const content = await file(path, ["web", "fixtures"]);
   if (!content) return send(response, 404, "text/plain", "Not found.");
   send(response, 200, TYPES[extname(path)] ?? "application/octet-stream", content);
 }
@@ -141,9 +141,7 @@ const server = new Server({
     if (state) return state;
     const bytes = roomOf(documentName)?.base;
     if (!bytes) throw new Error(`no room named ${documentName}`);
-    // A fixed seeder ID makes the seed the same items every time, so after a
-    // restart the browsers' copies merge into the new seed instead of
-    // conflicting with it.
+    // The seeder's ID is one no browser takes, so nothing a browser writes can be mistaken for the seed.
     const seeded = engine.seed(SEEDER, bytes);
     try {
       return seeded.snapshot();

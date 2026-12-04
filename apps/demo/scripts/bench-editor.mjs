@@ -131,10 +131,8 @@ async function open(file, mode) {
   const fixture = file.startsWith("fixtures/") ? file.slice("fixtures/".length) : null;
   let url = `${base}/web/index.html?fixture=${encodeURIComponent(fixture ?? "generated/complex-mixed.docx")}`;
   if (mode === "shared") {
-    // A shared room is made on request, from a sample's name or a file's bytes.
-    const response = fixture
-      ? await fetch(`${base}/share?fixture=${encodeURIComponent(fixture)}`, { method: "POST" })
-      : await fetch(`${base}/share`, { method: "POST", body: readFileSync(join(root, file)) });
+    // A shared room is made on request, from the document's bytes.
+    const response = await fetch(`${base}/share?name=${encodeURIComponent(file.split("/").pop())}`, { method: "POST", body: readFileSync(join(root, file)) });
     const { room, key } = await response.json();
     url = `${base}/web/index.html?room=${room}&key=${key}`;
   }

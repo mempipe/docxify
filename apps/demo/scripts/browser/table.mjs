@@ -42,7 +42,7 @@ export const helpers = `(() => {
     if (!caret) return null;
     return [[...document.querySelectorAll(".pages .page")].indexOf(caret.closest(".page")), caret.style.left, caret.style.top];
   };
-  window.tablebar = () => !$id("table").disabled && !$id("table").hasAttribute("data-disabled");
+  window.tablebar = () => !$id("table").hasAttribute("data-disabled");
   window.widths = () => { const t = firstTable(); return t ? docxDemo.session.inspectNode(t.attrs.id).grid : null; };
   window.opened = []; window.open = (url, name, features) => { opened.push([url, name, features]); return null; };
   window.exported = () => { return docxDemo.engine.validate(docxDemo.session.replica.export()).valid; };

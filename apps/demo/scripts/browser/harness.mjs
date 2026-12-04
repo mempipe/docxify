@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -207,7 +207,7 @@ async function session(feature) {
     const more = feature.query ? `${feature.query}&` : "";
     await feature.run("local", await tab(`${base}?${more}fixture=${fixture}`), undefined, fixture);
     // A shared room is made on request. Both tabs open it with its key, so both may edit.
-    const made = await (await fetch(`http://127.0.0.1:${port}/share?fixture=${encodeURIComponent(fixture)}`, { method: "POST" })).json();
+    const made = await (await fetch(`http://127.0.0.1:${port}/share?name=${encodeURIComponent(fixture.split("/").pop())}`, { method: "POST", body: readFileSync(join(root, "fixtures", fixture)) })).json();
     const room = `${base}?${more}room=${made.room}&key=${made.key}`;
     const one = await tab(room);
     const two = await tab(room);

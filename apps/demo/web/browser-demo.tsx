@@ -13,11 +13,10 @@ import "@mempipe/docxify-editor/styles.css";
 import "./theme.css";
 
 import { alone, connect, guest, type Presence, type ReplicaSession, type User } from "@mempipe/docxify-editor/collab";
-import { authorColor } from "@mempipe/docxify-editor/colors";
 import { resolutionNotes } from "@mempipe/docxify-editor/editor";
 import { loadDocxEngine } from "@mempipe/docxify-editor/engine";
 import { DocxEditor, type Mode } from "@mempipe/docxify-editor/react";
-import { type Surface, SURFACE_CSS } from "@mempipe/docxify-editor/surface";
+import type { Surface } from "@mempipe/docxify-editor/surface";
 import { Download, Link, PanelLeft, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -37,10 +36,6 @@ const SAMPLES = [
 ];
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const NAME = "docx-engine-demo.user";
-
-const style = document.createElement("style");
-style.textContent = SURFACE_CSS;
-document.head.append(style);
 
 const engine = await loadDocxEngine();
 const noEvents = { refused() {} };
@@ -73,6 +68,14 @@ async function fetchBytes(path: string): Promise<Uint8Array> {
   const response = await fetch(path);
   if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
   return new Uint8Array(await response.arrayBuffer());
+}
+
+/** A room's document as it was shared, and the name it was shared with. */
+async function fetchRoom(room: string): Promise<{ base: Uint8Array; name: string }> {
+  const response = await fetch(`/room/${room}.docx`);
+  if (!response.ok) throw new Error(await response.text());
+  const name = decodeURIComponent(response.headers.get("X-Document-Name") ?? "") || "document.docx";
+  return { base: new Uint8Array(await response.arrayBuffer()), name };
 }
 
 const initials = (name: string) =>
@@ -134,6 +137,7 @@ function App() {
   const openAlone = useCallback(
     (bytes: Uint8Array, name: string, sample: string | null) => {
       const session = alone(engine, bytes, noEvents, () => changed());
+      setPresence({ status: "", people: [] });
       show({ session, name, sample, shared: null }, sample ? `?fixture=${sample}` : "?");
       return drawn();
     },
@@ -141,10 +145,11 @@ function App() {
   );
 
   const join = useCallback(
-    async (room: string, key: string | null, name: string, sample: string | null) => {
-      const base = await fetchBytes(`/room/${room}.docx`);
+    async (room: string, key: string | null, sample: string | null) => {
+      const { base, name } = await fetchRoom(room);
       const scheme = location.protocol === "https:" ? "wss" : "ws";
-      const { session, provider, canEdit } = await connect(engine, {
+      setPresence({ status: "connecting", people: [] });
+      const { session, provider } = await connect(engine, {
         url: `${scheme}://${location.host}/collab`,
         room: `${engine.roomPrefix}${room}`,
         key: key ?? undefined,
@@ -154,7 +159,7 @@ function App() {
         changed: () => changed(),
         presence: setPresence,
       });
-      if (!canEdit) setMode("view");
+      const { canEdit } = session;
       show(
         {
           session,
@@ -196,7 +201,7 @@ function App() {
   useEffect(() => {
     const room = params.get("room");
     const sample = params.get("fixture") ?? SAMPLES[0];
-    if (room) void attempt("the shared document", () => join(room, params.get("key"), "Shared document", null));
+    if (room) void attempt("the shared document", () => join(room, params.get("key"), null));
     else void attempt(sample, async () => await openAlone(await fetchBytes(`../fixtures/${sample}`), sample.split("/").pop()!, sample));
     // Runs once: the address is read when the page loads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -205,16 +210,23 @@ function App() {
   const share = () =>
     attempt("a shared room", async () => {
       if (!opened) return;
-      // The room starts from the document as it is now, edits included.
-      const response = await fetch("/share", { method: "POST", body: opened.session.replica.export() as BodyInit });
-      if (!response.ok) throw new Error(await response.text());
-      const { room, key } = (await response.json()) as { room: string; key: string };
-      await join(room, key, opened.name, opened.sample);
+      // The room starts from the document as it is now. What was typed while the room is made would stay behind in this session, so the pages take no edits until the room opens.
+      const surface = surfaceRef.current;
+      const viewing = surface?.viewOnly ?? false;
+      if (surface) surface.viewOnly = true;
+      try {
+        const response = await fetch(`/share?name=${encodeURIComponent(opened.name)}`, { method: "POST", body: opened.session.replica.export() as BodyInit });
+        if (!response.ok) throw new Error(await response.text());
+        const { room, key } = (await response.json()) as { room: string; key: string };
+        await join(room, key, opened.sample);
+      } catch (error) {
+        if (surface && surfaceRef.current === surface) surface.viewOnly = viewing;
+        throw error;
+      }
     });
 
   const leave = () => {
     if (!opened?.shared) return;
-    if (mode === "view") setMode("edit");
     void attempt(opened.name, () => openAlone(opened.session.replica.export(), opened.name, null));
   };
 
@@ -238,7 +250,7 @@ function App() {
   };
 
   const rename = (name: string) => {
-    const next = { name: name.trim() || user.name, color: authorColor(name.trim() || user.name) };
+    const next = { name: name.trim() || user.name };
     setUser(next);
     try {
       localStorage.setItem(NAME, JSON.stringify(next));
@@ -271,7 +283,14 @@ function App() {
   });
 
   const viewer = !!opened?.shared && opened.shared.key === null;
-  const people = opened?.shared && presence.status === "connected" ? presence.people : [];
+  // The server came back without the room, as it does after a restart.
+  const gone = !!opened?.shared && presence.status === "refused";
+  const sharing = !!opened?.shared && !gone;
+  const people = sharing && presence.status === "connected" ? presence.people : [];
+  let note = "Kept in this tab only. Download to keep your changes.";
+  if (gone) note = "This room is gone. Download keeps this copy, and Shared starts a new room.";
+  else if (viewer) note = "You are viewing a shared document.";
+  else if (sharing) note = "Shared. Your edits reach everyone in this room.";
 
   return (
     <div className="demo">
@@ -285,8 +304,8 @@ function App() {
         <span className="demo-name" id="name">
           {opened?.name ?? ""}
         </span>
-        <span className="demo-note">
-          {viewer ? "You are viewing a shared document." : "Kept in this tab only. Download to keep your changes."}
+        <span className={gone ? "demo-status" : "demo-note"} id="note" role={gone ? "status" : undefined}>
+          {note}
         </span>
         <span className="demo-spacer" />
         {people.length > 0 && (
@@ -298,19 +317,19 @@ function App() {
             ))}
           </span>
         )}
-        {opened?.shared && presence.status !== "connected" && <span className="demo-note">{presence.status}</span>}
+        {sharing && presence.status !== "connected" && <span className="demo-note">{presence.status}</span>}
         {status && (
           <span className="demo-status" role="status">
             {status}
           </span>
         )}
-        {opened?.shared && (
+        {sharing && (
           <button type="button" className="demo-button" onClick={() => void copy(false)}>
             <Link aria-hidden />
             Copy view link
           </button>
         )}
-        {opened?.shared?.key && (
+        {sharing && opened?.shared?.key && (
           <button type="button" className="demo-button" onClick={() => void copy(true)}>
             <Link aria-hidden />
             Copy edit link
@@ -362,10 +381,10 @@ function App() {
             <section>
               <h2>Session</h2>
               <div className="demo-segments" role="group" aria-label="Session">
-                <button type="button" className="demo-button" aria-pressed={!opened?.shared} disabled={busy || !opened} onClick={leave}>
+                <button type="button" className="demo-button" aria-pressed={!sharing} disabled={busy || !opened} onClick={leave}>
                   Just me
                 </button>
-                <button type="button" className="demo-button" aria-pressed={!!opened?.shared} disabled={busy || !opened || !!opened.shared} onClick={() => void share()}>
+                <button type="button" className="demo-button" id="share" aria-pressed={sharing} disabled={busy || !opened || sharing} onClick={() => void share()}>
                   Shared
                 </button>
               </div>
@@ -403,7 +422,6 @@ function App() {
               user={user}
               mode={mode}
               onModeChange={setMode}
-              modeLocked={viewer}
               onSurface={onSurface}
               onError={() => settled.current?.()}
               onNotice={said}
