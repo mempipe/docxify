@@ -7,9 +7,9 @@ Word was measured on 2026-12-05 by asking it where it placed each paragraph and 
 
 The editor's pages were laid out in headless Chrome by the demo.
 
-### D1 — A comment's range is read from pictures as well as text
+The operator approved D1 to D4 on 2026-12-05.
 
-Proposed: awaiting operator approval.
+### D1 — A comment's range is read from pictures as well as text
 
 The layout looked for a comment's range only on pieces of text. A comment whose range held a picture and no text was found nowhere, and took the fallback for a comment that covers nothing: the top of the first page.
 
@@ -20,8 +20,6 @@ Word reports a comment on a picture at the top of the picture's line, on the pic
 Not seen: where Word draws the balloon itself beside a line as tall as a picture. Word gave the comment's place in the text, not its balloon's, and a picture of Word's window could not be taken.
 
 ### D2 — Line spacing adds the font's height, and does not multiply a picture
-
-Proposed: awaiting operator approval.
 
 The layout took a line's natural height, picture included, and multiplied it by the paragraph's line spacing. A 277-point picture at 1.15 made a line 321 points tall. Word makes it 279.
 
@@ -47,8 +45,6 @@ Not measured: the "exactly" and "at least" rules, which this change leaves as th
 
 ### D3 — A picture alone on its line is the whole line
 
-Proposed: awaiting operator approval.
-
 At single spacing Word made the line of a picture alone exactly 100.0 points, with a paragraph mark of 8, 12, 16 and 36 points. The paragraph mark adds nothing below the picture.
 
 With the letter "a" before the picture, Word's line at single spacing was 103.4 points at 12 points and 104.6 at 16: the picture on the baseline, and the text's descent below it. At double spacing those lines grew by one font's line, as D2 says.
@@ -58,8 +54,6 @@ So on a line with a picture and no text, the picture's height is the line's natu
 Word's descent in those two lines is about 7% more than the font's own. That difference is in how text is measured, not in pictures, and is left alone.
 
 ### D4 — A commented picture is marked with an outline in its comment's colour
-
-Proposed: awaiting operator approval.
 
 Commented text is shaded in its comment's colour. A picture hides a shade behind it, so a commented picture gets a thin outline in that colour, drawn inside its edge so it moves nothing.
 
