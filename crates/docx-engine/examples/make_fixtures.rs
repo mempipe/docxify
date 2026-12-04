@@ -921,6 +921,27 @@ fn paragraph_layout() -> Fixture {
     ))
 }
 
+/// Red double borders of several widths between the rows of one table, with
+/// no other borders, so each can be measured on its own.
+fn double_borders() -> Fixture {
+    let rows: String = [("Above", 0), ("Four", 4), ("Eight", 8), ("Eleven", 11), ("Sixteen", 16)]
+        .iter()
+        .map(|(text, eighths)| {
+            let top = if *eighths == 0 {
+                String::new()
+            } else {
+                format!(r#"<w:tcBorders><w:top w:val="double" w:sz="{eighths}" w:space="0" w:color="FF0000"/></w:tcBorders>"#)
+            };
+            format!(r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/>{top}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc></w:tr>"#)
+        })
+        .collect();
+    Fixture::new(format!(
+        r#"{}<w:tbl><w:tblPr><w:tblW w:w="3000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>{rows}</w:tbl>{}{SECT}"#,
+        p("Double borders 4, 8, 11 and 16 eighths of a point wide."),
+        p("After the table."),
+    ))
+}
+
 fn table_layout() -> Fixture {
     let styles = format!(
         concat!(
@@ -1158,6 +1179,7 @@ fn main() {
         ("control-placeholders", Fixture::new(format!("{}{SECT}", control_placeholders()))),
         ("hidden-text", Fixture::new(format!("{}{SECT}", hidden_text()))),
         ("table-styles", table_styles()),
+        ("double-borders", double_borders()),
         ("fields", Fixture::new(fields())),
     ];
 
