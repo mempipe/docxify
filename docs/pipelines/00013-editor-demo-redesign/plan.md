@@ -1,6 +1,6 @@
 # Plan
 
-Steps 1 to 3 are built. Steps 4 to 9 are not. This plan was written from reading the package and the demo on 2026-12-04.
+All nine steps are built. The outcome is checked below, item by item. Two items need the operator's eye, and D13 and D14 await approval.
 
 ## What exists to build on
 
@@ -36,52 +36,51 @@ Each step leaves `moon check --all` passing. Tests come with the behaviour they 
 
 Steps 1 to 3 change no interface and can merge on their own. Whether they do is the operator's call.
 
-## Verified so far
+## Verification
 
-Run on 2026-12-04 at the commit that added zoom.
+Run on 2026-12-04 at the commit that rebuilt the demo. The machine was busy with other work, so the times the checks print say nothing about speed.
 
-| Step | Check | Result |
+| Outcome | Check | Result |
 | --- | --- | --- |
-| 1 | `packages/editor/src/session.test.ts`: a view-only session refuses `apply`, `undo` and `redo` | Passes. Two of its three tests failed before the change. |
-| 1 | `scripts/browser/view.mjs`: typing, deleting, pasting, cutting and formatting change nothing, the export is the same, copy works, another person's edit arrives | 13 checks pass. The focus check failed until the surface focused the view itself. |
-| 2 | `layout.test.ts`: an author who appears earlier moves nobody's colour | Passes. It failed against colours given in order. |
-| 3 | `scripts/browser/zoom.mjs` at 820px wide: the page's left edge is in reach, the page is drawn at the zoom, and a click places the caret under it at 100%, 150% and 50% | 20 checks pass. The left-edge check failed before the change. |
-| 1 to 3 | `moon check --all` | All 21 tasks pass. |
-| 1 to 3 | `moon run demo:browser` | All 22 features pass. |
+| The package provides its own toolbar, cards and status bar | `apps/demo/web/browser-demo.tsx` imports `DocxEditor` and defines no editing control | Read in the diff |
+| Built on Base UI, no Mempipe styling in the package | `rg -il "mempipe\|geist" packages/editor/src` | Only the package's own name, in `ui/` and the README |
+| A host can restyle without changing the package | `apps/demo/web/theme.css` sets the `--docxify-*` properties | Seen in Chrome in both themes |
+| Three modes, host-chosen and lockable | `scripts/browser/interface.mjs` | Passes: viewing, the switch back, and a keyless address that opens locked |
+| View-only changes nothing | `packages/editor/src/session.test.ts`, `scripts/browser/view.mjs` | Pass. The session tests failed before the change |
+| View-only still selects and copies | `view.mjs` | Passes. It sends a copy event to the focused view, not a real ⌘C |
+| A viewer cannot change a shared document | `web/collab-check.ts`: a viewer's session refuses, and an update a rogue client sends reaches nobody and is not stored | Passes. It failed with the server's read-only line removed |
+| The toolbar keeps one height | `interface.mjs`, caret in and out of a table, at 1440px and 820px | Passes |
+| Disabled with a reason, refusals do not move the page | `interface.mjs` | Passes |
+| Undo, redo, page number and count | `interface.mjs` | Passes |
+| Cards beside the page at their text | The existing `comment`, `track`, `tracked_move` checks | Pass. The look was seen in Chrome |
+| One stable colour per person | `layout.test.ts`, and `interface.mjs` for the caret and the header | Pass. The layout test failed before the change |
+| No part of the page out of reach, fit width, zoom | `scripts/browser/zoom.mjs` at 820px, and a probe at 390px | Passes. At 390px the page and balloons fit the window |
+| The demo's header, samples, Open, Download, people, alone or shared | `interface.mjs`, `editing.mjs`, `style.mjs` | Pass |
+| The root address is not a shared room | `collab-check.ts` | Passes |
+| Looks as the canvas does, light and dark | Screenshots from headless Chrome at 1440px in both themes, beside the canvas | Close, with the departures in D13. The operator confirms |
+| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,341 checks |
 
-Settled from the risks below:
+Not checked:
 
-- Positions under zoom. The painter already converts between page and screen by the drawn size, so only the hidden input box needed the zoom.
-- Copying in view-only. ProseMirror focuses only an editable view, so the surface focuses a viewer's view itself.
+- A real phone. The 390px result is from a desktop Chrome window made narrow.
+- A real ⌘C in view-only.
+- Safari and Firefox. The checks run in Chrome only, as before.
+- `scripts/bench-editor.mjs`. It was changed to ask for a room and was not run.
+- The first of the two interface commits by itself. It removed the old page's script before the next commit added the new one, so only the pair was checked.
 
-Not yet checked: a real ⌘C in view-only. The check sends a copy event to the view, which proves the view answers it once focused.
+## What the browser checks changed
 
-## Verification still to do
+The intent allows the browser check to change "only where it names a control that moved". These changes go further, and each follows from a decision:
 
-Each row names the check that will cover an item of the intent's proposed outcome. None of these has been run unless the table above says so.
+- **Controls by name.** The checks find the editor's controls by their `data-docxify` names, and open the Table, Fields and style lists as a person does.
+- **Track changes.** The checks switch modes where they pressed the Track changes button.
+- **Disabled controls (D11).** The fields check now expects the Fields menu to be off while suggesting, then asks the editor directly and expects its refusal.
+- **Rooms (D6).** The harness asks the server for a room for the shared half of each feature. The collaboration check expects a room to be gone after a restart, where it expected a sample's room to be restored.
+- **Loading (D14).** The style check expected Download during a switch to give the old file. It now expects the file the header names.
 
-| Outcome | Check |
-| --- | --- |
-| The package provides its own toolbar, cards and status bar | The demo's page imports them from the package and defines none. Read in review. |
-| Built on Base UI, no Mempipe styling in the package | `rg -i "mempipe|geist" packages/editor/src` finds only the package's own name. |
-| A host can restyle without changing the package | The demo's stylesheet is the proof. A browser check reads a toolbar button's computed colour in both themes. |
-| Three modes, host-chosen and lockable | Browser check: each mode, and the switch absent when locked. |
-| View-only changes nothing | Step 1's test, and a browser check that types, pastes, cuts and drops, then compares the exported document. |
-| View-only still selects, copies, follows links | Browser check. |
-| A viewer cannot change a shared document | Step 7's check in `demo:collab`. |
-| The toolbar keeps one height | Browser check, caret in and out of a table, at 1440px and 820px. |
-| Disabled with a reason, refusals do not move the page | Browser check: the reason's text, and the page's top before and after a refusal. |
-| Undo, redo, page number and count | Browser check. |
-| Cards beside the page at their text | The existing comment and tracked-change checks, and by eye against the canvas. |
-| One stable colour per person | Step 2's test, and a browser check that a person's caret and comment share a colour. |
-| No part of the page out of reach, fit width, zoom | Step 3's check, also at 390px. |
-| The demo's header, samples, Open, Download, people, alone or shared | Browser check. |
-| The root address is not a shared room | `demo:collab`: `GET /` does not redirect to a room. |
-| Looks as the canvas does, light and dark | By eye in Chrome, both themes, beside the canvas. The operator confirms. |
-| Everything still works | `moon check --all` and `moon run demo:browser`. |
+## Risks, as they turned out
 
-## Risks to settle early
-
-- **Positions under zoom.** Hit-testing and popup placement read drawn positions. Step 3 finds out before any interface depends on it.
-- **Copying in view-only.** The hidden input views take focus so the clipboard works. View-only must keep copy working without them accepting input. Step 1 finds out.
-- **Undo and redo buttons.** The replica reports whether an undo happened, not whether one is available. If it cannot say, the buttons stay enabled and do nothing when there is nothing to undo.
+- **Positions under zoom.** The painter already converted between page and screen by the drawn size. Only the hidden input box needed the zoom.
+- **Copying in view-only.** ProseMirror focuses only an editable view, so the surface focuses a viewer's view itself.
+- **Undo and redo buttons.** The replica cannot say whether an undo is available, so the buttons stay on and do nothing when there is nothing to undo.
+- **A surface that outlives its session.** For one render after the session changes, the component still held the destroyed surface, and setting its mode threw. The component now checks that the surface is the open one.

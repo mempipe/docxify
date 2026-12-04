@@ -1,6 +1,6 @@
 # Editor and demo redesign: decisions
 
-D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day.
+D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build and are proposed.
 
 No other pipeline has a binding decision. 00004 D1 says tracked changes and comments are drawn as Word draws them, with balloons beside the page. D8 keeps that.
 
@@ -117,6 +117,27 @@ The editor's own refusals stay. The disabled states are a second, earlier signal
 The demo's stylesheet states the Mempipe design system's light and dark token values, from `@mempipe/design-system` 0.2.0, and loads Geist and Geist Mono from Fontsource (OFL-1.1). The demo does not depend on the design system's package, so the repository builds without access to it.
 
 What it costs: the values are a copy and can drift. The stylesheet names the version they came from.
+
+### D13 — Where the build departs from the canvas
+
+Proposed: awaiting operator approval.
+
+- **No list-level buttons.** The canvas shows two. The editor changes a list item's level only with the caret at the item's start or with several paragraphs selected, as Tab does. A button would do nothing at most caret positions, with no way to say why. Tab and Shift+Tab still work.
+- **Cards show a name, not a picture or a time.** A balloon's text is laid out by the page's own layout, as D8 keeps it. A picture and a time would be new items in that layout.
+- **Fields is a menu.** The canvas shows one Update fields button. The demo had two side by side, an action and a switch, and the audit found them confusing. The menu holds both: "Update fields now" and "Ask Word to update fields on open".
+- **Two links to copy.** The canvas shows one Copy link. The header has "Copy view link" for everyone in a room and "Copy edit link" for those who hold its key, so nobody shares the key by mistake.
+- **No "Hide markup".** D4 moved it out.
+- **On a phone, Fit width fits the page and its balloons together,** as D8 says. On a 390px window that draws the page at about 30%, so reading means zooming in.
+
+### D14 — While a file loads, the page shows it loading
+
+Proposed: awaiting operator approval.
+
+Before, the demo kept the open document on screen until the next one was ready, and Download during that time gave the old file. The editor now belongs to one session: when the host passes another, the old pages go and the new ones are drawn when their fonts are loaded.
+
+So the page switches at once. The header names the new file, Open stays off until its pages are drawn, and Download gives the file the header names. A file that cannot be opened at all leaves the open document in place and says why.
+
+Rejected: drawing the next document in a hidden second editor and swapping when it is ready. That is a second editor on the page to save a moment of blank pages.
 
 ## Dependencies added
 
