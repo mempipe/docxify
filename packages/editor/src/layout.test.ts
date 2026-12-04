@@ -429,6 +429,23 @@ test("line spacing adds to a picture's line by the font's height, not the pictur
   assert.equal(spaced(480, inlines("a")).height, 24);
 });
 
+test("a picture shorter than the font's line, alone on its line, does not shrink the line to itself, as in Word", () => {
+  const alone = (height: number, spacing: Partial<EffectiveParagraph["spacing"]> = {}) =>
+    lines(para("", { spacing: { ...PROPS.spacing, ...spacing } }, { inlines: [picture(height)] }), 300)[0];
+  // Word's line is four fifths of the font's 12pt line and a fifth of the picture, until the picture is as tall as the font's line.
+  assert.equal(alone(5).height, 0.8 * 12 + 0.2 * 5);
+  assert.equal(alone(1).height, 0.8 * 12 + 0.2 * 1);
+  assert.equal(alone(12).height, 12);
+  assert.equal(alone(13).height, 13);
+  assert.equal(alone(5, { line: 480 }).height, 0.8 * 12 + 0.2 * 5 + 12);
+  // The picture stays on the baseline, with as much of the font's descent below it as the line has room for.
+  assert.deepEqual([alone(5).ascent, alone(5).descent].map((n) => Number(n.toFixed(6))), [8.2, 2.4]);
+  // "At least" starts from the same natural height, and "exactly" sets the height whatever the line holds.
+  assert.equal(alone(40, { line: 240, line_rule: "at_least" }).height, 40);
+  assert.equal(alone(5, { line: 400, line_rule: "at_least" }).height, 20);
+  assert.equal(alone(40, { line: 480, line_rule: "exact" }).height, 24);
+});
+
 test("a comment on a picture is beside the picture, on its page", () => {
   const section = { ...SMALL, page_width: 300 / TWIP, page_height: 60 / TWIP };
   const body = [
