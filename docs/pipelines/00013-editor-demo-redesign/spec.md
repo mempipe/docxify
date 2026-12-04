@@ -1,6 +1,6 @@
 # Editor and demo redesign: decisions
 
-D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build, and the operator approved them on 2026-12-05. D15 is the operator's, from the review.
+D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build, and the operator approved them on 2026-12-05. D15 is the operator's, given on 2026-12-05.
 
 No other pipeline has a binding decision. 00004 D1 says tracked changes and comments are drawn as Word draws them, with balloons beside the page. D8 keeps that.
 
@@ -137,7 +137,7 @@ Rejected: drawing the next document in a hidden second editor and swapping when 
 
 ### D15 — The mode switch is in the status bar
 
-The canvas shows the switch at the right of the toolbar. The review found that it made the toolbars unequal. At 820px the editing toolbar wrapped to two rows with the switch alone on the second, and the viewing bar stayed one row, so a change of mode moved the page 38px. Sharing passes through Viewing, so pressing Shared moved it too.
+The canvas shows the switch at the right of the toolbar. That made the toolbars unequal. At 820px the editing toolbar wrapped to two rows with the switch alone on the second, and the viewing bar stayed one row, so a change of mode moved the page 38px. Sharing passes through Viewing, so pressing Shared moved it too.
 
 On 2026-12-05 the operator said: "move the mode switch into the status bar".
 
