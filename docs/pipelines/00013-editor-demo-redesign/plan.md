@@ -1,6 +1,6 @@
 # Plan
 
-Nothing is built yet. This plan was written from reading the package and the demo on 2026-12-04.
+Steps 1 to 3 are built. Steps 4 to 9 are not. This plan was written from reading the package and the demo on 2026-12-04.
 
 ## What exists to build on
 
@@ -36,9 +36,29 @@ Each step leaves `moon check --all` passing. Tests come with the behaviour they 
 
 Steps 1 to 3 change no interface and can merge on their own. Whether they do is the operator's call.
 
-## Verification
+## Verified so far
 
-Nothing below has been run. Each row names the check that will cover an item of the intent's proposed outcome.
+Run on 2026-12-04 at the commit that added zoom.
+
+| Step | Check | Result |
+| --- | --- | --- |
+| 1 | `packages/editor/src/session.test.ts`: a view-only session refuses `apply`, `undo` and `redo` | Passes. Two of its three tests failed before the change. |
+| 1 | `scripts/browser/view.mjs`: typing, deleting, pasting, cutting and formatting change nothing, the export is the same, copy works, another person's edit arrives | 13 checks pass. The focus check failed until the surface focused the view itself. |
+| 2 | `layout.test.ts`: an author who appears earlier moves nobody's colour | Passes. It failed against colours given in order. |
+| 3 | `scripts/browser/zoom.mjs` at 820px wide: the page's left edge is in reach, the page is drawn at the zoom, and a click places the caret under it at 100%, 150% and 50% | 20 checks pass. The left-edge check failed before the change. |
+| 1 to 3 | `moon check --all` | All 21 tasks pass. |
+| 1 to 3 | `moon run demo:browser` | All 22 features pass. |
+
+Settled from the risks below:
+
+- Positions under zoom. The painter already converts between page and screen by the drawn size, so only the hidden input box needed the zoom.
+- Copying in view-only. ProseMirror focuses only an editable view, so the surface focuses a viewer's view itself.
+
+Not yet checked: a real ⌘C in view-only. The check sends a copy event to the view, which proves the view answers it once focused.
+
+## Verification still to do
+
+Each row names the check that will cover an item of the intent's proposed outcome. None of these has been run unless the table above says so.
 
 | Outcome | Check |
 | --- | --- |

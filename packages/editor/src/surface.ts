@@ -231,6 +231,7 @@ export class Surface {
   /** The page whose copy of a repeated header or footer the caret is in. */
   private page = 0;
   private bias: Bias = 1;
+  private scale = 1;
   /** Whether the surface is moving the selection itself, with the bias it chose. */
   private selecting = false;
   /** The x a run of Up and Down keys keeps to, and the position it last put the caret at. */
@@ -269,6 +270,23 @@ export class Surface {
       surface.destroy();
       throw error;
     }
+  }
+
+  get zoom(): number {
+    return this.scale;
+  }
+
+  /** Draws the pages larger or smaller. The layout is in points and does not change, so no line or page breaks differently. */
+  set zoom(scale: number) {
+    this.scale = scale;
+    this.root.style.zoom = String(scale);
+    this.schedule();
+  }
+
+  /** The zoom at which the widest page, with its balloons, is `width` CSS pixels wide. */
+  fit(width: number): number {
+    const widest = Math.max(...this.laid.map((page) => page.width)) + this.markup.width;
+    return width / ((widest * 96) / 72);
   }
 
   get viewOnly(): boolean {
@@ -811,9 +829,10 @@ export class Surface {
   private follow(caret: Rect) {
     const client = this.painter.clientRect(caret);
     const root = this.root.getBoundingClientRect();
-    this.input.style.left = `${client.left - root.left}px`;
-    this.input.style.top = `${client.top - root.top}px`;
-    this.input.style.height = `${client.height}px`;
+    // The input box is inside the zoomed root, so its own lengths are scaled again.
+    this.input.style.left = `${(client.left - root.left) / this.scale}px`;
+    this.input.style.top = `${(client.top - root.top) / this.scale}px`;
+    this.input.style.height = `${client.height / this.scale}px`;
     const { view } = this.active;
     if (!view.hasFocus()) return;
     const at = view.coordsAtPos(view.state.selection.head);

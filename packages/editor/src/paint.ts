@@ -417,8 +417,8 @@ export class Painter {
 }
 
 export const PAINT_CSS = `
-.pages{display:flex;flex-direction:column;align-items:center;gap:16pt;padding:16pt 0;background:#e6e6e6}
-.pages .page{position:relative;flex:none;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);overflow:hidden;cursor:text;content-visibility:auto}
+.pages{display:flex;flex-direction:column;gap:16pt;padding:16pt 0;background:#e6e6e6}
+.pages .page{position:relative;flex:none;margin:0 auto;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);overflow:hidden;cursor:text;content-visibility:auto}
 .pages .layer{position:absolute;inset:0}
 .pages .overlay{pointer-events:none}
 .pages .line{position:absolute;width:0}
