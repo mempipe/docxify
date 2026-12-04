@@ -22,6 +22,7 @@ import { TextSelection } from "prosemirror-state";
 // Awareness carries each person's name and colour, and their selection as
 // positions the replica keeps beside the same content while others edit.
 
+import { authorColor } from "./colors.ts";
 import { pointAt, type Caret, type Editor, type EditorEvents, type Session } from "./editor.ts";
 import type { DocxEngine, DocxShared } from "./engine.ts";
 import { HocuspocusProvider, Y } from "./collab-deps.ts";
@@ -239,23 +240,22 @@ export class ReplicaSession implements Session {
 const frame = (run: () => void) =>
   typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => run()) : setTimeout(run, 0);
 
-const COLORS = ["#d1495b", "#00798c", "#edae49", "#30638e", "#6a4c93", "#2a9d8f", "#e76f51", "#8d6e63"];
-
 /** A name and a colour for someone who has none yet. */
 export function guest(): User {
   const n = crypto.getRandomValues(new Uint32Array(1))[0];
-  return { name: `Guest ${100 + (n % 900)}`, color: COLORS[n % COLORS.length] };
+  const name = `Guest ${100 + (n % 900)}`;
+  return { name, color: authorColor(name) };
 }
 
 /**
- * Someone's name and colour from their awareness state. Another browser
- * sets them, and the colour goes into a style attribute, so only a hex
- * colour is taken.
+ * Someone's name from their awareness state, and the colour that name has
+ * here. The colour another browser sends is not used: it could differ from
+ * the one on that person's comments and changes.
  */
 const user = (state: Record<string, unknown>): User => {
-  const { name, color } = (state.user ?? {}) as Partial<User>;
-  const hex = typeof color === "string" && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color);
-  return { name: (typeof name === "string" && name) || "Someone", color: hex ? color : "#888" };
+  const sent = (state.user as Partial<User> | undefined)?.name;
+  const name = (typeof sent === "string" && sent) || "Someone";
+  return { name, color: authorColor(name) };
 };
 
 export interface Connection {

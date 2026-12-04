@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Node as PMNode } from "prosemirror-model";
 import { type Block, Blocks, type Cell, type Float, type Inline, type LayoutInput, type Paragraph, type Table, type TextStyle, TWIP } from "./blocks.ts";
+import { authorColor } from "./colors.ts";
 import { caretX, type Line, LineBreaker, offsetAt } from "./lines.ts";
 import { type Balloon, describe, markup, MOVE_COLOR, place, REPLY_HEIGHT } from "./markup.ts";
 import { FixedMeasurer } from "./measure.ts";
@@ -437,8 +438,13 @@ test("balloons say what changes removed, moved and reformatted, and what comment
     ["Carol", "Nice"],
     ["Alice", "Deleted: ¶"],
   ]);
-  assert.deepEqual([...m.colors], [["Bob", "#c0423f"], ["Alice", "#3376cd"], ["Carol", "#7a4fa3"]]);
-  assert.deepEqual(m.pages[0].map((b) => b.color), [MOVE_COLOR, "#3376cd", MOVE_COLOR, "#3376cd", "#3376cd", "#7a4fa3", "#3376cd"]);
+  const [alice, carol] = [authorColor("Alice"), authorColor("Carol")];
+  assert.deepEqual([...m.colors], [["Bob", authorColor("Bob")], ["Alice", alice], ["Carol", carol]]);
+  assert.deepEqual(m.pages[0].map((b) => b.color), [MOVE_COLOR, alice, MOVE_COLOR, alice, alice, carol, alice]);
+  // Someone new, changing text before everyone else's, moves nobody's colour.
+  const earlier = [para("", {}, { start: 60, inlines: [text("z", 0), removed("del", "Zed", "first", 1)] }), ...body];
+  const withZed = markup(layout(earlier, { section: { ...SMALL, page_width: 300 / TWIP, page_height: 600 / TWIP } }), comments, measurer, (run) => blocks.style(run));
+  for (const [author, color] of m.colors) assert.equal(withZed.colors.get(author), color);
   const [from, , to, , formatted, comment] = m.pages[0];
   assert.deepEqual([from.partner, to.partner], [20, 1]);
   assert.deepEqual([formatted.from, formatted.to], [30, 33]);

@@ -4,6 +4,7 @@
 // where its content was drawn, and their text goes through the pages' own
 // line breaker, so it measures and paints like the rest of the page.
 
+import { authorColor } from "./colors.ts";
 import type { Comment, Inline, Paragraph, TextStyle } from "./blocks.ts";
 import { type Line, LineBreaker, type Piece } from "./lines.ts";
 import type { Measurer } from "./measure.ts";
@@ -23,8 +24,6 @@ const PADDING = 2;
 /** Below a comment's text, for its Reply button. */
 export const REPLY_HEIGHT = 14;
 const GAP = 4.5;
-/** Word's colours for the first two authors, sampled from Word; it gives each author the next colour in order. */
-const AUTHOR_COLORS = ["#c0423f", "#3376cd", "#7a4fa3", "#b5651d", "#1f7a7a", "#a63d74", "#5c6f2b", "#4d5a99"];
 export const MOVE_COLOR = "#3a6139";
 
 export interface Balloon {
@@ -189,12 +188,14 @@ function found(page: number, f: Extract<Fragment, { kind: "line" }>, piece: Piec
 /**
  * The balloons for laid-out pages. `style` gives a run's text style, with its
  * font resolved as the pages resolve it; `comments` are the document's.
+ * `palette` replaces the colours authors are given.
  */
 export function markup(
   pages: Page[],
   comments: Map<string, Comment>,
   measurer: Measurer,
   style: (run: EffectiveRun) => TextStyle,
+  palette?: readonly string[],
 ): Markup {
   const items: Item[] = [];
   // A reply is drawn in the balloon of the comment it answers.
@@ -256,7 +257,7 @@ export function markup(
     items.push(covered.get(id) ?? { kind: "comment", author: comment.author, page: 0, x: 0, y: 0, story: null, from: -1, to: -1, body: id });
   }
 
-  const colors = new Map(authors.map((a, i) => [a, AUTHOR_COLORS[i % AUTHOR_COLORS.length]]));
+  const colors = new Map(authors.map((a) => [a, authorColor(a, palette)]));
   const moves = [...new Set(items.flatMap((i) => (i.move ? [i.move] : [])))];
   const label = (item: Item): string => {
     switch (item.kind) {
