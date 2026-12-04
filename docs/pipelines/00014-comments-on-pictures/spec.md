@@ -9,6 +9,8 @@ The editor's pages were laid out in headless Chrome by the demo.
 
 The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements, and is proposed.
 
+Two statements of fact inside D2 were corrected after its approval, and its rule was not: the probe document's font is Aptos, where D2 first said Calibri, and the "exactly" and "at least" rules are covered in D5, where D2 first said this change left them as they were.
+
 ### D1 — A comment's range is read from pictures as well as text
 
 The layout looked for a comment's range only on pieces of text. A comment whose range held a picture and no text was found nowhere, and took the fallback for a comment that covers nothing: the top of the first page.
