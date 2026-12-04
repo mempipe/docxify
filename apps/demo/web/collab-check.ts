@@ -130,8 +130,10 @@ console.log("a selection survives projection changes before awareness publicatio
 const base = new Uint8Array(readFileSync(join(root, "fixtures", fixture)));
 const once = engine.seed(SEEDER, base);
 // Yrs Any::Map serializes HashMap entries in arbitrary order. That changes
-// update bytes, not the IDs, origins or contents of its items. Restart needs
+// update bytes, not the IDs, origins or contents of its items. A host that
+// seeds a document again, to merge copies that outlived its own state, needs
 // identical decoded structures, not a canonical ordering of embed properties.
+// This server no longer does that: it drops a room when it stops.
 const firstSeed = Y.decodeUpdate(once.snapshot());
 for (let i = 0; i < 20; i++) {
   const again = engine.seed(SEEDER, base);

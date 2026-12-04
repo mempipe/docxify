@@ -128,6 +128,14 @@ export async function run(mode, a, b) {
     await a.send("Input.insertText", { text: "DURING " });
     await a.paint();
     check(`${mode} nothing is typed into a document while it is being shared`, JSON.stringify(await a.ev(`texts()`)) === JSON.stringify(kept), await a.ev(`texts()`));
+    // The pages show that they take no edits, and nothing the person or the host does to the mode reopens them.
+    check(`${mode} while it is being shared a document shows as view-only, with no mode switch`, await a.ev(`!$id("mode-suggest") && !$id("bold") && document.querySelector(".docxify-badge")?.textContent.includes("View only")`));
+    await a.ev(`docxDemo.setMode("suggest"); author("Someone else")`);
+    await a.ev(`pm().dom.focus()`);
+    await a.send("Input.insertText", { text: "AFTER SWITCH " });
+    await a.paint();
+    check(`${mode} a change of mode or name does not reopen a document that is being shared`, JSON.stringify(await a.ev(`texts()`)) === JSON.stringify(kept), await a.ev(`texts()`));
+    await a.ev(`docxDemo.setMode("edit")`);
     await a.ev(`releaseShare()`);
     await a.wait("the room", `location.search.includes("room=") && !$id("file").disabled && !!docxDemo.surface`);
     check(`${mode} the shared room holds the document as it was`, JSON.stringify(await a.ev(`texts()`)) === JSON.stringify(kept), await a.ev(`texts()`));
@@ -161,8 +169,9 @@ export async function run(mode, a, b) {
   check(`${mode} a viewer's address does not carry the key`, !(await b.ev(`location.search`)).includes("key="));
   check(`${mode} a viewer sees the name the document was shared with`, (await b.ev(`document.getElementById("name").textContent`)) === "table.docx", await b.ev(`document.getElementById("name").textContent`));
   // The host cannot loosen what the server allows: asking for editing leaves a viewer viewing.
-  await b.ev(`docxDemo.setMode("edit")`);
+  await b.ev(`docxDemo.setMode("edit"); docxDemo.surface.viewOnly = false`);
   await b.paint();
+  check(`${mode} a viewer's pages keep hiding Reply when something asks them to edit`, await b.ev(`document.querySelector(".pages").classList.contains("view-only")`));
   check(`${mode} a host that asks a viewer's editor to edit still gets view-only`, await b.ev(
     `docxDemo.session.viewOnly && docxDemo.surface.viewOnly && !document.querySelector('[data-docxify="bold"]') && !document.querySelector('[data-docxify="mode-edit"]')`));
 }

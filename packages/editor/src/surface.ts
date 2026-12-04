@@ -298,7 +298,8 @@ export class Surface {
   /** Stops or allows every change to the document. Selecting, copying and following links work either way. */
   set viewOnly(on: boolean) {
     this.session.viewOnly = on;
-    this.root.classList.toggle("view-only", on);
+    // The session may stay view-only whatever was asked, as one the server made read-only does.
+    this.root.classList.toggle("view-only", this.session.viewOnly);
     // A view reads `editable` again only when its props are set.
     for (const { view } of this.stories) view.setProps({});
     this.schedule();

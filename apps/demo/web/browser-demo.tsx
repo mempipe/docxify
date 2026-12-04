@@ -98,6 +98,8 @@ function App() {
   const [counts, setCounts] = useState<{ preserved: number; diagnostics: number } | null>(null);
   const [panel, setPanel] = useState(() => innerWidth >= 1024);
   const [status, setStatus] = useState<string | null>(null);
+  /** A room is being made for the open document. */
+  const [making, setMaking] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const current = useRef<Opened | null>(null);
   const surfaceRef = useRef<Surface | null>(null);
@@ -210,18 +212,15 @@ function App() {
   const share = () =>
     attempt("a shared room", async () => {
       if (!opened) return;
-      // The room starts from the document as it is now. What was typed while the room is made would stay behind in this session, so the pages take no edits until the room opens.
-      const surface = surfaceRef.current;
-      const viewing = surface?.viewOnly ?? false;
-      if (surface) surface.viewOnly = true;
+      // The room starts from the document as it is now. What was typed while the room is made would stay behind in this session, so the editor is held at Viewing, with no switch, until the room opens. It is applied before the export, not at the next render.
+      flushSync(() => setMaking(true));
       try {
         const response = await fetch(`/share?name=${encodeURIComponent(opened.name)}`, { method: "POST", body: opened.session.replica.export() as BodyInit });
         if (!response.ok) throw new Error(await response.text());
         const { room, key } = (await response.json()) as { room: string; key: string };
         await join(room, key, opened.sample);
-      } catch (error) {
-        if (surface && surfaceRef.current === surface) surface.viewOnly = viewing;
-        throw error;
+      } finally {
+        setMaking(false);
       }
     });
 
@@ -420,8 +419,9 @@ function App() {
             <DocxEditor
               session={opened.session}
               user={user}
-              mode={mode}
+              mode={making ? "view" : mode}
               onModeChange={setMode}
+              modeLocked={making}
               onSurface={onSurface}
               onError={() => settled.current?.()}
               onNotice={said}

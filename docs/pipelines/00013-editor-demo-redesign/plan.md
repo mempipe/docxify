@@ -58,7 +58,7 @@ Run on 2026-12-04 at the commit that rebuilt the demo. The machine was busy with
 | The demo's header, samples, Open, Download, people, alone or shared | `interface.mjs`, `editing.mjs`, `style.mjs` | Pass |
 | The root address is not a shared room | `collab-check.ts` | Passes |
 | Looks as the canvas does, light and dark | Screenshots from headless Chrome at 1440px in both themes, beside the canvas | Close, with the departures in D13. The operator confirms |
-| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,345 checks |
+| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,348 checks |
 
 Not checked:
 
@@ -74,7 +74,7 @@ Each is covered by a check that was seen failing without the fix.
 
 - **One owner for read-only.** A session the server made read-only has `canEdit` false and stays view-only whatever a host's `mode` asks. Before, the component overwrote the connection's read-only flag from `mode`. `session.test.ts`, and the viewer case in `interface.mjs`.
 - **A destroyed surface detaches from its session.** A host can mount, unmount and mount again on one session, as React's Strict Mode does. Before, the session kept redrawing destroyed views and threw. `session.test.ts`, and `interface.mjs`.
-- **Nothing is typed while a document is being shared.** Before, text typed between pressing Shared and the room opening was shown and then lost. `interface.mjs`, with the share request held open.
+- **Nothing is typed while a document is being shared.** Before, text typed between pressing Shared and the room opening was shown and then lost. The demo now holds the editor at Viewing, with no mode switch, until the room opens, so no change of mode or name reopens it. `interface.mjs`, with the share request held open.
 - **One palette.** It is an option of `alone` and `connect`, and reaches balloons, carets and `Presence`. `User` no longer carries a colour nobody read.
 - **A room has a name and one way in.** `POST /share?name=` takes the document's bytes. Everyone who opens the room sees the name it was shared with. The checks post a sample's bytes, so the server's `?fixture=` branch is gone.
 - **A room that is gone is said.** `connect` reports the status `"refused"`, and the demo's header says so and stops offering its links. `collab-check.ts` covers the status. The header's wording was not driven in a browser.
