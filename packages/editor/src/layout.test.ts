@@ -399,6 +399,36 @@ test("text flows down one column and then the next", () => {
   assert.deepEqual(x, [0, 0, 0, 0, 0, 70, 70, 70]);
 });
 
+/** An inline picture `height` points tall, at position `at` of its paragraph. */
+const picture = (height: number, at = 0, extra: Partial<TextStyle> = {}): Inline => ({
+  kind: "box",
+  width: 20,
+  height,
+  image: {},
+  style: { ...style, ...extra },
+  source: { at, atom: true },
+});
+
+test("line spacing adds to a picture's line by the font's height, not the picture's, as Word does", () => {
+  // The font's line is 12pt: 9.6 above the baseline and 2.4 below.
+  const spaced = (line: number, content: Inline[]) => lines(para("", { spacing: { ...PROPS.spacing, line } }, { inlines: content }), 300)[0];
+  const alone = [picture(40)];
+  // A picture alone on its line is the line: the paragraph mark below the baseline adds nothing.
+  assert.equal(spaced(240, alone).height, 40);
+  assert.equal(spaced(276, alone).height, 40 + 0.15 * 12);
+  assert.equal(spaced(480, alone).height, 40 + 12);
+  assert.equal(spaced(192, alone).height, 40 - 0.2 * 12);
+  // The room a multiple adds goes above the picture, as it goes above text.
+  assert.deepEqual([spaced(480, alone).ascent, spaced(480, alone).descent], [52, 0]);
+  // Among text, the picture sits on the baseline and the text's descent is below it.
+  const among = [...inlines("a"), picture(40, 1)];
+  assert.equal(spaced(240, among).height, 40 + 2.4);
+  assert.equal(spaced(480, among).height, 40 + 2.4 + 12);
+  // A picture shorter than the text changes nothing, and neither does any of this for text alone.
+  assert.equal(spaced(480, [...inlines("a"), picture(5, 1)]).height, 24);
+  assert.equal(spaced(480, inlines("a")).height, 24);
+});
+
 test("balloons say what changes removed, moved and reformatted, and what comments say, in Word's words", () => {
   const text = (t: string, at: number, extra: Partial<typeof style> = {}): Inline => ({
     kind: "text",

@@ -437,19 +437,30 @@ export class LineBreaker {
       ascent = Math.max(ascent, metrics.ascent + Math.max(0, style.shift));
       descent = Math.max(descent, metrics.descent - Math.min(0, style.shift));
     };
+    let picture = 0;
     for (const piece of pieces) {
       const inline = piece.inline;
-      if (inline?.kind === "box") ascent = Math.max(ascent, inline.height);
+      if (inline?.kind === "box") picture = Math.max(picture, inline.height);
       else if (piece.text || inline?.kind === "tab") grow(piece.style);
       if (inline?.kind === "text" && inline.note && !notes.includes(inline.note)) notes.push(inline.note);
     }
+    const lettered = ascent + descent > 0;
     // The paragraph mark's font counts on the last line, and sets an empty line's height.
-    if (end === "paragraph" || ascent + descent === 0) grow(mark);
+    if (end === "paragraph" || !lettered) grow(mark);
+    // A multiple of line spacing adds the font's own height that many times, as Word does. It does not multiply a picture's height.
+    const font = ascent + descent;
+    if (picture && !lettered) {
+      // A picture alone on its line is the whole line in Word: the paragraph mark adds nothing below it.
+      ascent = picture;
+      descent = 0;
+    } else {
+      ascent = Math.max(ascent, picture);
+    }
 
     const natural = ascent + descent;
     const { line, line_rule } = props.spacing;
     let height = natural;
-    if (line_rule === "auto") height = (natural * line) / 240;
+    if (line_rule === "auto") height = natural + (font * (line - 240)) / 240;
     if (line_rule === "exact") height = line * TWIP;
     if (line_rule === "at_least") height = Math.max(natural, line * TWIP);
     ascent = line_rule === "exact" ? height - descent : ascent + height - natural;
