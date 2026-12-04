@@ -1,6 +1,6 @@
 # Editor and demo redesign: decisions
 
-D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's and are proposed.
+D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day.
 
 No other pipeline has a binding decision. 00004 D1 says tracked changes and comments are drawn as Word draws them, with balloons beside the page. D8 keeps that.
 
@@ -37,8 +37,6 @@ The canvas shows Accept and Reject on every change, and a Hide markup control. T
 
 ### D5 — A view-only session refuses every change at one place
 
-Proposed: awaiting operator approval.
-
 Every edit already reaches the document through `Session.apply`, and undo and redo through `Session.undo` and `Session.redo`. A view-only session refuses all three. Nothing else needs to know the mode for the document to stay unchanged, whatever key, paste, drop or button fires.
 
 On top of that, view-only draws no caret and the interface shows no editing control. Selecting, copying, following links and reading balloons do not go through `apply`, so they keep working.
@@ -46,8 +44,6 @@ On top of that, view-only draws no caret and the interface shows no editing cont
 Rejected: making each input path check the mode. There are many paths (keys, IME, paste, cut, drop, buttons, form fields), and one missed path would change the document.
 
 ### D6 — A shared room is made on request and has an edit key
-
-Proposed: awaiting operator approval.
 
 Today a room's name is its base's path, so anyone who knows a fixture's name can edit its room. There is no way to tell an editor from a viewer.
 
@@ -70,8 +66,6 @@ Rejected: keeping rooms named by path and adding a `?mode=view` flag. A viewer c
 
 ### D7 — A host styles the interface through stable names and CSS variables
 
-Proposed: awaiting operator approval.
-
 - Each part has a stable class name, such as `docxify-toolbar` and `docxify-button`. Base UI's state attributes, such as `data-disabled` and `data-pressed`, are left on the elements.
 - Colours, type, radius and spacing come from CSS custom properties named `--docxify-*`.
 - The package ships one small stylesheet with layout and neutral defaults for those properties, so a host that styles nothing still gets a usable editor.
@@ -82,8 +76,6 @@ Rejected: a `className` prop or a slot for every part. That is more surface than
 
 ### D8 — Balloons stay drawn by the page, restyled as cards
 
-Proposed: awaiting operator approval.
-
 The layout already places each balloon at its text, draws its connector and its move arrow, and paginates it. The cards on the canvas are those balloons with a border, a radius, an author mark and a time. So the painter keeps drawing them, with class names and `--docxify-*` properties a host can style.
 
 Rejected: drawing the cards in React beside the pages. It would need a second placement of every balloon, kept in step with the layout.
@@ -91,8 +83,6 @@ Rejected: drawing the cards in React beside the pages. It would need a second pl
 Consequence for a phone: the canvas shows comments and changes listed under the page. This pipeline does not build that list. On a narrow window, Fit width fits the page and its balloons together, and zoom reaches the text. The list is deferred until the operator asks for it, because it is a second way to show the same items.
 
 ### D9 — A person's colour comes from their name
-
-Proposed: awaiting operator approval.
 
 Today the page gives authors colours in the order they first appear in the document, so a new comment can shift everyone's colour. A person's caret colour is a separate random pick.
 
@@ -106,8 +96,6 @@ What it costs:
 
 ### D10 — Zoom scales the laid-out pages
 
-Proposed: awaiting operator approval.
-
 The layout is in points and does not depend on the window. Zoom scales the drawn pages and leaves the layout alone, so line breaks and page breaks never change with zoom. Fit width is the zoom at which the page and its balloons span the window.
 
 The page is cut off at 820px today because `.pages` centres its content inside a box that scrolls sideways. Centring will only apply when the content fits.
@@ -115,8 +103,6 @@ The page is cut off at 820px today because `.pages` centres its content inside a
 To check during the build: clicking, selecting and the popups read positions from the drawn pages. Each must be correct at a zoom other than 100%.
 
 ### D11 — The toolbar's controls are always present, and say why when they cannot act
-
-Proposed: awaiting operator approval.
 
 - Table commands sit in one Table menu. Outside a table the menu is disabled.
 - While suggesting, the controls the editor refuses are disabled: formatting, styles, lists, links, pictures, tables, fields and form fields.
@@ -127,8 +113,6 @@ Proposed: awaiting operator approval.
 The editor's own refusals stay. The disabled states are a second, earlier signal, not a replacement.
 
 ### D12 — The demo copies the Mempipe token values
-
-Proposed: awaiting operator approval.
 
 The demo's stylesheet states the Mempipe design system's light and dark token values, from `@mempipe/design-system` 0.2.0, and loads Geist and Geist Mono from Fontsource (OFL-1.1). The demo does not depend on the design system's package, so the repository builds without access to it.
 
