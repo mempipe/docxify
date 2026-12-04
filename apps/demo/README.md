@@ -117,7 +117,7 @@ The server enforces the difference. It makes a connection without the room's key
 | Pictures | Inline and anchored, with text wrapped around them or not, in front of or behind the text: PNG, JPEG, GIF, BMP, WebP and SVG |
 | Notes | Footnotes at the foot of the page that refers to them, endnotes after the body |
 | Tracked changes | Insertions and moved text on the line; deletions, moves and formatting changes in balloons beside the page, as Word shows them; change bars |
-| Comments | In balloons beside the page, with the text they cover shaded, a picture they cover outlined, and each reply in the balloon of the comment it answers |
+| Comments | In balloons beside the page, with the text they cover shaded, an inline picture they cover outlined, and each reply in the balloon of the comment it answers |
 
 A click on a balloon puts the caret at its change, and a move's arrow goes to the move's other end.
 

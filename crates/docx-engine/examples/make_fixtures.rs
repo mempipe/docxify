@@ -1056,7 +1056,8 @@ fn picture_run(rel: &str, id: u32, cx: u32, cy: u32) -> String {
 /// Comments whose ranges hold a picture and no text: a picture alone in its
 /// paragraph, a picture among text, and a picture on the second page. The
 /// paragraphs have no space around them and state their line spacing, so a
-/// picture's line can be measured: 1.15, double and single.
+/// picture's line can be measured: 1.15, double and single. One picture has
+/// no comment and is shorter than a line of text.
 fn commented_pictures() -> Fixture {
     let commented = |id: u32, run: String| {
         format!(
@@ -1095,6 +1096,12 @@ fn commented_pictures() -> Fixture {
             ),
         ),
         spaced(240, "", text("After the picture among text.")),
+        spaced(240, "", picture_run("rIdImage1", 5, inch, inch / 16)),
+        spaced(
+            240,
+            "",
+            text("After a picture shorter than a line of text."),
+        ),
         spaced(
             240,
             "<w:pageBreakBefore/>",

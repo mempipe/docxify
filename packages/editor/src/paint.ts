@@ -436,7 +436,7 @@ export const PAINT_CSS = `
 .pages .connector>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
 .pages img,.pages .picture,.pages .cell,.pages .edge{position:absolute}
 .pages .edge{width:0;height:0;box-sizing:content-box}
-.pages img[data-comments],.pages .picture[data-comments]{outline:1.5pt solid color-mix(in srgb,var(--comment) 60%,transparent);outline-offset:-1.5pt}
+.pages img[data-comments],.pages .picture[data-comments]{outline:2pt solid var(--comment);outline-offset:-2pt}
 .pages .picture.missing{box-sizing:border-box;border:1px dashed #999;background:#f4f4f4;color:#666;font:9pt sans-serif;overflow:hidden;padding:2pt}
 .pages .change{position:absolute;width:0;border-left:1pt solid #444}
 .pages .selection{position:absolute;background:rgba(51,132,255,.28)}

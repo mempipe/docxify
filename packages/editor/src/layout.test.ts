@@ -454,8 +454,8 @@ test("a comment on a picture is beside the picture, on its page", () => {
     para("three"),
     para("four"),
     para("five"),
-    // A picture alone in its paragraph, and a picture among text, each the whole of a comment's range.
-    para("", {}, { start: 30, inlines: [picture(40, 0, { comments: ["0"] })] }),
+    // A picture alone in its paragraph, at double spacing, and a picture among text, each the whole of a comment's range.
+    para("", { spacing: { ...PROPS.spacing, line: 480 } }, { start: 30, inlines: [picture(40, 0, { comments: ["0"] })] }),
     para("", {}, { start: 40, inlines: [...inlines("see "), picture(20, 4, { comments: ["1"] }), { ...inlines(" there")[0], source: { at: 5, atom: false } }] }),
   ];
   const comments = new Map([
@@ -469,9 +469,9 @@ test("a comment on a picture is beside the picture, on its page", () => {
   const [alone] = m.pages[1];
   const [among] = m.pages[2];
   assert.deepEqual([alone.top, alone.from, alone.to], [0, 30, 31]);
-  // As for text, the balloon and its connector start at the top of the line, where the picture's own top is.
-  assert.deepEqual(alone.anchor, { x: 20, y: 0 });
-  assert.deepEqual([among.from, among.to, among.anchor.x], [44, 45, 4 * 6 + 20]);
+  // The balloon starts at the top of the line, as for text. Double spacing puts 12pt above the picture, and the connector meets the picture, not that room.
+  assert.deepEqual(alone.anchor, { x: 20, y: 12 });
+  assert.deepEqual([among.top, among.from, among.to, among.anchor], [0, 44, 45, { x: 4 * 6 + 20, y: 0 }]);
   assert.deepEqual([...m.comments.keys()], ["0", "1"]);
 });
 

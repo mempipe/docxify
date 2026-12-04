@@ -7,7 +7,7 @@ Word was measured on 2026-12-05 by asking it where it placed each paragraph and 
 
 The editor's pages were laid out in headless Chrome by the demo.
 
-The operator approved D1 to D4 on 2026-12-05.
+The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements, and is proposed.
 
 ### D1 — A comment's range is read from pictures as well as text
 
@@ -37,11 +37,11 @@ Word adds the font's own single line height once for each whole multiple above s
 | 2.0 | 19.53 | 119.6 | 119.5 |
 | 2.0 | 29.30 | 129.2 | 129.3 |
 
-The font was Calibri at 12, 8, 16 and 24 points. Its single line is 1.2207 times its size.
+The font was the probe document's own, Aptos, at 12, 8, 16 and 24 points. Its single line measured 1.22 times its size.
 
 So a line's height at a multiple is its natural height plus the font's line height times the multiple less one. For a line of text alone that is the same as multiplying, so text is laid out as before.
 
-Not measured: the "exactly" and "at least" rules, which this change leaves as they were.
+The "exactly" and "at least" rules are in D5.
 
 ### D3 — A picture alone on its line is the whole line
 
@@ -59,10 +59,43 @@ Commented text is shaded in its comment's colour. A picture hides a shade behind
 
 This is the editor's own marking. The intent rules out copying how Word shows it.
 
+### D5 — A picture shorter than the font's line does not shrink its line
+
+Proposed: awaiting operator approval.
+
+D3 says a picture alone on its line is the whole line. Its measurements were all of a picture taller than the font's line. Review asked what Word does with a shorter one, and Word was measured again, in the same probe document. A picture alone on its line, at single spacing:
+
+| Font size | Font's line | Picture | Word's line | 0.8 × font's line + 0.2 × picture |
+| --- | --- | --- | --- | --- |
+| 12 | 14.65 | 5 | 12.6 | 12.7 |
+| 24 | 29.3 | 5 | 24.4 | 24.4 |
+| 36 | 43.95 | 5 | 36.2 | 36.2 |
+| 48 | 58.6 | 5 | 47.8 | 47.9 |
+| 36 | 43.95 | 20 | 39.2 | 39.2 |
+| 36 | 43.95 | 30 | 41.2 | 41.2 |
+| 36 | 43.95 | 40 | 43.2 | 43.2 |
+| 12 | 14.65 | 20 | 20.0 | the picture is taller than the font's line |
+| 12 | 14.65 | 100 | 100.0 | the picture is taller than the font's line |
+
+So D3 holds for a picture at least as tall as the font's line. A shorter picture leaves the line four fifths of the font's line and a fifth of the picture. The two meet where the picture is as tall as the font's line. At double spacing the 5-point picture at 12 points made a line of 27.2 points: that height plus one font's line, as D2 says.
+
+Among text, a 5-point picture left the line at the text's own height: 14.6 points at 12, and 44.0 at 36.
+
+The other line rules, for a 100-point picture alone on its line at 12 points:
+
+- **At least 12 points:** Word's line was 100.0 points. The rule starts from the same natural height, so the picture alone is the line here too. Before this change the editor added the paragraph mark's descent.
+- **Exactly 24 points:** Word's line was 24.0 points, as the editor makes it.
+
+Not measured: where in its line Word puts a picture. Word gave each line's height, not the picture's place in it. The editor keeps the picture on the baseline, with as much of the font's descent below it as the line has room for. For a picture alone that is as tall as the font's line there is no such room, so under "exactly" it is drawn lower than before by the paragraph mark's descent.
+
+## Deferred
+
+- **A comment on a floating picture.** This pipeline covers inline pictures, which is what the intent names and the operator's document holds. A comment whose range holds only a floating picture still goes to the top of the first page, and the picture is not marked. A floating picture is placed by the page, not on a line, so it needs its own way to carry a comment. The condition that brings it back: the operator asks for it, or a document shows it.
+
 ## Verification
 
-- `packages/editor/src/layout.test.ts`: a picture's line at single, 1.15, double and 0.8 spacing, alone and among text, and a comment on a picture on a later page. Both tests failed before the change.
-- `apps/demo/scripts/browser/commented_pictures.mjs`, on `fixtures/generated/commented-pictures.docx`, alone and in two shared tabs: each comment is on its picture's page at the top of its line, each commented picture is marked, and each picture's line has the height D2 and D3 give. 22 checks pass. 20 of them failed against the code before the change.
+- `packages/editor/src/layout.test.ts`: a picture's line at single, 1.15, double and 0.8 spacing, alone and among text; a picture shorter than the font's line, with the "at least" and "exactly" rules; and a comment on a picture on a later page, with where its connector starts. Each test failed before the change it covers.
+- `apps/demo/scripts/browser/commented_pictures.mjs`, on `fixtures/generated/commented-pictures.docx`, alone and in two shared tabs: each comment is on its picture's page at the top of its line, each commented picture is marked, a connector meets its picture, and each picture's line has the height D2, D3 and D5 give. 26 checks pass. Against the code before the change, 20 of the first 22 failed.
 - The operator's document in the demo: three pages, as in Word, and every paragraph on Word's page within one point of Word's height on it. Before the change it was four pages, and all five comments were at the top of the first.
 
   | | Word | The editor |
@@ -72,7 +105,7 @@ This is the editor's own marking. The intent rules out copying how Word shows it
   | Page 3 | 72, 87, 101, 130, 413, 428, 442, 457 | 72, 87, 101, 130, 413, 427, 442, 457 |
 
 - `moon check --all`: all 21 tasks pass.
-- `node scripts/check-browser.mjs`: all 24 features pass, 2,394 checks.
+- `node scripts/check-browser.mjs`: all 24 features pass, 2,398 checks.
 
 Not checked:
 
