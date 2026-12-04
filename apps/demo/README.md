@@ -40,7 +40,7 @@ Open `http://127.0.0.1:8766/`. The page opens a sample alone. Type in the text, 
 
 The page is two things. The editor's own interface comes from the package: the toolbar, the popups, the toast and the status bar. The demo adds a header, the panel and the look.
 
-- **Modes.** The switch at the right of the toolbar chooses Editing, Suggesting or Viewing. Suggesting is Track changes: it records typing and deleting under your name. Viewing shows no caret and no editing control. Nothing changes the document in it, and you can still select, copy, follow a link with a click, and read the balloons.
+- **Modes.** The switch in the status bar chooses Editing, Suggesting or Viewing. It is there, not in the toolbar, so a change of mode leaves the page where it was. Suggesting is Track changes: it records typing and deleting under your name. Viewing shows no caret and no editing control. Nothing changes the document in it, and you can still select, copy, follow a link with a click, and read the balloons.
 - **Controls that cannot act.** A control is off when it cannot act, and its tooltip says why. Bold, Italic and Underline are off with nothing selected. The Table menu is off outside a table. While suggesting, everything the editor does not record is off.
 - **Refusals.** What the editor refuses is said in a toast over the page. The page does not move.
 - **The status bar.** It shows the page in view and the page count, and holds Fit width and zoom. Zoom scales the pages. It never changes a line break or a page break. A window narrower than the page opens fitted to its width.

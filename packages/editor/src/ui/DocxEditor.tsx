@@ -417,10 +417,10 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
   ];
   const modes = (
     <ToggleGroup className="docxify-mode" aria-label="Mode" value={[mode]} onValueChange={(next) => next[0] && setMode(next[0] as Mode)}>
-      <Toggle className="docxify-button docxify-wide" data-docxify="mode-edit" value="edit">
+      <Toggle className="docxify-button docxify-wide" data-docxify="mode-edit" value="edit" onMouseDown={keepFocus}>
         Editing
       </Toggle>
-      <Toggle className="docxify-button docxify-wide" data-docxify="mode-suggest" value="suggest">
+      <Toggle className="docxify-button docxify-wide" data-docxify="mode-suggest" value="suggest" onMouseDown={keepFocus}>
         Suggesting
       </Toggle>
       <Toggle className="docxify-button docxify-wide" data-docxify="mode-view" value="view">
@@ -440,8 +440,6 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
             View only
           </span>
           <span className="docxify-hint">You can select and copy. Links open in a new tab.</span>
-          <span className="docxify-spacer" />
-          {!locked && modes}
         </div>
       ) : (
         <Toolbar.Root className="docxify-toolbar" aria-label="Editing">
@@ -566,9 +564,6 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
               </Menu.Positioner>
             </Menu.Portal>
           </Menu.Root>
-          {suggesting && <span className="docxify-hint">Typing and deleting are recorded as {user.name}.</span>}
-          <span className="docxify-spacer" />
-          {!locked && modes}
         </Toolbar.Root>
       )}
 
@@ -580,8 +575,11 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
         <span>
           Page {page.at} of {page.of}
         </span>
-        {mode !== "view" && <span className="docxify-hint">Double-click a header or footer to edit it</span>}
+        {mode === "edit" && <span className="docxify-hint">Double-click a header or footer to edit it</span>}
+        {suggesting && <span className="docxify-hint">Typing and deleting are recorded as {user.name}.</span>}
         <span className="docxify-spacer" />
+        {/* The switch is here, not in the toolbar, so each mode's toolbar is one height and a change of mode leaves the page where it was. */}
+        {!locked && modes}
         <button
           type="button"
           className="docxify-button docxify-wide"

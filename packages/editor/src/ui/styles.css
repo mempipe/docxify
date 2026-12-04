@@ -40,7 +40,8 @@
   align-items: center;
   gap: 2px;
   row-gap: 6px;
-  min-height: 44px;
+  /* A row of buttons with the padding and the line below. The viewing bar has no button, and must be as tall. */
+  min-height: 45px;
   box-sizing: border-box;
   padding: 6px 12px;
   background: var(--docxify-surface);
@@ -150,9 +151,11 @@
 }
 
 .docxify-mode .docxify-button {
-  height: 30px;
+  height: 22px;
+  padding: 0 8px;
   border: 0;
   border-radius: calc(var(--docxify-radius) - 1px);
+  font: 500 12px/1 var(--docxify-font);
 }
 
 .docxify-badge {

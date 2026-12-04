@@ -1,6 +1,6 @@
 # Editor and demo redesign: decisions
 
-D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build, and the operator approved them on 2026-12-05.
+D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build, and the operator approved them on 2026-12-05. D15 is the operator's, from the review.
 
 No other pipeline has a binding decision. 00004 D1 says tracked changes and comments are drawn as Word draws them, with balloons beside the page. D8 keeps that.
 
@@ -134,6 +134,18 @@ Before, the demo kept the open document on screen until the next one was ready, 
 So the page switches at once. The header names the new file, Open stays off until its pages are drawn, and Download gives the file the header names. A file that cannot be opened at all leaves the open document in place and says why.
 
 Rejected: drawing the next document in a hidden second editor and swapping when it is ready. That is a second editor on the page to save a moment of blank pages.
+
+### D15 — The mode switch is in the status bar
+
+The canvas shows the switch at the right of the toolbar. The review found that it made the toolbars unequal. At 820px the editing toolbar wrapped to two rows with the switch alone on the second, and the viewing bar stayed one row, so a change of mode moved the page 38px. Sharing passes through Viewing, so pressing Shared moved it too.
+
+On 2026-12-05 the operator said: "move the mode switch into the status bar".
+
+- The switch sits in the status bar, before Fit width and zoom.
+- The sentence about suggesting moves there too, in place of the hint about headers and footers.
+- The editing toolbar and the viewing bar are one height, so a change of mode leaves the page where it was.
+
+That holds down to the width where the editing tools themselves no longer fit on one row, about 750px. On a 390px window they take three rows and the viewing bar takes one, so a change of mode still moves the page there. Making the tools one row that scrolls sideways would close that. It is a different choice, and was not taken.
 
 ## Dependencies added
 

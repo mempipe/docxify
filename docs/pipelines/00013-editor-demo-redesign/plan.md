@@ -58,7 +58,7 @@ Run on 2026-12-04 at the commit that rebuilt the demo. The machine was busy with
 | The demo's header, samples, Open, Download, people, alone or shared | `interface.mjs`, `editing.mjs`, `style.mjs` | Pass |
 | The root address is not a shared room | `collab-check.ts` | Passes |
 | Looks as the canvas does, light and dark | Screenshots from headless Chrome at 1440px in both themes, beside the canvas | Close, with the departures in D13. The operator confirms |
-| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,348 checks |
+| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,356 checks |
 
 Not checked:
 
@@ -80,6 +80,7 @@ Each is covered by a check that was seen failing without the fix.
 - **A room that is gone is said.** `connect` reports the status `"refused"`, and the demo's header says so and stops offering its links. `collab-check.ts` covers the status. The header's wording was not driven in a browser.
 - **Every disabled control explains itself the same way.** The style list and the Table and Fields menus stay focusable and give their reason as a tooltip and a description, as the buttons do.
 - **The component carries the pages' rules,** so a host loads one stylesheet.
+- **The mode switch is in the status bar (D15).** A change of mode no longer moves the page at 1440px or 820px. `interface.mjs` measures the toolbar and the page's top in each mode. At 390px the editing tools still wrap and the page still moves.
 - Smaller: the style list shows the default style before the first caret, the header of a shared document says its edits reach the room, and a narrow editor drops its hint sentences.
 
 ## What the browser checks changed
