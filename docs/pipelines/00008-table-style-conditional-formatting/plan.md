@@ -16,7 +16,7 @@ The engine's inspection already resolves each cell's fill and borders, and each 
 | Check | Covers | Result |
 | --- | --- | --- |
 | Word's PDF of `table-styles.docx` | D1 to D4 | Read before building. The spec records what Word drew. |
-| `cargo test -p docx-engine --test codec table_style` | Each decision on the fixture's tables A to P, and bands of two | Passes. The main test failed on the engine before the change, and again on the engine before tables N to P's rule. |
+| `cargo test -p docx-engine --test codec table_style` | Each decision on the fixture's tables A to Q, and bands of two | Passes. The main test failed on the engine before the change, again on the engine before tables N to P's rule, and again before table Q's (#39). |
 | `cargo test -p docx-engine --test codec table` | D4 on `table-layout.docx`: a `nil` bottom gives way to the border below, and a top across two cells keeps its own border | Passes. Both failed on the engine before the D4 rule changed. |
 | `cargo test -p docx-engine --lib inspect::tests` | D4's ranking: dotted and dashed weights, and equal-weight ties won by the later style from either cell | Passes. The tie test fails when the earlier style wins. |
 | The release `inspect` example on one table of 5 columns, timed as the median of three runs | Inspection stays linear in a table's rows | 5,000 rows: 138 ms plain and 169 ms in Grid Table 4, against 128 ms and 160 ms on `main`. Before inspection worked out each table once, the branch took 1,459 ms and 1,133 ms. |

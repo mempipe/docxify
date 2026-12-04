@@ -1,6 +1,6 @@
 # A table style's conditional formatting
 
-The decisions below were settled in Word 16.109.1 for Mac. Word opened `fixtures/generated/table-styles.docx` and saved it as a PDF, and its pages were read at 80 to 400 dots per inch. Tables A to F use Word's own definitions of five built-in styles, which Word saved after they were applied to a table. Tables J to P use probe styles that give each part a different fill or text format.
+The decisions below were settled in Word 16.109.1 for Mac. Word opened `fixtures/generated/table-styles.docx` and saved it as a PDF, and its pages were read at 80 to 400 dots per inch. Tables A to F use Word's own definitions of five built-in styles, which Word saved after they were applied to a table. Tables J to Q use probe styles that give each part a different fill or text format.
 
 ### D1 — Which parts a cell takes
 
@@ -13,6 +13,7 @@ A table's `w:tblLook` turns on the header row, the last row, the first and last 
 - Banded rows count from the first row after the header rows, and stop before the last row, when those options are on. Groups of `w:tblStyleRowBandSize` rows, one by default, alternate between `band1Horz` and `band2Horz`. Banded columns work the same way between the first and last columns. Every built-in style read uses bands of one. In probe documents with bands of two, Word alternated rows and columns in pairs, and banding still started after the header row and stopped before the last row (#36).
 - A band applies across the other direction's edges. In table L, the column bands set the header row's and last row's text, and the row bands set the first and last columns' text. Table F, with banded columns only, started banding at the first column.
 - A corner cell takes its part only when both of its options are on. In table M, with the header row and the last column on, the top-right cell took `neCell` and the top-left cell did not take `nwCell`.
+- The top corners belong to every header row. In table Q, with two header rows, both rows' end cells took `nwCell` and `neCell`, and the third row's end cells took the first and last columns. Word saved the fixture as a PDF on 2026-12-04 (#39).
 
 ### D2 — The order in which parts apply
 
