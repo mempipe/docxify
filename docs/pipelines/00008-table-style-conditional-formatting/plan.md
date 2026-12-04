@@ -21,7 +21,7 @@ The engine's inspection already resolves each cell's fill and borders, and each 
 | `cargo test -p docx-engine --lib inspect::tests` | D4's ranking: dotted and dashed weights, and equal-weight ties won by the later style from either cell | Passes. The tie test fails when the earlier style wins. |
 | The release `inspect` example on one table of 5 columns, timed as the median of three runs | Inspection stays linear in a table's rows | 5,000 rows: 138 ms plain and 169 ms in Grid Table 4, against 128 ms and 160 ms on `main`. Before inspection worked out each table once, the branch took 1,459 ms and 1,133 ms. |
 | `moon check --all` | Format, lint, every crate's tests, the fixture through the WebAssembly module, and the editor | All 21 tasks pass |
-| The demo's pages beside Word's PDF | The drawn result | Tables A to P match Word in fills, text and borders, compared by eye in headless Chrome |
+| The demo's pages beside Word's PDF | The drawn result | Tables A to Q match Word in fills, text and borders, compared by eye in headless Chrome |
 
 ## Seen but not changed
 
