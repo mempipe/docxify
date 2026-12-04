@@ -79,7 +79,6 @@ Word does the same, with hidden text not shown and Track Changes off and on. The
 
 ## Limits
 
-- A line break, tab or picture inserted with `InsertInline` at a hidden run's edge still takes the run's hidden property. Shift+Enter in the editor inserts a break this way. A line break in `ReplaceRange` text follows D2.
 - Word-deleting keys, such as Option+Backspace, still let the browser choose the range, which can include hidden text. Word was not checked for them.
 - A click at a line's start can still put the caret just after hidden text that opens the line, and Backspace there does nothing. Word was not checked for clicks.
 - Up or Down that lands inside a line just after hidden text leaves the caret there. Word was not checked for this.

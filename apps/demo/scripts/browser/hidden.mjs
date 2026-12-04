@@ -80,11 +80,24 @@ export const helpers = `(() => {
     re.free();
     return { view, painted, exported };
   };
+  // Whether each line break in the export is hidden.
+  window.breaksHidden = () => {
+    const re = docxDemo.engine.open(docxDemo.session.replica.export());
+    const out = [];
+    const walk = (n, hidden) => {
+      if (n.type === "run") hidden = !!n.effective?.hidden;
+      if (n.type === "break" && !n.break_type) out.push(hidden);
+      n.children?.forEach((c) => walk(c, hidden));
+    };
+    re.inspect().stories.forEach((s) => walk(s, false));
+    re.free();
+    return out;
+  };
   window.toggleTracking = () => document.getElementById("track").click();
 })()`;
 
 async function press(t, key, modifiers = 0) {
-  const vk = { ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, End: 35, Home: 36, Backspace: 8, Delete: 46 }[key];
+  const vk = { ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, End: 35, Home: 36, Backspace: 8, Delete: 46, Enter: 13 }[key];
   // Headless Chrome on a Mac edits only for the commands a key event names.
   const commands = { Backspace: ["deleteBackward"], Delete: ["deleteForward"] }[key];
   for (const type of ["keyDown", "keyUp"]) await t.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: vk, modifiers, ...(type === "keyDown" && commands ? { commands } : {}) });
@@ -247,6 +260,26 @@ async function edits(mode, a, b, runs, wrap) {
   });
   const lead = await a.ev("start(2)");
   await typesVisible("a paragraph's start, before hidden text", () => a.ev(`(select(${lead}, ${lead}), ${lead})`));
+
+  // Shift+Enter after a hidden run inserts a visible break, so the caret and the text after it move down a line.
+  {
+    const [, to] = runs[0];
+    const breaks = await a.ev("breaksHidden()");
+    const line = await a.ev(`caretY(${to})`);
+    const [head, painted] = await press(a, "Enter", 8);
+    const after = await a.ev("breaksHidden()");
+    const shown = (list) => list.filter((hidden) => !hidden).length;
+    check(`${mode} Shift+Enter after a hidden run moves the text after it to a new line`, head === to + 1 && painted > line, { head, painted, line });
+    check(`${mode} Shift+Enter after a hidden run exports a visible break`, after.length === breaks.length + 1 && shown(after) === shown(breaks) + 1, { breaks, after });
+    if (b) {
+      await b.front(a);
+      check(`${mode} Shift+Enter after a hidden run: the other tab exports it too`, same(await b.ev("breaksHidden()"), await a.ev("breaksHidden()")));
+      await a.front(b);
+    }
+    await a.ev('key("z", { metaKey: true })');
+    await a.paint();
+    check(`${mode} Shift+Enter after a hidden run: undo restores the document`, (await a.digest()) === original);
+  }
 
   await a.ev("toggleTracking()");
   const [, to] = runs[0];

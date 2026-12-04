@@ -1262,6 +1262,91 @@ fn text_typed_or_replaced_inside_hidden_text_stays_hidden() {
     assert_eq!(hidden_bold_italic(&doc, "secreQ"), (true, true, false));
 }
 
+/// Whether the run holding the document's only line break or picture is hidden, bold and italic.
+fn object_hidden_bold_italic(doc: &Document) -> (bool, bool, bool) {
+    let roots: Vec<_> = doc.stories().map(|s| s.id).collect();
+    let mut objects = roots
+        .into_iter()
+        .flat_map(|r| doc.descendants(r))
+        .filter(|&id| {
+            matches!(
+                doc.node(id).unwrap().kind,
+                NodeKind::Break { .. } | NodeKind::Drawing(_)
+            )
+        });
+    let object = objects.next().expect("an inserted object");
+    assert!(objects.next().is_none(), "one inserted object");
+    let props = doc.effective_run_props(doc.node(object).unwrap().parent.unwrap());
+    (
+        props.hidden.unwrap_or(false),
+        props.bold.unwrap_or(false),
+        props.italic.unwrap_or(false),
+    )
+}
+
+#[test]
+fn a_break_or_picture_at_a_hidden_runs_edge_is_visible_and_keeps_its_other_formatting() {
+    let bytes = beside_hidden();
+    let png = entries(&generated("image"))
+        .into_iter()
+        .find(|(name, _)| name == "word/media/image1.png")
+        .unwrap()
+        .1;
+    let cases = [
+        ("after the run", ("secret", 6), None, (false, true, false)),
+        (
+            "at a paragraph's start",
+            ("LEAD", 0),
+            None,
+            (false, false, true),
+        ),
+        (
+            "after a run that starts a paragraph",
+            ("LEAD", 4),
+            None,
+            (false, false, true),
+        ),
+        ("inside the run", ("secret", 3), None, (true, true, false)),
+        (
+            "over a selection that starts after the run",
+            ("secret", 6),
+            Some(("CD", 1)),
+            (true, true, false),
+        ),
+    ];
+    for (name, (needle, offset), end, shown) in cases {
+        for object in ["break", "picture"] {
+            let name = format!("{object} {name}");
+            let mut doc = EditingDocument::open(&bytes).unwrap();
+            let point = at(text_node(&doc, needle), offset);
+            let to = end.map(|(needle, offset)| at(text_node(&doc, needle), offset));
+            if object == "break" {
+                edit(&mut doc, Command::InsertBreak { at: point, to });
+            } else {
+                let media = doc.0.media_name(&png).unwrap();
+                let command = Command::InsertPicture {
+                    at: point,
+                    to,
+                    media,
+                    width_emu: 914400,
+                    height_emu: 457200,
+                    description: None,
+                    id: None,
+                };
+                doc.0.apply_all_with_media(&[command], &[&png]).unwrap();
+            }
+            assert_eq!(object_hidden_bold_italic(&doc), shown, "{name}");
+            let reopened = reopen(&name, &doc);
+            assert_eq!(
+                object_hidden_bold_italic(&reopened),
+                shown,
+                "{name}: reopened"
+            );
+            assert_editor_undo(&name, &bytes, &mut doc);
+        }
+    }
+}
+
 #[test]
 fn text_typed_beside_text_a_style_hides_turns_hidden_off() {
     let bytes = generated("simple-paragraphs");
