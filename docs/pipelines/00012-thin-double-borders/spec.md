@@ -32,7 +32,7 @@ Limits:
 
 - Word's screen drawing was not seen. The comparison is with Word's PDF, at 96 dots per inch.
 - On a screen with 2 device pixels per CSS pixel, each part is a whole number of CSS pixels, so 2 device pixels or more. Word's 0.48pt would be 1.3 device pixels. Single borders differ from Word's in the same way.
-- Below the default zoom, a thin double can still blur into one line. With 0.9 device pixels per CSS pixel, the 4- and 8-eighth doubles in `double-borders.docx` drew as one band 3 device pixels wide. Table D's did not. At 1.25, 1.5 and 2 device pixels per CSS pixel, every double checked showed two lines. Drawing parts in whole device pixels would need the page to read the device pixel ratio and repaint when it changes.
+- At zoom levels that are not a whole number of device pixels per CSS pixel, a thin double can still blur into one line. Whether it does depends on where the edge falls on the page. With 1.1 device pixels per CSS pixel, the 4-eighth double in `double-borders.docx` drew as one band 4 device pixels wide. With 0.9, its 4- and 8-eighth doubles drew as one band 3 device pixels wide. Table D's did not, at either ratio. At 1.25, 1.5 and 2, every double checked showed two lines. Drawing parts in whole device pixels would need the page to read the device pixel ratio and repaint when it changes.
 
 ### D2 — How wide a double border is, and why cell content does not move
 
@@ -42,7 +42,7 @@ The proposed outcome says:
 
 > The total width of a double border matches Word's, so the cell's content does not move.
 
-The whole border is three parts, each Word's width rounded to whole pixels. It matches Word's to the nearest pixel per part. The thinnest doubles cannot match more closely: two lines and a gap need at least 3 pixels. Word's whole 4-eighth double is 1.44pt, 1.92 pixels at 96 dpi. The page draws it 3 pixels wide, 2.25pt. Before this change, it drew 2 pixels, 1.5pt, as one line. Where the two outcomes conflict, this decision chooses two visible lines.
+The whole border is three parts, each the stated width rounded to whole pixels. Word does not round the stated width: its parts look like the stated width floored to steps of 0.24pt. So the two can differ by a pixel per part. Each part matched Word's part rounded to the nearest pixel at 4, 8, 10, 11, 12 and 16 eighths. At 9 eighths, Word drew 0.96pt parts, 1 pixel each, and the page draws 2 pixels. A second Word PDF gave 1.68pt parts for 15 eighths and 2.4pt for 21, so the page's parts are a pixel wider there too. The difference is at most a pixel per part. The thinnest doubles cannot match more closely: two lines and a gap need at least 3 pixels. Word's whole 4-eighth double is 1.44pt, 1.92 pixels at 96 dpi. The page draws it 3 pixels wide, 2.25pt. Before this change, it drew 2 pixels, 1.5pt, as one line. Where the two outcomes conflict, this decision chooses two visible lines.
 
 Cell content does not move. The layout does not read border widths, so drawing the border wider or narrower moves nothing in the cell.
 
@@ -50,9 +50,10 @@ Word's layout does use them. In Word's PDF, each row of table D is 13.92pt below
 
 ## Verification
 
-- `apps/demo/scripts/browser/border.mjs`, alone and in two shared tabs. It reads a column of screen pixels across each double border in three fixtures and counts the lines and the gap between them. It expects three equal parts, each Word's width rounded to whole pixels: 1, 1 and 1 for 4 and 8 eighths, 2, 2 and 2 for 11 and 12, and 3, 3 and 3 for 16. In the single tab, it checks again after adding a `border-box` reset to the page. 48 checks pass.
+- `apps/demo/scripts/browser/border.mjs`, alone and in two shared tabs. It reads a column of screen pixels across each double border in three fixtures and counts the lines and the gap between them. It expects three equal parts, each the stated width rounded to whole pixels: 1, 1 and 1 for 4 and 8 eighths, 2, 2 and 2 for 11 and 12, and 3, 3 and 3 for 16. In the single tab, it checks again after adding a `border-box` reset to the page. 48 checks pass.
 - The same check failed before each fix:
   - With CSS `double`, the 4-eighth double drew as one line 2 pixels wide.
   - With unrounded parts, the 11-eighth double drew as 1, 1 and 1, and the 16-eighth double as 2, 3 and 2. Under the reset, every double drew as one line.
 - The same check at 2 device pixels per CSS pixel, run once by emulating that screen before loading the page: every check passed. A single border of 4 eighths in table D measured 1 device pixel at 1 device pixel per CSS pixel, and 2 at 2.
-- The same check at 1.25, 1.5 and 0.9 device pixels per CSS pixel, run once: the "two lines" checks gave the results in D1's limits.
+- The same check at 1.1, 1.25, 1.5 and 0.9 device pixels per CSS pixel, run once: the "two lines" checks gave the results in D1's limits.
+- Word's PDFs of `table-layout.docx` with its double changed to 8, 9, 10 and 11 eighths gave parts of 0.96, 0.96, 1.2 and 1.2pt.

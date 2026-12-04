@@ -1,6 +1,6 @@
 // Reads the pixels of double cell borders in the browser demo, locally and in
 // two shared tabs, and checks that each draws as a line, a gap and a line of
-// equal widths, each Word's width rounded to whole pixels.
+// equal widths, each the stated width rounded to whole pixels.
 //
 //   node scripts/check-browser.mjs border
 
@@ -82,7 +82,7 @@ export async function run(mode, a, b, fixture) {
         const part = Math.max(1, Math.round((edge.eighths / 8) * (4 / 3))) * dpr;
         const label = `${mode}${b ? ` ${who}` : ""}${reset ? " under a border-box reset" : ""} a double border ${edge.eighths} eighths wide`;
         check(`${label}: two lines with a gap`, lines.length === 3, lines);
-        check(`${label}: equal parts of Word's width in whole pixels`, same(lines, [part, part, part]), { lines, part });
+        check(`${label}: equal parts of the stated width in whole pixels`, same(lines, [part, part, part]), { lines, part });
       }
     }
   }
