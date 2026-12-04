@@ -19,6 +19,8 @@
   --docxify-toast: #222222;
   --docxify-on-toast: #ffffff;
   --docxify-radius: 6px;
+  /* The space at each side of the toolbar's row. The row's fades sit at its edges by this much. */
+  --docxify-toolbar-inset: 12px;
   --docxify-shadow: 0 4px 16px rgb(0 0 0 / 16%);
 }
 
@@ -45,8 +47,9 @@
   align-items: center;
   gap: 2px;
   box-sizing: border-box;
-  --docxify-toolbar-inset: 12px;
   padding: 6px var(--docxify-toolbar-inset);
+  /* A tool brought into view comes clear of the fade at that end. */
+  scroll-padding-inline: 32px;
   background: var(--docxify-surface);
   border-bottom: 1px solid var(--docxify-border);
 }

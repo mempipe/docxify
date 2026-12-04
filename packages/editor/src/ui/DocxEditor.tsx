@@ -190,8 +190,9 @@ function Explained(props: { reason?: string; why: string; children: ReactElement
 
 /**
  * A row that scrolls sideways with no scrollbar. It marks each end that has
- * more out of sight, for the stylesheet to show, and lets a mouse wheel, which
- * only turns down, reach it. `shown` is whatever decides which row is drawn.
+ * more out of sight, for the stylesheet to show. It lets a mouse wheel, which
+ * only turns down, reach it, and brings a focused tool wholly into view.
+ * `shown` is whatever decides which row is drawn.
  */
 function useSideways(shown: unknown) {
   const row = useRef<HTMLDivElement>(null);
@@ -208,14 +209,18 @@ function useSideways(shown: unknown) {
       el.scrollLeft += event.deltaY;
       event.preventDefault();
     };
+    // A browser counts a tool as in view when a sliver of it is, and leaves it under the fade. The keyboard reaches a tool by focusing it, so focus brings the whole tool in.
+    const focused = (event: FocusEvent) => (event.target as Element).scrollIntoView({ block: "nearest", inline: "nearest" });
     const resized = new ResizeObserver(mark);
     resized.observe(el);
+    el.addEventListener("focusin", focused);
     el.addEventListener("scroll", mark, { passive: true });
     // Not passive: the wheel is spent on this row, not passed on to the page.
     el.addEventListener("wheel", wheel, { passive: false });
     mark();
     return () => {
       resized.disconnect();
+      el.removeEventListener("focusin", focused);
       el.removeEventListener("scroll", mark);
       el.removeEventListener("wheel", wheel);
     };

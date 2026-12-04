@@ -89,6 +89,18 @@ export async function run(mode, a, b) {
   const cue = () => a.ev(`(() => { const bar = document.querySelector(".docxify-toolbar"); return [bar.hasAttribute("data-more-start"), bar.hasAttribute("data-more-end"), Math.round(bar.scrollLeft)]; })()`);
   const start = await cue();
   check(`${mode} at 683px the toolbar shows that tools lie past its end`, !start[0] && start[1], start);
+  // The keyboard reaches a tool by focusing it. One that is only a sliver in view, under the fade, must come wholly into view.
+  await a.ev(`$id("fields").focus()`);
+  await a.paint();
+  const focused = await a.ev(`(() => { const tool = $id("fields").getBoundingClientRect(), bar = document.querySelector(".docxify-toolbar").getBoundingClientRect(); return [Math.round(tool.left - bar.left), Math.round(bar.right - tool.right)]; })()`);
+  check(`${mode} at 683px focusing the last tool brings it wholly into view`, focused[0] >= 0 && focused[1] >= 0, focused);
+  await a.ev(`pm().focus(); document.querySelector(".docxify-toolbar").scrollLeft = 0`);
+  await a.paint();
+  // A host sets the toolbar's side inset in one place, and the row and its fades follow.
+  await a.ev(`document.documentElement.style.setProperty("--docxify-toolbar-inset", "4px")`);
+  const inset = await a.ev(`getComputedStyle(document.querySelector(".docxify-toolbar")).paddingLeft`);
+  await a.ev(`document.documentElement.style.removeProperty("--docxify-toolbar-inset")`);
+  check(`${mode} a host can set the toolbar's side inset`, inset === "4px", inset);
   const [wx, wy] = await a.ev(`center(".docxify-toolbar")`);
   await a.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: wx, y: wy, deltaX: 0, deltaY: 400 });
   await a.wait("the row to scroll", `document.querySelector(".docxify-toolbar").scrollLeft > 0`).catch(() => {});
