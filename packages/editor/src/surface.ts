@@ -195,6 +195,11 @@ const nearby: Plugin<DecorationSet> = new Plugin<DecorationSet>({
   },
 });
 
+export interface SurfaceOptions {
+  /** The colours people are given, in place of the editor's own. */
+  palette?: readonly string[];
+}
+
 export class Surface {
   readonly root: HTMLElement;
   private readonly input: HTMLElement;
@@ -212,6 +217,9 @@ export class Surface {
   onReply: ((comment: string, at: DOMRect) => void) | null = null;
   /** Called with a content control a form fills, as drawn, and where its clicked text is on screen, when someone clicks it. */
   onControl: ((control: InspectNode, at: DOMRect) => void) | null = null;
+  /** The pages were laid out again, so their number may have changed. */
+  onLayout: (() => void) | null = null;
+  private palette: readonly string[] | undefined;
   private readonly urls = new Map<string, string | undefined>();
   private stories: Edited[] = [];
   private active!: Edited;
@@ -252,8 +260,9 @@ export class Surface {
   }
 
   /** Opens a document's stories for editing through `session`, and draws them once the fonts are ready. */
-  static async open(source: Source, session: Session, warn: (message: string) => void): Promise<Surface> {
+  static async open(source: Source, session: Session, warn: (message: string) => void, options: SurfaceOptions = {}): Promise<Surface> {
     const surface = new Surface(source);
+    surface.palette = options.palette;
     try {
       surface.edit(session);
       // Building blocks resolves every font used by the current stories without measuring text.
@@ -296,6 +305,7 @@ export class Surface {
   /** Stops or allows every change to the document. Selecting, copying and following links work either way. */
   set viewOnly(on: boolean) {
     this.session.viewOnly = on;
+    this.root.classList.toggle("view-only", on);
     // A view reads `editable` again only when its props are set.
     for (const { view } of this.stories) view.setProps({});
     this.schedule();
@@ -532,7 +542,10 @@ export class Surface {
 
   /** Returns to editing where the selection was. */
   focus() {
-    this.active.view.focus();
+    const { view } = this.active;
+    view.focus();
+    // An editor reports what its selection shows only while it has the keyboard. A command run from a menu changed that while it did not, so an empty transaction makes it report now.
+    view.dispatch(view.state.tr);
   }
 
   /** Where the caret of the story being edited is drawn on screen, or null if it is not drawn. */
@@ -553,6 +566,16 @@ export class Surface {
 
   get pages(): readonly Page[] {
     return this.laid;
+  }
+
+  /** The index of the page under a point in the viewport, or of the nearest one. */
+  pageAt(clientX: number, clientY: number): number {
+    return this.painter.pageAt(clientX, clientY)?.page ?? 0;
+  }
+
+  /** Whether the story being edited has a caret and no selected content. */
+  get collapsed(): boolean {
+    return this.active.view.state.selection.empty;
   }
 
   private edit(session: Session) {
@@ -673,9 +696,10 @@ export class Surface {
     const pages = this.paginator.layout(input);
     this.reindex(this.laid, pages);
     this.laid = pages;
-    this.markup = markup(this.laid, input.comments, this.measurer, (run) => this.blocks.style(run));
+    this.markup = markup(this.laid, input.comments, this.measurer, (run) => this.blocks.style(run), this.palette);
     this.painter.render(this.laid, this.markup);
     this.decorate();
+    this.onLayout?.();
   }
 
   /** Brings the index of painted lines up to date for the pages the layout replaced; the others' lines stay. */

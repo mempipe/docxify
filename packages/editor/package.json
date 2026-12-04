@@ -5,6 +5,11 @@
   "type": "module",
   "exports": {
     "./docx_engine_wasm_bg.wasm": "./dist/pkg/docx_engine_wasm_bg.wasm",
+    "./react": {
+      "types": "./dist/ui/index.d.ts",
+      "default": "./dist/ui/index.js"
+    },
+    "./styles.css": "./dist/ui/styles.css",
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -12,11 +17,13 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test src/layout.test.ts src/editor.test.ts src/session.test.ts",
+    "test": "node --test src/layout.test.ts src/editor.test.ts src/session.test.ts src/ui/links.test.ts",
     "types": "node src/generate-types.mjs --check"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@hocuspocus/provider": "4.8.0",
+    "lucide-react": "1.76.0",
     "prosemirror-commands": "1.7.2",
     "prosemirror-keymap": "1.2.3",
     "prosemirror-model": "1.25.13",
@@ -26,7 +33,15 @@
     "yjs": "13.6.33"
   },
   "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
     "json-schema-to-typescript": "15.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.9.3"
+  },
+  "peerDependencies": {
+    "react": "^18 || ^19",
+    "react-dom": "^18 || ^19"
   }
 }

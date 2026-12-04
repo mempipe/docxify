@@ -4,17 +4,18 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "lib": ["esnext", "dom", "dom.iterable"],
-    "types": [],
+    "types": ["react", "react-dom"],
     "strict": true,
     // The tests run these sources in Node, which only strips types. These two
     // options refuse syntax that Node could not run as written.
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true,
+    "jsx": "react-jsx",
     "declaration": true,
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/*.ts"],
-  "exclude": ["src/*.test.ts"]
+  "include": ["src/*.ts", "src/ui/*.ts", "src/ui/*.tsx"],
+  "exclude": ["src/*.test.ts", "src/ui/*.test.ts"]
 }

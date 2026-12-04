@@ -26,6 +26,7 @@ rmSync(join(here, "dist"), { recursive: true, force: true });
 run(join(here, "node_modules/.bin/tsc"), ["--project", join(here, "tsconfig.json")], here);
 // The compiled modules import ./pkg/ as the sources do.
 cpSync(join(here, "src/pkg"), join(here, "dist/pkg"), { recursive: true });
+cpSync(join(here, "src/ui/styles.css"), join(here, "dist/ui/styles.css"));
 
 const size = (path) => {
   const bytes = readFileSync(path);
