@@ -4,9 +4,60 @@ The browser editor for DOCX, as a package. It wraps the engine's WebAssembly mod
 
 It is not published to a registry. `apps/demo` is its only user, and the [demo's README](../../apps/demo/README.md) says what the editor does.
 
+## The React component
+
+`DocxEditor` is the editor with its interface: the pages, a toolbar, the popups an edit asks for, a toast for what the editor refuses, and a status bar.
+
+```tsx
+import { alone } from "@mempipe/docxify-editor/collab";
+import { loadDocxEngine } from "@mempipe/docxify-editor/engine";
+import { DocxEditor } from "@mempipe/docxify-editor/react";
+import "@mempipe/docxify-editor/styles.css";
+
+const engine = await loadDocxEngine();
+const session = alone(engine, bytes, { refused() {} }, () => {});
+
+<DocxEditor session={session} user={{ name: "Ada" }} defaultMode="edit" />;
+```
+
+- The host makes the session with `alone` or `connect`, and frees its replica when done.
+- `styles.css` is the one stylesheet to load. The component brings the pages' own rules itself.
+- A host may mount the component, unmount it and mount it again on the same session, as React's Strict Mode does.
+- The component fills its parent, so the parent needs a height.
+
+| Prop | What it does |
+| --- | --- |
+| `session`, `user` | The document, and the name that goes on comments and tracked changes |
+| `mode`, `defaultMode`, `onModeChange` | `"edit"`, `"suggest"` or `"view"`. Pass `mode` to hold it yourself, or `defaultMode` to let the editor hold it |
+| `modeLocked` | Hides the mode switch, so the person stays in the host's mode |
+| `onFollowLink` | Called in place of opening a followed link in a new tab |
+| `onNotice` | Called with everything the editor says in a toast, such as why it refused an edit |
+| `onSurface`, `onError` | The pages are ready or gone, or the document could not be shown |
+
+### View-only
+
+In `"view"` mode nothing changes the document. The session refuses `apply`, `undo` and `redo`, which every change passes through, so no key, paste, drop or button gets past it. The pages show no caret. Selecting, copying, following a link with a click, and reading balloons still work.
+
+A session the server made read-only has `canEdit` false. It stays view-only whatever asks it to edit, and the component then shows Viewing with no mode switch, whatever `mode` says. A host need not lock anything itself.
+
+### Colours for people
+
+A person's colour comes from their name, by `authorColor`. A host that wants its own colours passes `palette` to `alone` or `connect`. That one palette then colours the person's balloons, the shading of their comments, their caret, and their entry in `Presence`.
+
+### Styling
+
+The controls are [Base UI](https://base-ui.com)'s, which have no look of their own. The package's `styles.css` gives them a layout and a plain look. A host changes the look from outside the package:
+
+- **Custom properties.** Colours, fonts, the radius and the shadow are `--docxify-*` properties, such as `--docxify-surface`, `--docxify-text`, `--docxify-accent` and `--docxify-font`. `styles.css` lists them all at its top. Set them on `:root`, because popups are drawn outside the editor's element.
+- **Class names.** Each part has a class, such as `docxify-toolbar`, `docxify-button`, `docxify-menu`, `docxify-popup`, `docxify-toast` and `docxify-status`. Base UI's state attributes, such as `data-disabled`, `data-pressed` and `data-highlighted`, are on the elements.
+- **Names.** Each control carries a `data-docxify` name, such as `bold`, `style` or `linkurl`, for a host's styles and tests.
+- **The pages.** `--docxify-canvas`, `--docxify-markup`, `--docxify-page-shadow`, `--docxify-balloon`, `--docxify-balloon-outline` and `--docxify-balloon-radius` style what is around the page and the balloons beside it. The page itself is the document's.
+
+The demo's `web/theme.css` is a worked example.
+
 ## Modules
 
-There is no single entry point. Import a module by its name:
+Without the component, a host builds its own interface on the modules. Import a module by its name:
 
 ```ts
 import { loadDocxEngine } from "@mempipe/docxify-editor/engine";
@@ -27,14 +78,17 @@ import { alone, connect } from "@mempipe/docxify-editor/collab";
 | `editor` | `createEditor`: a ProseMirror view whose every edit becomes engine commands |
 | `surface` | `Surface`: the pages, with the views that take the keyboard |
 | `collab` | `alone` and `connect`: a session that edits through a replica, by itself or shared through a Hocuspocus server |
+| `colors` | `authorColor`: one colour for each person, from their name |
+| `react` | `DocxEditor`, the editor with its interface, and the rules for link addresses |
 | `collab-deps` | Yjs and the Hocuspocus provider, exported again so a host shares this package's copy |
 
-Some modules run with no page. The demo's Node programs use `engine`, `collab`, `collab-deps`, `blocks`, `markup`, `measure` and `paginate`. `fonts`, `paint` and `surface` draw, so they need a browser.
+Some modules run with no page. The demo's Node programs use `engine`, `collab`, `collab-deps`, `blocks`, `markup`, `measure` and `paginate`. `fonts`, `paint`, `surface` and `react` draw, so they need a browser.
 
 ## What a host provides
 
 - **The WebAssembly module.** In a browser, `loadDocxEngine()` fetches `docx_engine_wasm_bg.wasm` from beside the script that holds the engine's code. A bundler must put the file there, or the host passes its URL. In Node, pass the bytes. The package exports the file as `@mempipe/docxify-editor/docx_engine_wasm_bg.wasm`.
 - **The fonts.** `fonts` loads its stylesheets from `./node_modules/@fontsource/<family>/` under the page's address. The page must serve the five Fontsource packages there: `arimo`, `caladea`, `carlito`, `cousine` and `tinos`.
+- **React.** `react` and `react-dom`, 18 or 19, are peer dependencies of the `react` module. The other modules do not need them.
 - **A bundler, or an import map.** The modules import ProseMirror, Yjs and the Hocuspocus provider by package name. An import map needs an entry for every bare name those packages import in turn, each pointing at its browser build. That includes every `lib0` subpath, such as `lib0/encoding`, and the provider's own dependencies. The prototype bundled Yjs and the provider to avoid listing theirs.
 
 ## Building and checking
@@ -48,7 +102,5 @@ moon run editor:types
 ```
 
 - `build` compiles the WebAssembly module, runs `wasm-bindgen` into `src/pkg/`, and compiles `src/` to `dist/` with the TypeScript compiler. A type error fails it.
-- `test` runs the layout with a fixed measurer, and where the editor places a typed change. Node runs the sources directly.
+- `test` runs the layout with a fixed measurer, where the editor places a typed change, a view-only session on a real replica, and the rules for link addresses. Node runs the sources directly. The component itself is checked in a browser, by the demo's `demo:browser`.
 - `types` fails when `src/wire.generated.ts` is not what the Rust types generate. After changing a command or an inspection field, run `node src/generate-types.mjs` here.
-
-The modules in `src/` are the prototype's files, unchanged. Some of their comments describe the prototype's own build, such as its import map and its `web/` directory.

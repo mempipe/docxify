@@ -11,8 +11,8 @@ export const windowSize = "1500,1400";
 
 export const helpers = `(() => {
   window.texts = () => { const out = []; pm().state.doc.forEach((n) => out.push(n.type.name === "paragraph" ? n.textContent : "[" + n.type.name + "]")); return out; };
-  window.field = () => { const bar = document.getElementById("commentbar"); const t = document.getElementById("commenttext"); return { open: !bar.hidden, placeholder: t.placeholder, focused: document.activeElement === t, value: t.value }; };
-  window.fieldKey = (key, mods = {}) => document.getElementById("commenttext").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mods }));
+  window.field = () => { const t = $id("commenttext"); return { open: !!t, placeholder: t?.placeholder ?? "", focused: !!t && document.activeElement === t, value: t?.value ?? "" }; };
+  window.fieldKey = (key, mods = {}) => $id("commenttext").dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mods }));
   // Each balloon's lines, as painted.
   window.balloons = () => [...document.querySelectorAll(".pages .balloon")].map((b) => [...b.querySelectorAll(".line")].map((l) => l.textContent.trim()));
   window.replies = () => [...document.querySelectorAll(".pages .reply")].map((r) => r.dataset.comment);
@@ -26,16 +26,15 @@ export const helpers = `(() => {
   window.exportBytes = () => docxDemo.session.replica.export();
   window.exported = () => { const bytes = exportBytes(); const valid = docxDemo.engine.validate(bytes).valid; const re = docxDemo.engine.open(bytes);
     const inspection = re.inspect(); const out = { valid, comments: commentsOf(inspection), markers: markers(inspection), hash: [...bytes].reduce((h, b) => (h * 31 + b) >>> 0, 7) }; re.free(); return out; };
-  window.toggle = () => document.getElementById("track").click();
-  window.author = (name) => { const input = document.getElementById("name"); input.value = name; input.dispatchEvent(new Event("change")); };
-  window.center = (selector) => { const e = document.querySelector(selector); e.scrollIntoView({ block: "center", inline: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  window.toggle = () => toggleTracking();
+  window.center = (selector) => { const e = $q(selector); e.scrollIntoView({ block: "center", inline: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 })()`;
 
 export async function run(mode, a, b) {
   await a.front(b);
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);
+  const notice = () => a.ev(`$id("notice").textContent`);
+  const clearNotice = () => a.ev(`$id("notice").textContent = ""`);
   const write = async (t, text) => { await t.send("Input.insertText", { text }); };
   const other = async (label) => {
     if (!b) return;
@@ -90,7 +89,7 @@ export async function run(mode, a, b) {
   await a.ev(`key("m", { metaKey: true, altKey: true })`); await a.paint();
   await write(a, "Held");
   await a.ev(`select(${p0 + 6}, ${p0 + 9})`); await a.paint();
-  await a.ev(`document.getElementById("commenttext").focus(); fieldKey("Enter")`); await settle();
+  await a.ev(`$id("commenttext").focus(); fieldKey("Enter")`); await settle();
   check(`${mode} a draft comments on what it was opened on`, same(await a.ev(`shaded()`), { 0: original[0].slice(0, 5), 1: original[0].slice(0, 5), 2: original[2].slice(0, 5) }) && !(await a.ev(`field()`)).open, await a.ev(`shaded()`));
   await other("a held draft");
   await a.ev(`pm().focus(); key("z", { metaKey: true })`); await settle();
@@ -139,14 +138,14 @@ export async function run(mode, a, b) {
   await write(a, "Half typed");
   await a.ev(`pm().focus()`); await a.paint();
   check(`${mode} a half-typed comment stays when the field loses focus`, same(await a.ev(`field()`), { open: true, placeholder: "Add a comment (Shift+Enter for a new line)", focused: false, value: "Half typed" }), await a.ev(`field()`));
-  await a.ev(`document.getElementById("commenttext").focus()`);
+  await a.ev(`$id("commenttext").focus()`);
   await a.ev(`fieldKey("Escape")`); await a.paint();
   check(`${mode} Escape closes the field and returns to editing`, !(await a.ev(`field()`)).open && (await a.ev(`pm().hasFocus()`)), await a.ev(`field()`));
   await clearNotice();
 
   await a.ev(`select(start(0), start(0) + 2); key("m", { metaKey: true, altKey: true })`);
-  await a.ev(`document.getElementById("commenttext").value = "Keep\\tthis"; fieldKey("Enter")`);
-  check(`${mode} an engine refusal preserves the draft`, await a.ev(`field().open && field().focused && field().value === "Keep\\tthis" && document.getElementById("notice").textContent.length > 0`), await a.ev(`field()`));
+  await a.ev(`setValue($id("commenttext"), "Keep\\tthis"); fieldKey("Enter")`);
+  check(`${mode} an engine refusal preserves the draft`, await a.ev(`field().open && field().focused && field().value === "Keep\\tthis" && $id("notice").textContent.length > 0`), await a.ev(`field()`));
   await a.ev(`fieldKey("Escape")`);
   await clearNotice();
 
@@ -192,7 +191,7 @@ export async function run(mode, a, b) {
     await b.front(a);
     await b.ev(`fieldKey("Enter")`);
     await b.paint();
-    check("removed thread keeps its reply draft", await b.ev(`field().open && field().value === "Reply to temporary thread" && document.getElementById("notice").textContent.includes("removed")`), await b.ev(`field()`));
+    check("removed thread keeps its reply draft", await b.ev(`field().open && field().value === "Reply to temporary thread" && $id("notice").textContent.includes("removed")`), await b.ev(`field()`));
     check("no other thread receives the draft", !(await b.ev(`JSON.stringify(balloons())`)).includes("Reply to temporary thread"));
 
     await b.ev(`fieldKey("Escape"); select(start(2), start(2) + 3); key("m", { metaKey: true, altKey: true })`);
@@ -201,7 +200,7 @@ export async function run(mode, a, b) {
     await a.ev(`select(start(2), start(2) + 3); key("Backspace")`);
     await b.front(a);
     await b.ev(`fieldKey("Enter")`);
-    check("deleting the selected text keeps its comment draft", await b.ev(`field().open && field().value === "Retargeted draft" && document.getElementById("notice").textContent.includes("Select other text")`), await b.ev(`field()`));
+    check("deleting the selected text keeps its comment draft", await b.ev(`field().open && field().value === "Retargeted draft" && $id("notice").textContent.includes("Select other text")`), await b.ev(`field()`));
     await b.ev(`select(start(1), start(1) + 3); key("m", { metaKey: true, altKey: true }); fieldKey("Enter")`);
     await b.paint();
     check("the kept draft posts on the new selection", await b.ev(`!field().open && exported().comments.some(c => c[3] === "Retargeted draft") && Object.values(shaded()).includes(texts()[1].slice(0, 3))`), await b.ev(`shaded()`));

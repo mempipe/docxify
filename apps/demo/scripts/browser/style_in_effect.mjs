@@ -3,7 +3,7 @@ import { check } from "./harness.mjs";
 
 export const fixture = "generated/undefined-paragraph-style.docx";
 
-export const helpers = `(() => { window.picked = () => document.getElementById("style").value; })()`;
+export const helpers = `(() => { window.picked = () => $id("style").dataset.value; })()`;
 
 export async function run(mode, a) {
   // The second paragraph names a style the file does not define, so it uses the default.

@@ -144,7 +144,7 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Repeating sections | ? | ✗ | ✓ | |
 | Insert content controls | ✓ | ✗ | ? | |
 | Document protection and editing restrictions | ✓ | ✗ | ? | |
-| Read-only viewing | ✓ | ✗ | ✓ | |
+| Read-only viewing | ✓ | ✓ | ✓ | 00013 |
 | Mail merge | ✓ | ✗ | ? | |
 
 ## Working together

@@ -157,6 +157,7 @@ export class Painter {
       view.width = page.width + markup.width;
       view.frame.style.width = `${view.width}pt`;
       view.frame.style.height = `${page.height}pt`;
+      view.frame.style.setProperty("--paper", `${page.width}pt`);
       if (this.visible.has(index)) this.paint(index);
     });
   }
@@ -417,18 +418,19 @@ export class Painter {
 }
 
 export const PAINT_CSS = `
-.pages{display:flex;flex-direction:column;align-items:center;gap:16pt;padding:16pt 0;background:#e6e6e6}
-.pages .page{position:relative;flex:none;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);overflow:hidden;cursor:text;content-visibility:auto}
+.pages{display:flex;flex-direction:column;gap:16pt;padding:16pt 0;background:var(--docxify-canvas,#e6e6e6)}
+.pages .page{position:relative;flex:none;margin:0 auto;background:linear-gradient(to right,#fff var(--paper),var(--docxify-markup,#fff) var(--paper));box-shadow:var(--docxify-page-shadow,0 1px 3px rgba(0,0,0,.3));overflow:hidden;cursor:text;content-visibility:auto}
 .pages .layer{position:absolute;inset:0}
 .pages .overlay{pointer-events:none}
 .pages .line{position:absolute;width:0}
 .pages .line>span{position:absolute;white-space:pre;line-height:normal}
 .pages .line>span[data-control]{cursor:pointer}
-.pages .line>span[data-control]:hover{outline:1px solid #8ab4f8}
-.pages .separator{position:absolute;top:0;bottom:0;width:0;border-left:.75pt solid #c8c8c8}
-.pages .balloon{position:absolute;width:${MARKUP_WIDTH}pt;box-shadow:inset 2pt 0 var(--bar);cursor:default}
+.pages .line>span[data-control]:hover{outline:1px solid var(--docxify-accent,#8ab4f8)}
+.pages .separator{position:absolute;top:0;bottom:0;width:0;border-left:.75pt solid var(--docxify-markup-edge,#c8c8c8)}
+.pages .balloon{position:absolute;width:${MARKUP_WIDTH}pt;background:var(--docxify-balloon,transparent);box-shadow:inset 2pt 0 var(--bar),var(--docxify-balloon-outline,0 0 transparent);border-radius:var(--docxify-balloon-radius,0);cursor:default}
+.pages.view-only .reply{display:none}
 .pages .arrow{position:absolute;right:7.5pt;transform:translateY(-50%);line-height:0;cursor:pointer}
-.pages .reply{position:absolute;right:7.5pt;bottom:2pt;height:${REPLY_HEIGHT - 2}pt;padding:0 2pt;border:0;background:none;color:var(--bar);font:600 7.5pt/1 system-ui,sans-serif;cursor:pointer}
+.pages .reply{position:absolute;right:7.5pt;bottom:2pt;height:${REPLY_HEIGHT - 2}pt;padding:0 2pt;border:0;background:none;color:var(--bar);font:600 7.5pt/1 var(--docxify-font,system-ui,sans-serif);cursor:pointer}
 .pages .connector>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
 .pages img,.pages .picture,.pages .cell,.pages .edge{position:absolute}
 .pages .edge{width:0;height:0;box-sizing:content-box}

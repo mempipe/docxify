@@ -10,6 +10,8 @@
     "serve": "cd .. && python3 -m http.server 8765"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
     "@fontsource/arimo": "5.3.0",
     "@fontsource/caladea": "5.3.0",
     "@fontsource/carlito": "5.3.0",
@@ -17,10 +19,15 @@
     "@fontsource/tinos": "5.3.0",
     "@hocuspocus/server": "4.8.0",
     "@mempipe/docxify-editor": "workspace:*",
+    "lucide-react": "1.76.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33"
   },
   "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2"
   }
 }

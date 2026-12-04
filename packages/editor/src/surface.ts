@@ -212,6 +212,8 @@ export class Surface {
   onReply: ((comment: string, at: DOMRect) => void) | null = null;
   /** Called with a content control a form fills, as drawn, and where its clicked text is on screen, when someone clicks it. */
   onControl: ((control: InspectNode, at: DOMRect) => void) | null = null;
+  /** The pages were laid out again, so their number may have changed. */
+  onLayout: (() => void) | null = null;
   private readonly urls = new Map<string, string | undefined>();
   private stories: Edited[] = [];
   private active!: Edited;
@@ -231,6 +233,7 @@ export class Surface {
   /** The page whose copy of a repeated header or footer the caret is in. */
   private page = 0;
   private bias: Bias = 1;
+  private scale = 1;
   /** Whether the surface is moving the selection itself, with the bias it chose. */
   private selecting = false;
   /** The x a run of Up and Down keys keeps to, and the position it last put the caret at. */
@@ -271,9 +274,45 @@ export class Surface {
     }
   }
 
+  get zoom(): number {
+    return this.scale;
+  }
+
+  /** Draws the pages larger or smaller. The layout is in points and does not change, so no line or page breaks differently. */
+  set zoom(scale: number) {
+    this.scale = scale;
+    this.root.style.zoom = String(scale);
+    this.schedule();
+  }
+
+  /** The zoom at which the widest page, with its balloons, is `width` CSS pixels wide. */
+  fit(width: number): number {
+    const widest = Math.max(...this.laid.map((page) => page.width)) + this.markup.width;
+    return width / ((widest * 96) / 72);
+  }
+
+  get viewOnly(): boolean {
+    return this.session.viewOnly;
+  }
+
+  /** Stops or allows every change to the document. Selecting, copying and following links work either way. */
+  set viewOnly(on: boolean) {
+    this.session.viewOnly = on;
+    // The session may stay view-only whatever was asked, as one the server made read-only does.
+    this.root.classList.toggle("view-only", this.session.viewOnly);
+    // A view reads `editable` again only when its props are set.
+    for (const { view } of this.stories) view.setProps({});
+    this.schedule();
+  }
+
   destroy() {
     this.ready = false;
-    for (const { view } of this.stories) view.destroy();
+    // The session outlives the surface, and would otherwise keep redrawing these editors' destroyed views.
+    for (const { view, editor } of this.stories) {
+      this.session.detach(editor);
+      view.destroy();
+    }
+    if (this.session.touched === this.onTouched) this.session.touched = undefined;
     for (const url of this.urls.values()) if (url) URL.revokeObjectURL(url);
     this.root.remove();
   }
@@ -502,7 +541,10 @@ export class Surface {
 
   /** Returns to editing where the selection was. */
   focus() {
-    this.active.view.focus();
+    const { view } = this.active;
+    view.focus();
+    // An editor reports what its selection shows only while it has the keyboard. A command run from a menu changed that while it did not, so an empty transaction makes it report now.
+    view.dispatch(view.state.tr);
   }
 
   /** Where the caret of the story being edited is drawn on screen, or null if it is not drawn. */
@@ -525,10 +567,22 @@ export class Surface {
     return this.laid;
   }
 
+  /** The index of the page under a point in the viewport, or of the nearest one. */
+  pageAt(clientX: number, clientY: number): number {
+    return this.painter.pageAt(clientX, clientY)?.page ?? 0;
+  }
+
+  /** Whether the story being edited has a caret and no selected content. */
+  get collapsed(): boolean {
+    return this.active.view.state.selection.empty;
+  }
+
+  private readonly onTouched = (stories: NodeId[] | "all") => this.touched(stories);
+
   private edit(session: Session) {
     this.session = session;
     this.events = session.events;
-    session.touched = (stories) => this.touched(stories);
+    session.touched = this.onTouched;
     for (const story of this.inspection.stories) {
       if (story.type !== "story" || (story.story !== "body" && story.story !== "header" && story.story !== "footer")) continue;
       const mount = this.input.appendChild(document.createElement("div"));
@@ -643,9 +697,10 @@ export class Surface {
     const pages = this.paginator.layout(input);
     this.reindex(this.laid, pages);
     this.laid = pages;
-    this.markup = markup(this.laid, input.comments, this.measurer, (run) => this.blocks.style(run));
+    this.markup = markup(this.laid, input.comments, this.measurer, (run) => this.blocks.style(run), this.session.palette);
     this.painter.render(this.laid, this.markup);
     this.decorate();
+    this.onLayout?.();
   }
 
   /** Brings the index of painted lines up to date for the pages the layout replaced; the others' lines stay. */
@@ -766,7 +821,7 @@ export class Surface {
     const selection = empty ? [] : this.ranges(this.active, from, to);
     const carets: Caret[] = [];
     const local = this.caret(this.active, head);
-    if (local && empty && view.hasFocus()) carets.push(local);
+    if (local && empty && view.hasFocus() && !this.session.viewOnly) carets.push(local);
     for (const [key, list] of this.remote) {
       const story = this.story(key);
       for (const { at, anchor, name, color } of list) {
@@ -799,9 +854,10 @@ export class Surface {
   private follow(caret: Rect) {
     const client = this.painter.clientRect(caret);
     const root = this.root.getBoundingClientRect();
-    this.input.style.left = `${client.left - root.left}px`;
-    this.input.style.top = `${client.top - root.top}px`;
-    this.input.style.height = `${client.height}px`;
+    // The input box is inside the zoomed root, so its own lengths are scaled again.
+    this.input.style.left = `${(client.left - root.left) / this.scale}px`;
+    this.input.style.top = `${(client.top - root.top) / this.scale}px`;
+    this.input.style.height = `${client.height / this.scale}px`;
     const { view } = this.active;
     if (!view.hasFocus()) return;
     const at = view.coordsAtPos(view.state.selection.head);
@@ -856,7 +912,7 @@ export class Surface {
     if (!event.shiftKey) {
       const hits = document.elementsFromPoint(event.clientX, event.clientY);
       const clicked = hits.find((e): e is HTMLElement => e instanceof HTMLElement && !!e.dataset.control);
-      if (clicked && this.onControl) {
+      if (clicked && this.onControl && !this.session.viewOnly) {
         const control = this.control(clicked.dataset.control as NodeId);
         if (control && !typedIn(control)) return this.onControl(control, clicked.getBoundingClientRect());
       }
@@ -872,13 +928,16 @@ export class Surface {
     const story = this.active;
     const target = this.hit(at.page, at.x, at.y, story);
     if (!target) return;
-    if (mac ? event.metaKey : event.ctrlKey) {
+    // A viewer has no caret to place in a link, and a phone has no modifier key.
+    if (this.session.viewOnly || (mac ? event.metaKey : event.ctrlKey)) {
       const link = linkAround(story.view.state.doc.resolve(target.pos));
       if (link) return this.onFollow?.(link.href);
     }
     this.page = at.page;
     this.goal = null;
     story.view.focus();
+    // ProseMirror focuses only a view that is editable, and a viewer's copy needs the focus.
+    if (this.session.viewOnly) story.view.dom.focus({ preventScroll: true });
     const { doc } = story.view.state;
     if (event.detail === 2) {
       const [from, to] = this.word(doc, target.pos);

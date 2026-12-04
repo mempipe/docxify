@@ -22,6 +22,7 @@ import { TextSelection } from "prosemirror-state";
 // Awareness carries each person's name and colour, and their selection as
 // positions the replica keeps beside the same content while others edit.
 
+import { authorColor } from "./colors.ts";
 import { pointAt, type Caret, type Editor, type EditorEvents, type Session } from "./editor.ts";
 import type { DocxEngine, DocxShared } from "./engine.ts";
 import { HocuspocusProvider, Y } from "./collab-deps.ts";
@@ -32,13 +33,21 @@ export const SEEDER = 1;
 
 const LOCAL = Symbol("replica");
 
+export const VIEW_ONLY = "This document is view only";
+
 export interface User {
   name: string;
-  color: string;
 }
 
 export interface Person extends User {
+  /** The colour this person's name has here, from `authorColor`. */
+  color: string;
   self: boolean;
+}
+
+export interface SessionOptions {
+  /** The colours people are given on balloons, carets and in `Presence`, in place of the editor's own. */
+  palette?: readonly string[];
 }
 
 export interface Presence {
@@ -57,6 +66,13 @@ interface Link {
 export class ReplicaSession implements Session {
   readonly events: EditorEvents;
   tracking: string | null = null;
+  /**
+   * False when the server made this connection read-only. The server drops
+   * what such a connection sends, so a change made here would only show text
+   * nobody else has. The session then stays view-only whatever asks it to edit.
+   */
+  readonly canEdit: boolean;
+  readonly palette: readonly string[] | undefined;
   readonly replica: DocxShared;
   touched?: (stories: NodeId[] | "all") => void;
   /** Absent while one person edits alone. */
@@ -67,9 +83,18 @@ export class ReplicaSession implements Session {
   private queued: Uint8Array[] = [];
   private scheduled = false;
   private moved: ReturnType<typeof setTimeout> | undefined;
+  private viewing = false;
 
-  constructor(replica: DocxShared, events: EditorEvents, changed: () => void, link?: Link) {
+  constructor(
+    replica: DocxShared,
+    events: EditorEvents,
+    changed: () => void,
+    link?: Link,
+    { canEdit = true, palette }: SessionOptions & { canEdit?: boolean } = {},
+  ) {
     this.replica = replica;
+    this.canEdit = canEdit;
+    this.palette = palette;
     if (!link) replica.stopLocalUpdates();
     this.ydoc = link?.ydoc ?? null;
     this.awareness = link?.awareness ?? null;
@@ -93,6 +118,7 @@ export class ReplicaSession implements Session {
   resolve = (token: string) => this.replica.resolve(token);
 
   apply(commands: Command[], media?: Uint8Array) {
+    if (this.viewOnly) throw new Error(VIEW_ONLY);
     this.send(() => {
       this.replica.apply(commands, media);
       return true;
@@ -103,11 +129,23 @@ export class ReplicaSession implements Session {
     this.refresh(editor, select);
   }
 
-  undo = () => this.step(() => this.replica.undo());
-  redo = () => this.step(() => this.replica.redo());
+  undo = () => !this.viewOnly && this.step(() => this.replica.undo());
+  redo = () => !this.viewOnly && this.step(() => this.replica.redo());
+
+  get viewOnly(): boolean {
+    return this.viewing || !this.canEdit;
+  }
+
+  set viewOnly(on: boolean) {
+    this.viewing = on;
+  }
 
   attach(editor: Editor) {
     this.editors.push(editor);
+  }
+
+  detach(editor: Editor) {
+    this.editors = this.editors.filter((attached) => attached !== editor);
   }
 
   /**
@@ -219,7 +257,8 @@ export class ReplicaSession implements Session {
       const head = this.replica.resolve(cursor.head);
       if (!head) continue;
       const anchor = typeof cursor.anchor === "string" ? this.replica.resolve(cursor.anchor) : undefined;
-      const { name, color } = user(state);
+      const name = nameOf(state);
+      const color = authorColor(name, this.palette);
       for (const editor of this.editors) {
         const at = editor.position(head.paragraph, head.point);
         if (at === null) continue;
@@ -235,30 +274,25 @@ export class ReplicaSession implements Session {
 const frame = (run: () => void) =>
   typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => run()) : setTimeout(run, 0);
 
-const COLORS = ["#d1495b", "#00798c", "#edae49", "#30638e", "#6a4c93", "#2a9d8f", "#e76f51", "#8d6e63"];
-
-/** A name and a colour for someone who has none yet. */
+/** A name for someone who has none yet. */
 export function guest(): User {
   const n = crypto.getRandomValues(new Uint32Array(1))[0];
-  return { name: `Guest ${100 + (n % 900)}`, color: COLORS[n % COLORS.length] };
+  return { name: `Guest ${100 + (n % 900)}` };
 }
 
-/**
- * Someone's name and colour from their awareness state. Another browser
- * sets them, and the colour goes into a style attribute, so only a hex
- * colour is taken.
- */
-const user = (state: Record<string, unknown>): User => {
-  const { name, color } = (state.user ?? {}) as Partial<User>;
-  const hex = typeof color === "string" && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(color);
-  return { name: (typeof name === "string" && name) || "Someone", color: hex ? color : "#888" };
+/** Someone's name from their awareness state, which another browser sets. */
+const nameOf = (state: Record<string, unknown>): string => {
+  const sent = (state.user as Partial<User> | undefined)?.name;
+  return (typeof sent === "string" && sent) || "Someone";
 };
 
-export interface Connection {
+export interface Connection extends SessionOptions {
   /** The collaboration server's WebSocket URL. */
   url: string;
-  /** The shared state's name on the server: the base's path there. */
+  /** The shared state's name on the server. */
   room: string;
+  /** What the server asks of someone who may change the room. Without it, or with a wrong one, the server makes the connection read-only. */
+  key?: string;
   base: Uint8Array;
   user: User;
   events: EditorEvents;
@@ -272,17 +306,28 @@ export interface Connection {
 const clientId = () => SEEDER + 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % (2 ** 32 - SEEDER - 1));
 
 /** One person's session on a document nobody else is editing. */
-export function alone(engine: DocxEngine, base: Uint8Array, events: EditorEvents, changed: () => void): ReplicaSession {
-  return new ReplicaSession(engine.seed(clientId(), base), events, changed);
+export function alone(
+  engine: DocxEngine,
+  base: Uint8Array,
+  events: EditorEvents,
+  changed: () => void,
+  options?: SessionOptions,
+): ReplicaSession {
+  return new ReplicaSession(engine.seed(clientId(), base), events, changed, undefined, options);
 }
 
-/** Joins a shared state, and resolves once the server's state has arrived. */
+/**
+ * Joins a shared state, and resolves once the server's state has arrived.
+ * The session's `canEdit` says whether the server lets this connection
+ * change the room. A room the server no longer has is reported to
+ * `presence` with the status `"refused"`.
+ */
 export async function connect(
   engine: DocxEngine,
-  { url, room, base, user: me, events, changed, presence }: Connection,
+  { url, room, key, base, user: me, events, changed, presence, palette }: Connection,
 ): Promise<{ session: ReplicaSession; provider: HocuspocusProvider }> {
   const ydoc = new Y.Doc();
-  const provider = new HocuspocusProvider({ url, name: room, document: ydoc });
+  const provider = new HocuspocusProvider({ url, name: room, document: ydoc, token: key ?? "" });
   // A first awareness state has clock 0, which a peer that never saw this
   // client ignores as already known, until the 15-second renewal. Setting a
   // field sends clock 1.
@@ -291,7 +336,10 @@ export async function connect(
   const report = () => {
     const states = provider.awareness?.getStates() ?? new Map();
     const self = provider.awareness?.clientID;
-    const people = [...states].map(([client, state]) => ({ ...user(state), self: client === self }));
+    const people = [...states].map(([client, state]) => {
+      const name = nameOf(state);
+      return { name, color: authorColor(name, palette), self: client === self };
+    });
     presence({ status, people });
   };
   provider.on("status", (event: { status: string }) => {
@@ -299,14 +347,23 @@ export async function connect(
     report();
   });
   provider.awareness?.on("change", report);
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     const synced = () => {
       provider.off("synced", synced);
       resolve();
     };
     provider.on("synced", synced);
+    // The server refuses a room it does not have: before the first sync, or when it comes back from a restart without the room.
+    provider.on("authenticationFailed", ({ reason }: { reason: string }) => {
+      provider.destroy();
+      status = "refused";
+      presence({ status, people: [] });
+      reject(new Error(`The server refused this room: ${reason}`));
+    });
   });
   const replica = engine.join(clientId(), base, Y.encodeStateAsUpdate(ydoc));
   report();
-  return { session: new ReplicaSession(replica, events, changed, { ydoc, awareness: provider.awareness }), provider };
+  const canEdit = provider.authorizedScope === "read-write";
+  const session = new ReplicaSession(replica, events, changed, { ydoc, awareness: provider.awareness }, { canEdit, palette });
+  return { session, provider };
 }

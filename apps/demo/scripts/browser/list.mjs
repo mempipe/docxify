@@ -26,18 +26,18 @@ export const helpers = `(() => {
   window.listOf = (i) => shown(pm().state.doc.child(i).attrs.list);
   window.engineList = (i) => shown(docxDemo.session.inspectNode(pm().state.doc.child(i).attrs.id).list);
   window.markers = () => { const out = []; pm().state.doc.forEach((n) => out.push(n.attrs.marker?.text ?? n.attrs.marker ?? "")); return out; };
-  window.lists = () => ["bullet", "number"].map((k) => document.getElementById(k).getAttribute("aria-pressed") === "true" ? k[0] : "").join("");
+  window.lists = () => ["bullet", "number"].map((k) => $id(k).getAttribute("aria-pressed") === "true" ? k[0] : "").join("");
   window.exported = () => { return docxDemo.engine.validate(docxDemo.session.replica.export()).valid; };
   window.styleOf = (i) => pm().state.doc.child(i).attrs.info.style ?? "";
   window.engineStyle = (i) => docxDemo.session.inspectNode(pm().state.doc.child(i).attrs.id).style ?? "";
-  window.picked = () => document.getElementById("style").value;
-  window.pressed = () => ["bold", "italic", "underline"].map((p) => document.getElementById(p).getAttribute("aria-pressed") === "true" ? p[0] : "").join("");
+  window.picked = () => $id("style").dataset.value;
+  window.pressed = () => ["bold", "italic", "underline"].map((p) => $id(p).getAttribute("aria-pressed") === "true" ? p[0] : "").join("");
 })()`;
 
 export async function run(mode, a, b) {
   await a.front(b);
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
+  const notice = () => a.ev(`$id("notice").textContent`);
   const startOf = (i) => a.ev(`start(${i})`);
   const endOf = async (i) => (await startOf(i)) + (await a.ev(`pm().state.doc.child(${i}).content.size`));
   // ⌘⇧8 and ⌘⇧7: Shift turns the digit into a symbol; the key code still names the digit.
@@ -91,7 +91,7 @@ export async function run(mode, a, b) {
   // The numbering button over all three paragraphs keeps the selection and the focus.
   const e2 = await endOf(2);
   await a.ev(`select(1, ${e2})`);
-  await a.ev(`(() => { const b = document.getElementById("number"); b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); b.click(); })()`);
+  await a.ev(`(() => { const b = $id("number"); b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); b.click(); })()`);
   await expect("numbering button over three", { 0: "number 0", 1: "number 0", 2: "number 0" }, { pressed: "n" });
   check(`${mode} numbering button: focus kept`, await a.ev(`pm().hasFocus()`), await a.ev(`document.activeElement?.tagName`));
   const sel = await a.ev(`[pm().state.selection.from, pm().state.selection.to]`);

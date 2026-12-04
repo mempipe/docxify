@@ -5,7 +5,7 @@
 //   node prototypes/docx-engine/scripts/check-browser.mjs style
 
 import { fileURLToPath } from "node:url";
-import { check } from "./harness.mjs";
+import { check, choose } from "./harness.mjs";
 
 export const fixture = "generated/headings-styles.docx";
 
@@ -24,14 +24,14 @@ export const helpers = `(() => {
   window.painted = () => [...document.querySelectorAll(".pages .line span")].map((s) => s.textContent + ":" + (Number(s.style.fontWeight || (s.style.font.includes("bold") ? 700 : 400)) >= 700 ? "b" : "") + (s.style.fontStyle === "italic" || s.style.font.includes("italic") ? "i" : "") + (s.style.textDecoration.includes("underline") ? "u" : ""));
   window.styleOf = (i) => pm().state.doc.child(i).attrs.info.style ?? "";
   window.engineStyle = (i) => docxDemo.session.inspectNode(pm().state.doc.child(i).attrs.id).style ?? "";
-  window.picked = () => document.getElementById("style").value;
-  window.pressed = () => ["bold", "italic", "underline"].map((p) => document.getElementById(p).getAttribute("aria-pressed") === "true" ? p[0] : "").join("");
+  window.picked = () => $id("style").dataset.value;
+  window.pressed = () => ["bold", "italic", "underline"].map((p) => $id(p).getAttribute("aria-pressed") === "true" ? p[0] : "").join("");
 })()`;
 
 export async function run(mode, a, b) {
   await a.front(b);
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
+  const notice = () => a.ev(`$id("notice").textContent`);
   const texts = await a.ev(`texts()`);
   const body = texts.findIndex((t) => t.startsWith("Body text"));
   const section = texts.findIndex((t) => t.startsWith("Section 1.1"));
@@ -80,7 +80,7 @@ export async function run(mode, a, b) {
   // The picker, over a selection across two paragraphs.
   const s0 = await startOf(section);
   await a.ev(`select(${b0 + 3}, ${s0 + 4})`);
-  await a.ev(`(() => { const s = document.getElementById("style"); s.focus(); s.value = "Title"; s.dispatchEvent(new Event("change")); })()`);
+  await choose(a, "#style", "Title");
   await expect("picker over two paragraphs", { [body]: "Title", [section]: "Title" }, { picked: "Title" });
   check(`${mode} picker: focus back in the editor`, await a.ev(`pm().hasFocus()`), await a.ev(`document.activeElement?.tagName`));
   const sel = await a.ev(`[pm().state.selection.from, pm().state.selection.to]`);
@@ -119,18 +119,18 @@ async function checkStyleFont(tab) {
     await tab.ev(`(async () => {
       const files = new DataTransfer();
       files.items.add(new File([${bytes}], "styled.docx"));
-      const picker = document.querySelector("#file");
+      const picker = $id("file");
       picker.files = files.files;
-      picker.dispatchEvent(new Event("change"));
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
-    await tab.wait("styled file ready", '!document.querySelector("#file").disabled');
+    await tab.wait("styled file ready", '!$id("file").disabled');
   };
   const file = fileURLToPath(new URL("../../fixtures/real-world/python-docx.docx", import.meta.url));
   const { root } = (await tab.send("DOM.getDocument")).result;
   const { nodeId } = (await tab.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#file" })).result;
   const chooseFile = async () => {
     await tab.send("DOM.setFileInputFiles", { nodeId, files: [file] });
-    await tab.wait("file picker ready", '!document.querySelector("#file").disabled');
+    await tab.wait("file picker ready", '!$id("file").disabled');
   };
   await tab.send("Network.enable");
   await tab.send("Network.setBlockedURLs", { urls: ["*cousine-greek-400-normal.woff*"] });
@@ -141,45 +141,45 @@ async function checkStyleFont(tab) {
     p.layout = function (...args) { pageLayouts++; return layout.apply(this, args); };
     window.restoreLayout = () => p.layout = layout;
   } void 0`);
-  // Download while the replacement is loading. The visible file still owns the toolbar.
+  // Download while the replacement is loading. The page names one file, and the download is that file, whole.
   await tab.ev(`{
-    const before = docxDemo.session.replica.export();
-    window.downloadedVisibleFile = null;
+    window.downloadedNamedFile = null;
     document.fonts.addEventListener("loading", () => {
       const click = HTMLAnchorElement.prototype.click;
       HTMLAnchorElement.prototype.click = function () {
         const filename = this.download;
+        const named = $id("name").textContent.replace(/\\.docx$/, ".edited.docx");
+        const now = docxDemo.session.replica.export();
         fetch(this.href).then(r => r.bytes()).then(bytes => {
-          window.downloadedVisibleFile = filename === "headings-styles.edited.docx"
-            && bytes.length === before.length && bytes.every((b, i) => b === before[i]);
+          window.downloadedNamedFile = filename === named && bytes.length === now.length && bytes.every((b, i) => b === now[i]);
         });
       };
-      try { document.querySelector("#download").click(); } finally { HTMLAnchorElement.prototype.click = click; }
+      try { $id("download").click(); } finally { HTMLAnchorElement.prototype.click = click; }
     }, { once: true });
   } void 0`);
   await chooseFile();
   await tab.ev("restoreLayout(); void 0");
   check("opening paginates once after font loading settles", (await tab.ev("pageLayouts")) === 1);
-  await tab.wait("download while opening", "downloadedVisibleFile !== null");
-  check("Download keeps the visible file during the switch", await tab.ev("downloadedVisibleFile"));
+  await tab.wait("download while opening", "downloadedNamedFile !== null");
+  check("Download during a switch gives the file the page names", await tab.ev("downloadedNamedFile"));
   check("a missing font subset opens with fallback and a notice", await tab.ev(
-    'document.querySelector("#view").children.length === 1 && Array.from(document.querySelector("#style").options).some(o => o.value === "MacroText") && document.querySelector("#notice").textContent.includes("font")'));
+    'scroller().children.length === 1 && docxDemo.surface.inspection.styles.some(s => s.id === "MacroText") && $id("notice").textContent.includes("font")'));
   await tab.send("Network.setBlockedURLs", { urls: [] });
   await tab.ev("window.fallbackSession = docxDemo.session; void 0");
   await chooseFile();
   check("choosing the same file again opens a fresh session after fonts recover", await tab.ev(
-    'docxDemo.session !== fallbackSession && document.querySelector("#view").children.length === 1 && docxDemo.surface.root.parentElement === document.querySelector("#view")'));
+    'docxDemo.session !== fallbackSession && scroller().children.length === 1 && docxDemo.surface.root.parentElement === scroller()'));
   await tab.ev("window.opened = docxDemo.session; void 0");
   await open('"invalid DOCX"');
   check("a refused open keeps the current editor and reports the error", await tab.ev(
-    'window.opened === docxDemo.session && docxDemo.surface.root.isConnected && document.querySelector("#notice").textContent.includes("open")'));
+    'window.opened === docxDemo.session && docxDemo.surface.root.isConnected && $id("notice").textContent.includes("open")'));
   const sheets = () => tab.ev(`document.querySelectorAll('link[href*="/cousine/"]').length`);
   const count = await sheets();
   check("the selectable Courier style has its faces before first use",
     count > 0 && await tab.ev(`document.fonts.check('12pt "Cousine"', "iЖΩ")`));
   await tab.ev('select(start(0), start(0))');
   await tab.send("Input.insertText", { text: "iiiiЖΩ ".repeat(80) });
-  await tab.ev('const picker = document.querySelector("#style"); picker.value = "MacroText"; picker.dispatchEvent(new Event("change"))');
+  await tab.ev('docxDemo.surface.style("MacroText")');
   await tab.paint();
   const lines = () => tab.ev('Array.from(document.querySelectorAll(".pages .line"), n => n.textContent).filter(text => text.includes("Ж"))');
   const edited = await lines();

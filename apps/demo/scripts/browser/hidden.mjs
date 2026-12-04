@@ -93,7 +93,6 @@ export const helpers = `(() => {
     re.free();
     return out;
   };
-  window.toggleTracking = () => document.getElementById("track").click();
 })()`;
 
 async function press(t, key, modifiers = 0) {

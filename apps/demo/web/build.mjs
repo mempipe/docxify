@@ -21,7 +21,7 @@ await build({
   // editor's functions, so the editor is an entry too. Splitting gives the
   // two entries one copy of everything they share.
   entryPoints: [
-    { in: join(web, "browser-demo.ts"), out: "browser-demo" },
+    { in: join(web, "browser-demo.tsx"), out: "browser-demo" },
     { in: "@mempipe/docxify-editor/editor", out: "editor" },
   ],
   absWorkingDir: web,
@@ -29,6 +29,12 @@ await build({
   bundle: true,
   splitting: true,
   format: "esm",
+  jsx: "automatic",
+  // React's development build is several times slower to load and to run.
+  define: { "process.env.NODE_ENV": '"production"' },
+  minify: true,
+  // The interface's fonts, which the stylesheets name by address.
+  loader: { ".woff2": "file", ".woff": "file" },
   logLevel: "warning",
 });
 copyFileSync(
