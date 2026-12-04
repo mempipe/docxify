@@ -2,8 +2,6 @@
 
 ### D1 — A line break or picture follows 00010 D2
 
-Proposed: awaiting operator approval.
-
 `InsertBreak` and `InsertPicture` with an empty range take their formatting as `ReplaceRange` does under 00010 D2:
 
 - The formatting comes from a character beside the insertion point, as before.
