@@ -4,7 +4,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { alone } from "./collab.ts";
+import { authorColor } from "./colors.ts";
+import { alone, ReplicaSession } from "./collab.ts";
+import type { Editor } from "./editor.ts";
 import { loadDocxEngine } from "./engine.ts";
 import type { InspectNode, NodeId } from "./types.ts";
 
@@ -54,4 +56,34 @@ test("a session that leaves view-only edits again", () => {
   session.viewOnly = false;
   type();
   assert.notEqual(text(), before);
+});
+
+test("a session the server made read-only stays view-only, whatever asks it to edit", () => {
+  const session = new ReplicaSession(engine.seed(7, base), { refused() {} }, () => {}, undefined, { canEdit: false });
+  const leaf = [...walk(session.replica.inspect().stories[0])].find((n) => n.type === "text")!.id as NodeId;
+  assert.equal(session.viewOnly, true);
+  session.viewOnly = false;
+  assert.equal(session.viewOnly, true);
+  assert.throws(() => session.apply([{ command: "replace_range", from: { node: leaf, offset: 0 }, to: { node: leaf, offset: 0 }, text: "X" }]), /view only/i);
+});
+
+test("an editor that is detached is not redrawn", () => {
+  const { session, type } = open();
+  let drawn = 0;
+  const editor = { story: session.replica.inspect().stories[0].id, view: { composing: false }, redraw: () => drawn++, splice: () => drawn++, position: () => null, carets() {} } as unknown as Editor;
+  session.attach(editor);
+  type();
+  session.record(editor);
+  assert.ok(drawn > 0);
+  session.detach(editor);
+  drawn = 0;
+  type();
+  session.undo();
+  assert.equal(drawn, 0);
+});
+
+test("a session's palette gives its people their colours", () => {
+  const session = alone(engine, base, { refused() {} }, () => {}, { palette: ["#123456"] });
+  assert.equal(session.palette?.[0], "#123456");
+  assert.equal(authorColor("Ada", session.palette), "#123456");
 });

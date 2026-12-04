@@ -542,6 +542,10 @@ export interface Session {
   undo(): boolean;
   redo(): boolean;
   attach(editor: Editor): void;
+  /** The editor is gone, and must not be redrawn again. */
+  detach(editor: Editor): void;
+  /** The colours people are given, in place of the editor's own. */
+  readonly palette?: readonly string[];
   /** An editor's IME composition ended, and its text was applied. */
   resume(): void;
   /** Called after a change with the stories it changed that no editor shows, or "all" after a redraw of everything. */

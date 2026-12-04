@@ -195,11 +195,6 @@ const nearby: Plugin<DecorationSet> = new Plugin<DecorationSet>({
   },
 });
 
-export interface SurfaceOptions {
-  /** The colours people are given, in place of the editor's own. */
-  palette?: readonly string[];
-}
-
 export class Surface {
   readonly root: HTMLElement;
   private readonly input: HTMLElement;
@@ -219,7 +214,6 @@ export class Surface {
   onControl: ((control: InspectNode, at: DOMRect) => void) | null = null;
   /** The pages were laid out again, so their number may have changed. */
   onLayout: (() => void) | null = null;
-  private palette: readonly string[] | undefined;
   private readonly urls = new Map<string, string | undefined>();
   private stories: Edited[] = [];
   private active!: Edited;
@@ -260,9 +254,8 @@ export class Surface {
   }
 
   /** Opens a document's stories for editing through `session`, and draws them once the fonts are ready. */
-  static async open(source: Source, session: Session, warn: (message: string) => void, options: SurfaceOptions = {}): Promise<Surface> {
+  static async open(source: Source, session: Session, warn: (message: string) => void): Promise<Surface> {
     const surface = new Surface(source);
-    surface.palette = options.palette;
     try {
       surface.edit(session);
       // Building blocks resolves every font used by the current stories without measuring text.
@@ -313,7 +306,12 @@ export class Surface {
 
   destroy() {
     this.ready = false;
-    for (const { view } of this.stories) view.destroy();
+    // The session outlives the surface, and would otherwise keep redrawing these editors' destroyed views.
+    for (const { view, editor } of this.stories) {
+      this.session.detach(editor);
+      view.destroy();
+    }
+    if (this.session.touched === this.onTouched) this.session.touched = undefined;
     for (const url of this.urls.values()) if (url) URL.revokeObjectURL(url);
     this.root.remove();
   }
@@ -578,10 +576,12 @@ export class Surface {
     return this.active.view.state.selection.empty;
   }
 
+  private readonly onTouched = (stories: NodeId[] | "all") => this.touched(stories);
+
   private edit(session: Session) {
     this.session = session;
     this.events = session.events;
-    session.touched = (stories) => this.touched(stories);
+    session.touched = this.onTouched;
     for (const story of this.inspection.stories) {
       if (story.type !== "story" || (story.story !== "body" && story.story !== "header" && story.story !== "footer")) continue;
       const mount = this.input.appendChild(document.createElement("div"));
@@ -696,7 +696,7 @@ export class Surface {
     const pages = this.paginator.layout(input);
     this.reindex(this.laid, pages);
     this.laid = pages;
-    this.markup = markup(this.laid, input.comments, this.measurer, (run) => this.blocks.style(run), this.palette);
+    this.markup = markup(this.laid, input.comments, this.measurer, (run) => this.blocks.style(run), this.session.palette);
     this.painter.render(this.laid, this.markup);
     this.decorate();
     this.onLayout?.();

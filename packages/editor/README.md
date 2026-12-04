@@ -12,7 +12,6 @@ It is not published to a registry. `apps/demo` is its only user, and the [demo's
 import { alone } from "@mempipe/docxify-editor/collab";
 import { loadDocxEngine } from "@mempipe/docxify-editor/engine";
 import { DocxEditor } from "@mempipe/docxify-editor/react";
-import { SURFACE_CSS } from "@mempipe/docxify-editor/surface";
 import "@mempipe/docxify-editor/styles.css";
 
 const engine = await loadDocxEngine();
@@ -22,7 +21,8 @@ const session = alone(engine, bytes, { refused() {} }, () => {});
 ```
 
 - The host makes the session with `alone` or `connect`, and frees its replica when done.
-- The page needs `SURFACE_CSS` in a `<style>` element, as before.
+- `styles.css` is the one stylesheet to load. The component brings the pages' own rules itself.
+- A host may mount the component, unmount it and mount it again on the same session, as React's Strict Mode does.
 - The component fills its parent, so the parent needs a height.
 
 | Prop | What it does |
@@ -33,13 +33,16 @@ const session = alone(engine, bytes, { refused() {} }, () => {});
 | `onFollowLink` | Called in place of opening a followed link in a new tab |
 | `onNotice` | Called with everything the editor says in a toast, such as why it refused an edit |
 | `onSurface`, `onError` | The pages are ready or gone, or the document could not be shown |
-| `palette` | The colours people are given, in place of the editor's own |
 
 ### View-only
 
 In `"view"` mode nothing changes the document. The session refuses `apply`, `undo` and `redo`, which every change passes through, so no key, paste, drop or button gets past it. The pages show no caret. Selecting, copying, following a link with a click, and reading balloons still work.
 
-`connect` also sets view-only by itself when the server made the connection read-only. It returns `canEdit`, and a host should lock the mode when it is false.
+A session the server made read-only has `canEdit` false. It stays view-only whatever asks it to edit, and the component then shows Viewing with no mode switch, whatever `mode` says. A host need not lock anything itself.
+
+### Colours for people
+
+A person's colour comes from their name, by `authorColor`. A host that wants its own colours passes `palette` to `alone` or `connect`. That one palette then colours the person's balloons, the shading of their comments, their caret, and their entry in `Presence`.
 
 ### Styling
 

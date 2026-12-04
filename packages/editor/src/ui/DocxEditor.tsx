@@ -34,7 +34,7 @@ import {
 import { type ReactElement, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReplicaSession } from "../collab.ts";
 import { builtIn, type Formatting, type ListKind, type TableEdit } from "../editor.ts";
-import { type HeldSelection, Surface, type SurfaceOptions } from "../surface.ts";
+import { type HeldSelection, Surface, SURFACE_CSS } from "../surface.ts";
 import type { Fill, InspectNode } from "../types.ts";
 import { linkTarget, openable } from "./links.ts";
 import { CommentForm, FillForm, LinkForm, LinkView } from "./Popups.tsx";
@@ -42,7 +42,11 @@ import { CommentForm, FillForm, LinkForm, LinkView } from "./Popups.tsx";
 export type Mode = "edit" | "suggest" | "view";
 
 export interface DocxEditorProps {
-  /** The document, as `alone` or `connect` gives it. The host frees it. */
+  /**
+   * The document, as `alone` or `connect` gives it. The host frees it. A
+   * session the server made read-only is shown view-only with no mode switch,
+   * whatever `mode` says.
+   */
   session: ReplicaSession;
   /** Whose name goes on comments and tracked changes. */
   user: { name: string };
@@ -60,7 +64,6 @@ export interface DocxEditorProps {
   onSurface?(surface: Surface | null): void;
   /** The document could not be shown. The editor says why in place of the pages. */
   onError?(reason: string): void;
-  palette?: SurfaceOptions["palette"];
   className?: string;
 }
 
@@ -98,7 +101,8 @@ type Asked =
 
 const NOTHING: Shown = {
   formats: { bold: false, italic: false, underline: false },
-  style: null,
+  // The default style, until the editor reports. Null would read as paragraphs that differ.
+  style: "",
   list: null,
   link: null,
   inTable: false,
@@ -140,6 +144,47 @@ function Tool(props: { name: string; label: string; reason?: string; pressed?: b
         </Tooltip.Positioner>
       </Tooltip.Portal>
     </Tooltip.Root>
+  );
+}
+
+/**
+ * Keeps a menu or list closed while its trigger cannot act. The trigger is
+ * not disabled outright: it stays focusable, so the keyboard reaches its
+ * reason as it reaches a `Tool`'s.
+ */
+function useGate(reason: string | undefined) {
+  const [open, setOpen] = useState(false);
+  const why = useId();
+  return {
+    open: open && !reason,
+    onOpenChange: (next: boolean) => setOpen(next && !reason),
+    why,
+    trigger: {
+      "aria-disabled": reason ? true : undefined,
+      "data-disabled": reason ? "" : undefined,
+      "aria-describedby": reason ? why : undefined,
+    },
+  };
+}
+
+/** A menu's or list's trigger, with the reason it cannot act as its tooltip and its description. */
+function Explained(props: { reason?: string; why: string; children: ReactElement }) {
+  return (
+    <>
+      <Tooltip.Root disabled={!props.reason}>
+        <Tooltip.Trigger render={props.children} />
+        <Tooltip.Portal>
+          <Tooltip.Positioner className="docxify-positioner" sideOffset={6}>
+            <Tooltip.Popup className="docxify-tooltip">{props.reason}</Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+      {props.reason && (
+        <span id={props.why} hidden>
+          {props.reason}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -191,7 +236,8 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
   const [zoom, setZoomShown] = useState(1);
   const [updateOnOpen, setUpdateOnOpen] = useState(false);
   const [ownMode, setOwnMode] = useState<Mode>(props.defaultMode ?? "edit");
-  const mode = props.mode ?? ownMode;
+  const mode: Mode = session.canEdit ? (props.mode ?? ownMode) : "view";
+  const locked = props.modeLocked || !session.canEdit;
   const scroller = useRef<HTMLDivElement>(null);
   const pictures = useRef<HTMLInputElement>(null);
   /** The surface that is open now. The state above still holds a destroyed one for a render after the session changes. */
@@ -244,7 +290,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
     events.linking = askLink;
     events.commenting = () => askComment(null, null);
 
-    Surface.open(session.replica, session, (message) => live.current.notice(message), { palette: props.palette }).then(
+    Surface.open(session.replica, session, (message) => live.current.notice(message)).then(
       (ready) => {
         if (gone) return ready.destroy();
         opened = ready;
@@ -290,7 +336,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
       setShown(NOTHING);
       props.onSurface?.(null);
     };
-    // The palette and the callbacks are read when the session opens.
+    // The callbacks are read when the session opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, locate]);
 
@@ -360,6 +406,10 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
 
   const suggesting = mode === "suggest";
   const off = suggesting ? SUGGESTING : undefined;
+  const tableOff = off ?? (shown.inTable ? undefined : UNTABLED);
+  const styleGate = useGate(off);
+  const tableGate = useGate(tableOff);
+  const fieldsGate = useGate(off);
   const formats: [Formatting, string, ReactNode][] = [
     ["bold", "Bold", <Bold key="b" />],
     ["italic", "Italic", <Italic key="i" />],
@@ -381,6 +431,8 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
 
   return (
     <div className={props.className ? `docxify-editor ${props.className}` : "docxify-editor"} data-mode={mode}>
+      {/* The pages' own rules, so a host loads one stylesheet. */}
+      <style>{SURFACE_CSS}</style>
       {mode === "view" ? (
         <div className="docxify-toolbar">
           <span className="docxify-badge">
@@ -389,7 +441,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
           </span>
           <span className="docxify-hint">You can select and copy. Links open in a new tab.</span>
           <span className="docxify-spacer" />
-          {!props.modeLocked && modes}
+          {!locked && modes}
         </div>
       ) : (
         <Toolbar.Root className="docxify-toolbar" aria-label="Editing">
@@ -403,17 +455,20 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
           <Select.Root
             items={styles}
             value={style}
-            disabled={suggesting}
             modal={false}
+            open={styleGate.open}
+            onOpenChange={styleGate.onOpenChange}
             onValueChange={(next) => next && surface?.style(next)}
             onOpenChangeComplete={back}
           >
-            <Select.Trigger className="docxify-select" data-docxify="style" data-value={style ?? ""} aria-label="Paragraph style" title={off}>
-              <Select.Value>{(value: string | null) => styles.find((s) => s.value === value)?.label ?? "Mixed styles"}</Select.Value>
-              <Select.Icon>
-                <ChevronDown aria-hidden />
-              </Select.Icon>
-            </Select.Trigger>
+            <Explained reason={off} why={styleGate.why}>
+              <Select.Trigger className="docxify-select" data-docxify="style" data-value={style ?? ""} aria-label="Paragraph style" {...styleGate.trigger}>
+                <Select.Value>{(value: string | null) => styles.find((s) => s.value === value)?.label ?? "Mixed styles"}</Select.Value>
+                <Select.Icon>
+                  <ChevronDown aria-hidden />
+                </Select.Icon>
+              </Select.Trigger>
+            </Explained>
             <Select.Portal>
               <Select.Positioner className="docxify-positioner" alignItemWithTrigger={false} sideOffset={4}>
                 <Select.Popup className="docxify-menu">
@@ -459,17 +514,14 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
             <Image aria-hidden />
           </Tool>
           <Toolbar.Separator className="docxify-separator" />
-          <Menu.Root modal={false} onOpenChangeComplete={back}>
-            <Menu.Trigger
-              className="docxify-button docxify-wide"
-              data-docxify="table"
-              disabled={suggesting || !shown.inTable}
-              title={off ?? (shown.inTable ? undefined : UNTABLED)}
-            >
-              <Table aria-hidden />
-              Table
-              <ChevronDown aria-hidden />
-            </Menu.Trigger>
+          <Menu.Root modal={false} open={tableGate.open} onOpenChange={tableGate.onOpenChange} onOpenChangeComplete={back}>
+            <Explained reason={tableOff} why={tableGate.why}>
+              <Menu.Trigger className="docxify-button docxify-wide" data-docxify="table" {...tableGate.trigger}>
+                <Table aria-hidden />
+                Table
+                <ChevronDown aria-hidden />
+              </Menu.Trigger>
+            </Explained>
             <Menu.Portal>
               <Menu.Positioner className="docxify-positioner" sideOffset={4} align="start">
                 <Menu.Popup className="docxify-menu">
@@ -482,12 +534,14 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
               </Menu.Positioner>
             </Menu.Portal>
           </Menu.Root>
-          <Menu.Root modal={false} onOpenChangeComplete={back}>
-            <Menu.Trigger className="docxify-button docxify-wide" data-docxify="fields" disabled={suggesting} title={off}>
-              <RefreshCw aria-hidden />
-              Fields
-              <ChevronDown aria-hidden />
-            </Menu.Trigger>
+          <Menu.Root modal={false} open={fieldsGate.open} onOpenChange={fieldsGate.onOpenChange} onOpenChangeComplete={back}>
+            <Explained reason={off} why={fieldsGate.why}>
+              <Menu.Trigger className="docxify-button docxify-wide" data-docxify="fields" {...fieldsGate.trigger}>
+                <RefreshCw aria-hidden />
+                Fields
+                <ChevronDown aria-hidden />
+              </Menu.Trigger>
+            </Explained>
             <Menu.Portal>
               <Menu.Positioner className="docxify-positioner" sideOffset={4} align="start">
                 <Menu.Popup className="docxify-menu">
@@ -514,7 +568,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
           </Menu.Root>
           {suggesting && <span className="docxify-hint">Typing and deleting are recorded as {user.name}.</span>}
           <span className="docxify-spacer" />
-          {!props.modeLocked && modes}
+          {!locked && modes}
         </Toolbar.Root>
       )}
 
