@@ -251,7 +251,7 @@ async function checkFieldSplit(mode, a, tracking) {
 export async function run(mode, a, b) {
   await a.front(b);
   const original = await a.digest();
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
+  const notice = () => a.ev(`$id("notice").textContent`);
   const atoms = (field) => field.kinds.length > 0 && field.kinds.every((kind) => kind === "inline_atom" || kind === "inline_control");
 
   await a.ev('select(field("Country").to, field("Country").to)');
@@ -520,7 +520,7 @@ export async function run(mode, a, b) {
     }
   }
 
-  await a.ev('document.getElementById("track").click()');
+  await a.ev('toggleTracking()');
   await checkFieldComposition(mode, a, "tracked", "City");
   await checkFieldSplit(mode, a, "tracked");
   for (const alias of ["Notes", "Product"]) {

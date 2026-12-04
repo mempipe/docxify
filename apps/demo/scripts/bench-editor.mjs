@@ -1,7 +1,7 @@
 // Times the browser editor: opening a document, then a key, Enter,
 // Backspace at a paragraph's start, Shift+Enter, a key after the line break,
 // and undo, each in the middle of the body. It runs the single-user editor
-// and the shared one (?collab) in headless Chrome, on its own collaboration
+// and the shared one (a room) in headless Chrome, on its own collaboration
 // server, so nobody's room is touched.
 //
 //   node prototypes/docx-engine/scripts/bench-editor.mjs [paragraphs ...]
@@ -131,12 +131,12 @@ async function open(file, mode) {
   const fixture = file.startsWith("fixtures/") ? file.slice("fixtures/".length) : null;
   let url = `${base}/web/index.html?fixture=${encodeURIComponent(fixture ?? "generated/complex-mixed.docx")}`;
   if (mode === "shared") {
-    let query = `fixture=${encodeURIComponent(fixture ?? "")}`;
-    if (!fixture) {
-      const response = await fetch(`${base}/upload`, { method: "POST", body: readFileSync(join(root, file)) });
-      query = `upload=${(await response.json()).upload}`;
-    }
-    url = `${base}/web/index.html?collab&${query}`;
+    // A shared room is made on request, from a sample's name or a file's bytes.
+    const response = fixture
+      ? await fetch(`${base}/share?fixture=${encodeURIComponent(fixture)}`, { method: "POST" })
+      : await fetch(`${base}/share`, { method: "POST", body: readFileSync(join(root, file)) });
+    const { room, key } = await response.json();
+    url = `${base}/web/index.html?room=${room}&key=${key}`;
   }
   const start = performance.now();
   await page.send("Page.navigate", { url });

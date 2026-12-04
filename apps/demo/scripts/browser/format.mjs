@@ -21,7 +21,7 @@ export const helpers = `(() => {
     walk(docxDemo.session.inspectNode(id)); return out.join("\\u0001"); };
   // The painted spans as text with their weight, style and decoration.
   window.painted = () => [...document.querySelectorAll(".pages .line span")].map((s) => s.textContent + ":" + (Number(s.style.fontWeight || (s.style.font.includes("bold") ? 700 : 400)) >= 700 ? "b" : "") + (s.style.fontStyle === "italic" || s.style.font.includes("italic") ? "i" : "") + (s.style.textDecoration.includes("underline") ? "u" : ""));
-  window.pressed = () => ["bold", "italic", "underline"].map((p) => document.getElementById(p).getAttribute("aria-pressed") === "true" ? p[0] : "").join("");
+  window.pressed = () => ["bold", "italic", "underline"].map((p) => $id(p).getAttribute("aria-pressed") === "true" ? p[0] : "").join("");
 })()`;
 
 export async function run(mode, a, b, fixture) {
@@ -46,7 +46,7 @@ async function selection(mode, a, b) {
   const sel = [s0 + 3, s1 + 4];
   const range = `select(${sel[0]}, ${sel[1]})`;
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
+  const notice = () => a.ev(`$id("notice").textContent`);
   const want = (flag, textA = A, textB = B, fromA = 3, toB = 4) => [
     [...textA].map((ch, k) => ch + ":" + (k >= fromA ? flag : "")).join("\u0001"),
     [...textB].map((ch, k) => ch + ":" + (k < toB ? flag : "")).join("\u0001"),
@@ -86,7 +86,7 @@ async function selection(mode, a, b) {
   // Lines are painted a word at a time, so the check looks at the rest of the first word.
   // The button, clicked with the mouse, keeps the selection in the editor.
   await a.ev(range);
-  const box = await a.ev(`(() => { const r = document.getElementById("underline").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const box = await a.ev(`(() => { const r = $id("underline").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x: box[0], y: box[1], button: "left", clickCount: 1 });
   await expect("underline button", want("u"), { selection: sel, pressed: "u", painted: [A.slice(3, 5), "u"] });
   await undo("underline button");
@@ -106,7 +106,7 @@ async function selection(mode, a, b) {
   await a.ev(`select(${s0 + 5}, ${s0 + 5})`); await mod("b"); await settle();
   check(`${mode} empty selection: refused`, (await notice()).startsWith("Select the text"), await notice());
   check(`${mode} empty selection: unchanged`, (await a.ev(`fmt(${i})`)) === original[0], await a.ev(`fmt(${i})`));
-  await a.ev(`document.getElementById("notice").textContent = ""`);
+  await a.ev(`$id("notice").textContent = ""`);
 
   const errors = [...a.errors, ...(b?.errors ?? [])];
   check(`${mode}: no exceptions`, errors.length === 0, errors);

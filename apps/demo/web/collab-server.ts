@@ -5,16 +5,21 @@
 //   node web/build.mjs
 //   node web/collab-server.ts [--host 127.0.0.1] [--port 8766]
 //
-// Then open http://<host>:<port>/ in two browsers. A room is named by its
-// base's path on this server: fixtures/<path>.docx, or upload/<sha256>.docx
-// for a file a browser uploaded. The server seeds a room's shared state from
-// its base the first time it is opened, so no two browsers race to seed it.
+// Then open http://<host>:<port>/. The page opens a document alone. Sharing
+// it asks this server for a room: POST /share, with ?fixture=<path> or with a
+// file as the body, answers a random room name and a random edit key. The
+// server seeds a room's shared state from its base the first time it is
+// opened, so no two browsers race to seed it.
 //
-// Everything is in memory: uploads and shared states are lost when the
-// server stops. Anyone who can reach the port can read and edit every room.
+// Whoever connects with a room's key may change it. Anyone else who knows
+// the room's name may read it, and the server drops what they send. Anyone
+// who can reach the port can make rooms.
+//
+// Everything is in memory: rooms and their shared states are lost when the
+// server stops.
 
 import { Server } from "@hocuspocus/server";
-import { createHash } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
@@ -32,7 +37,7 @@ const wasm = await readFile(fileURLToPath(import.meta.resolve("@mempipe/docxify-
 const engine = await loadDocxEngine(wasm);
 
 const MAX_UPLOAD = 32 * 1024 * 1024;
-const uploads = new Map<string, Uint8Array>();
+const rooms = new Map<string, { base: Uint8Array; key: string }>();
 const states = new Map<string, Uint8Array>();
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -44,12 +49,11 @@ const TYPES: Record<string, string> = {
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
-/** A room's base, or undefined if no file has that name. */
-async function base(name: string): Promise<Uint8Array | undefined> {
-  const upload = /^upload\/([0-9a-f]{64})\.docx$/.exec(name);
-  if (upload) return uploads.get(upload[1]);
-  return name.endsWith(".docx") ? file(name, ["fixtures"]) : undefined;
-}
+/** The room a shared state's name is for, or undefined if this server has no such room. */
+const roomOf = (documentName: string) =>
+  documentName.startsWith(engine.roomPrefix) ? rooms.get(documentName.slice(engine.roomPrefix.length)) : undefined;
+
+const sameKey = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /** A file under one of `dirs` of the engine's directory, refusing any path out of them. */
 async function file(name: string, dirs: string[]): Promise<Uint8Array | undefined> {
@@ -79,25 +83,36 @@ function send(response: ServerResponse, status: number, type: string, content: s
 }
 
 async function handle(request: IncomingMessage, response: ServerResponse) {
-  const path = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname).slice(1);
-  if (request.method === "POST" && path === "upload") {
-    const bytes = await body(request);
-    if (!bytes) return send(response, 413, "text/plain", `Uploads are limited to ${MAX_UPLOAD / 1024 / 1024} MiB.`);
-    try {
-      engine.open(bytes).free();
-    } catch (e) {
-      return send(response, 400, "text/plain", `Not a DOCX the engine opens: ${(e as Error).message}`);
+  const url = new URL(request.url ?? "/", "http://localhost");
+  const path = decodeURIComponent(url.pathname).slice(1);
+  if (request.method === "POST" && path === "share") {
+    const fixture = url.searchParams.get("fixture");
+    let bytes: Uint8Array | undefined;
+    if (fixture !== null) {
+      bytes = fixture.endsWith(".docx") ? await file(`fixtures/${fixture}`, ["fixtures"]) : undefined;
+      if (!bytes) return send(response, 404, "text/plain", "No such sample.");
+    } else {
+      bytes = await body(request);
+      if (!bytes) return send(response, 413, "text/plain", `Uploads are limited to ${MAX_UPLOAD / 1024 / 1024} MiB.`);
+      try {
+        engine.open(bytes).free();
+      } catch (e) {
+        return send(response, 400, "text/plain", `Not a DOCX the engine opens: ${(e as Error).message}`);
+      }
     }
-    const sha = createHash("sha256").update(bytes).digest("hex");
-    uploads.set(sha, bytes);
-    return send(response, 200, "application/json", JSON.stringify({ upload: sha }));
+    // The name lets someone read the room and the key lets them change it, so neither may be guessable.
+    const room = randomBytes(16).toString("hex");
+    const key = randomBytes(16).toString("hex");
+    rooms.set(room, { base: bytes, key });
+    return send(response, 200, "application/json", JSON.stringify({ room, key }));
   }
   if (request.method !== "GET" && request.method !== "HEAD") return send(response, 405, "text/plain", "Not allowed.");
   if (path === "") {
-    response.writeHead(302, { Location: "/web/index.html?collab" });
+    response.writeHead(302, { Location: "/web/index.html" });
     return response.end();
   }
-  const content = path.startsWith("upload/") ? await base(path) : await file(path, ["web", "fixtures"]);
+  const room = /^room\/([0-9a-f]{32})\.docx$/.exec(path);
+  const content = room ? rooms.get(room[1])?.base : await file(path, ["web", "fixtures"]);
   if (!content) return send(response, 404, "text/plain", "Not found.");
   send(response, 200, TYPES[extname(path)] ?? "application/octet-stream", content);
 }
@@ -116,12 +131,16 @@ const server = new Server({
     // Rejecting with no error stops Hocuspocus answering the request itself.
     throw null;
   },
+  async onAuthenticate({ documentName, token, connectionConfig }) {
+    const room = roomOf(documentName);
+    if (!room) throw new Error("This room is gone. The server keeps rooms only while it runs.");
+    connectionConfig.readOnly = !sameKey(token, room.key);
+  },
   async onLoadDocument({ documentName }) {
     const state = states.get(documentName);
     if (state) return state;
-    if (!documentName.startsWith(engine.roomPrefix)) throw new Error("This room needs its original editor; open a new room with this version.");
-    const bytes = await base(documentName.slice(engine.roomPrefix.length));
-    if (!bytes) throw new Error(`no base named ${documentName}`);
+    const bytes = roomOf(documentName)?.base;
+    if (!bytes) throw new Error(`no room named ${documentName}`);
     // A fixed seeder ID makes the seed the same items every time, so after a
     // restart the browsers' copies merge into the new seed instead of
     // conflicting with it.

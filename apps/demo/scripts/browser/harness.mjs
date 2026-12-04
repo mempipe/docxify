@@ -38,6 +38,28 @@ export async function click(t, selector) {
   for (const type of ["mousePressed", "mouseReleased"]) await t.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
 }
 
+/**
+ * Opens the menu or list `trigger` names and presses the item named `item`,
+ * or with that text, as a mouse would.
+ */
+export async function choose(t, trigger, item) {
+  const [left, top] = await t.ev(`(() => { const r = $q(${JSON.stringify(trigger)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await t.send("Input.dispatchMouseEvent", { type, x: left, y: top, button: "left", clickCount: 1 });
+  const find = `[...document.querySelectorAll('[role="menuitem"],[role="menuitemcheckbox"],[role="option"]')].find((e) => e.dataset.docxify === ${JSON.stringify(item)} || e.textContent.trim() === ${JSON.stringify(item)})`;
+  // A closed list can stay in the page, so the item must be drawn where the open list puts it.
+  await t.wait(`the item ${item}`, `$q(${JSON.stringify(trigger)}).getAttribute("aria-expanded") === "true" && ${find}?.getBoundingClientRect().width > 0`).catch(async (error) => {
+    throw new Error(`${error.message}: ${await t.ev(`JSON.stringify({ expanded: $q(${JSON.stringify(trigger)}).getAttribute("aria-expanded"), disabled: $q(${JSON.stringify(trigger)}).disabled, focus: focusName(), at: ${JSON.stringify([left, top])}, under: document.elementFromPoint(${left}, ${top})?.outerHTML.slice(0, 160) })`)}`);
+  });
+  await t.paint();
+  const [x, y] = await t.ev(`(() => { const r = ${find}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  // A list ignores a press on an item the pointer never moved to, since the press that opened it can end there.
+  await t.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: x - 2, y });
+  await t.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  for (const type of ["mousePressed", "mouseReleased"]) await t.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+  // A closed list can stay in the page, so the control that opened it says when it has closed.
+  await t.wait("the list to close", `$q(${JSON.stringify(trigger)}).getAttribute("aria-expanded") !== "true"`);
+}
+
 /** Keep the sender visible until its current caret is in awareness. */
 export async function waitForSharedCaret(tab) {
   const head = await tab.ev(`(async () => {
@@ -50,6 +72,17 @@ export async function waitForSharedCaret(tab) {
 
 /** The helpers every feature uses, the same in all of them. */
 const shared = `(() => {
+  // A control of the page by its id, or of the editor by the name it carries.
+  window.$id = (id) => document.getElementById(id) ?? document.querySelector('[data-docxify="' + ({ track: "mode-suggest" }[id] ?? id) + '"]');
+  window.$q = (selector) => (/^#[\\w-]+$/.test(selector) ? $id(selector.slice(1)) : document.querySelector(selector));
+  // A React field keeps its own value, so a check sets one as typing does: through the element's own setter, with the event React listens for.
+  window.setValue = (el, value) => { const kind = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : el instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement;
+    Object.getOwnPropertyDescriptor(kind.prototype, "value").set.call(el, value); el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })); };
+  window.focusName = () => document.activeElement?.dataset?.docxify || document.activeElement?.id || document.activeElement?.tagName;
+  window.toggleTracking = () => docxDemo.setMode(docxDemo.session.tracking ? "edit" : "suggest");
+  window.author = (name) => docxDemo.rename(name);
+  // The pages scroll in the editor's own box, not the window.
+  window.scroller = () => document.querySelector(".docxify-scroller");
   window.pm = () => docxDemo.surface.body;
   window.start = (i) => { let at = 0; pm().state.doc.forEach((n, offset, index) => { if (index === i) at = offset + 1; }); return at; };
   window.select = (from, to) => { const v = pm(); v.focus(); const S = v.state.selection.constructor; v.dispatch(v.state.tr.setSelection(S.create(v.state.doc, from, to))); };
@@ -162,7 +195,8 @@ async function session(feature) {
     };
     await ev(shared);
     await ev(feature.helpers);
-    return { send, ev, errors, paint, front, digest, wait: (label, expression) => until(label, () => ev(expression)) };
+    return { send, ev, errors, paint, front, digest, // While one document replaces another the page has no surface, so an expression that reads it is not ready yet.
+      wait: (label, expression) => until(label, () => ev(expression).catch(() => false)) };
   }
 
   const base = `http://127.0.0.1:${port}/web/index.html`;
@@ -172,7 +206,9 @@ async function session(feature) {
     // A feature may add fixture-specific parameters to the address.
     const more = feature.query ? `${feature.query}&` : "";
     await feature.run("local", await tab(`${base}?${more}fixture=${fixture}`), undefined, fixture);
-    const room = `${base}?collab&${more}fixture=${fixture}`;
+    // A shared room is made on request. Both tabs open it with its key, so both may edit.
+    const made = await (await fetch(`http://127.0.0.1:${port}/share?fixture=${encodeURIComponent(fixture)}`, { method: "POST" })).json();
+    const room = `${base}?${more}room=${made.room}&key=${made.key}`;
     const one = await tab(room);
     const two = await tab(room);
     await one.front(two);

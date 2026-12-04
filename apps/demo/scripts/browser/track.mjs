@@ -27,8 +27,7 @@ export const helpers = `(() => {
   window.exportBytes = () => docxDemo.session.replica.export();
   window.exported = () => { const bytes = exportBytes(); const valid = docxDemo.engine.validate(bytes).valid; const re = docxDemo.engine.open(bytes);
     const inspection = re.inspect(); const revs = revisions(inspection); const hash = [...bytes].reduce((h, b) => (h * 31 + b) >>> 0, 7); re.free(); return { valid, revisions: revs, hash, length: bytes.length }; };
-  window.toggle = () => document.getElementById("track").click();
-  window.author = (name) => { const input = document.getElementById("name"); input.value = name; input.dispatchEvent(new Event("change")); };
+  window.toggle = () => toggleTracking();
 })()`;
 
 export async function run(mode, a, b) {
@@ -39,8 +38,8 @@ export async function run(mode, a, b) {
     }
   };
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);
+  const notice = () => a.ev(`$id("notice").textContent`);
+  const clearNotice = () => a.ev(`$id("notice").textContent = ""`);
   const type = async (text) => { await a.ev(`pm().focus()`); await a.send("Input.insertText", { text }); await settle(); };
   const head = () => a.ev(`pm().state.selection.head`);
   const other = async (label) => {
@@ -58,7 +57,7 @@ export async function run(mode, a, b) {
 
   await a.ev(`author("Alice")`);
   await a.ev(`toggle()`);
-  check(`${mode} toggle pressed`, (await a.ev(`document.getElementById("track").getAttribute("aria-pressed")`)) === "true", null);
+  check(`${mode} toggle pressed`, (await a.ev(`$id("track").getAttribute("aria-pressed")`)) === "true", null);
   check(`${mode} session tracks as Alice`, (await a.ev(`docxDemo.session.tracking`)) === "Alice", await a.ev(`docxDemo.session.tracking`));
 
   // Typing is an insertion by Alice, and typing on joins it.

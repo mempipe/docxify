@@ -261,8 +261,10 @@ const user = (state: Record<string, unknown>): User => {
 export interface Connection {
   /** The collaboration server's WebSocket URL. */
   url: string;
-  /** The shared state's name on the server: the base's path there. */
+  /** The shared state's name on the server. */
   room: string;
+  /** What the server asks of someone who may change the room. Without it, or with a wrong one, the server makes the connection read-only. */
+  key?: string;
   base: Uint8Array;
   user: User;
   events: EditorEvents;
@@ -283,10 +285,10 @@ export function alone(engine: DocxEngine, base: Uint8Array, events: EditorEvents
 /** Joins a shared state, and resolves once the server's state has arrived. */
 export async function connect(
   engine: DocxEngine,
-  { url, room, base, user: me, events, changed, presence }: Connection,
-): Promise<{ session: ReplicaSession; provider: HocuspocusProvider }> {
+  { url, room, key, base, user: me, events, changed, presence }: Connection,
+): Promise<{ session: ReplicaSession; provider: HocuspocusProvider; canEdit: boolean }> {
   const ydoc = new Y.Doc();
-  const provider = new HocuspocusProvider({ url, name: room, document: ydoc });
+  const provider = new HocuspocusProvider({ url, name: room, document: ydoc, token: key ?? "" });
   // A first awareness state has clock 0, which a peer that never saw this
   // client ignores as already known, until the 15-second renewal. Setting a
   // field sends clock 1.
@@ -303,14 +305,23 @@ export async function connect(
     report();
   });
   provider.awareness?.on("change", report);
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     const synced = () => {
       provider.off("synced", synced);
       resolve();
     };
     provider.on("synced", synced);
+    // A room the server does not have never syncs.
+    provider.on("authenticationFailed", ({ reason }: { reason: string }) => {
+      provider.destroy();
+      reject(new Error(`The server refused this room: ${reason}`));
+    });
   });
   const replica = engine.join(clientId(), base, Y.encodeStateAsUpdate(ydoc));
   report();
-  return { session: new ReplicaSession(replica, events, changed, { ydoc, awareness: provider.awareness }), provider };
+  const session = new ReplicaSession(replica, events, changed, { ydoc, awareness: provider.awareness });
+  // The server drops a read-only connection's changes, so making them here would only show text nobody else has.
+  const canEdit = provider.authorizedScope === "read-write";
+  session.viewOnly = !canEdit;
+  return { session, provider, canEdit };
 }

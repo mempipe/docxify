@@ -4,7 +4,7 @@
 //
 //   node prototypes/docx-engine/scripts/check-browser.mjs table
 
-import { check, same, waitForSharedCaret } from "./harness.mjs";
+import { check, choose, same, waitForSharedCaret } from "./harness.mjs";
 
 const tableFirst = "real-world/opc-RP009-Deleted-Table-Row.docx";
 export const fixtures = ["generated/table.docx", tableFirst];
@@ -22,12 +22,12 @@ export const helpers = `(() => {
   // The painted spans holding a word, with their colour and whether they are underlined.
   window.look = (word) => [...document.querySelectorAll(".pages .line span")].filter((s) => s.children.length === 0 && s.textContent.includes(word))
     .map((s) => getComputedStyle(s).color + (getComputedStyle(s).textDecorationLine.includes("underline") ? " u" : ""));
-  window.bar = () => { const $ = (id) => document.getElementById(id);
-    return { shown: !$("linkbar").hidden, form: !$("linkform").hidden, view: !$("linkview").hidden, text: $("linkopen").textContent,
-      href: $("linkopen").getAttribute("href"), value: $("linkurl").value, focus: document.activeElement?.id || document.activeElement?.tagName }; };
-  window.below = () => { const c = docxDemo.surface.caretRect(); const b = document.getElementById("linkbar").getBoundingClientRect();
+  window.bar = () => { const $ = (id) => $id(id); const form = !!$("linkform"), view = !!$("linkview");
+    return { shown: form || view, form, view, text: $("linkopen")?.textContent ?? "",
+      href: $("linkopen")?.getAttribute("href") ?? null, value: $("linkurl")?.value ?? "", focus: focusName() }; };
+  window.below = () => { const c = docxDemo.surface.caretRect(); const b = ($id("linkform") ?? $id("linkview")).getBoundingClientRect();
     return !!c && b.top >= c.bottom && b.left >= 0 && b.right <= innerWidth; };
-  window.pressedLink = () => document.getElementById("link").getAttribute("aria-pressed");
+  window.pressedLink = () => $id("link").getAttribute("aria-pressed");
   window.firstTable = () => { let t = null; pm().state.doc.descendants((n) => { if (!t && n.type.name === "table") { t = n; return false; } return !t; }); return t; };
   // Each row of the first table as its drawn cells' text; a cell a vertical merge continues is not drawn.
   window.grid = () => { const t = firstTable(); if (!t) return null; const rows = []; t.forEach((r) => { const cells = []; r.forEach((c) => cells.push(c.textContent)); rows.push(cells); }); return rows; };
@@ -42,7 +42,7 @@ export const helpers = `(() => {
     if (!caret) return null;
     return [[...document.querySelectorAll(".pages .page")].indexOf(caret.closest(".page")), caret.style.left, caret.style.top];
   };
-  window.tablebar = () => !document.getElementById("tablebar").hidden;
+  window.tablebar = () => !$id("table").disabled && !$id("table").hasAttribute("data-disabled");
   window.widths = () => { const t = firstTable(); return t ? docxDemo.session.inspectNode(t.attrs.id).grid : null; };
   window.opened = []; window.open = (url, name, features) => { opened.push([url, name, features]); return null; };
   window.exported = () => { return docxDemo.engine.validate(docxDemo.session.replica.export()).valid; };
@@ -68,7 +68,7 @@ export async function run(mode, a, b, fixture) {
     await a.send("Input.insertText", { text: "日本" });
     await a.paint();
     check(`${mode} composing over the whole table is refused and leaves it visible`,
-      await a.ev('!!document.querySelector(".pages .cell") && !pm().composing && !!document.getElementById("notice").textContent') &&
+      await a.ev('!!document.querySelector(".pages .cell") && !pm().composing && !!$id("notice").textContent') &&
       await a.digest() === original);
     if (b) {
       await b.front(a);
@@ -80,15 +80,12 @@ export async function run(mode, a, b, fixture) {
     return;
   }
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);
+  const notice = () => a.ev(`$id("notice").textContent`);
+  const clearNotice = () => a.ev(`$id("notice").textContent = ""`);
   const type = (text) => a.send("Input.insertText", { text });
-  // A pointer press, which moves focus as a person's does.
-  const press = async (id) => {
-    const [x, y] = await a.ev(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-    for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-  };
-  const click = (id) => a.ev(`(() => { const b = document.getElementById(${JSON.stringify(id)}); b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); b.click(); })()`);
+  // The table commands are in the Table menu, opened and pressed as a person does.
+  const press = (id) => choose(a, "#table", id);
+  const click = press;
   const caret = async (r, c) => { const at = await a.ev(`cellPos(${r}, ${c})`); await a.ev(`select(${at}, ${at})`); await settle(); };
   const expect = async (label, want) => {
     await settle();

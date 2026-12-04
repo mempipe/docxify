@@ -4,7 +4,7 @@
 //
 //   node prototypes/docx-engine/scripts/check-browser.mjs fields
 
-import { check, click, same } from "./harness.mjs";
+import { check, choose, click, same } from "./harness.mjs";
 
 export const fixtures = ["generated/fields.docx", "generated/sections.docx"];
 export const windowSize = "1500,1400";
@@ -24,7 +24,7 @@ export const helpers = `(() => {
   // Pages out of view are not painted, so tabs compare the lines that show fields, on the first two pages.
   window.watched = () => ["Introduction.", "Method.", "Results.", "Printed on", "This is page", "The method", "XThe method"].map(line);
   window.pageCount = () => document.querySelectorAll(".pages .page").length;
-  window.toggle = () => document.getElementById("track").click();
+  window.toggle = () => toggleTracking();
   // Copies the whole footer that page \`shown\` paints, with the caret's page set to \`caret\`.
   window.footerCopy = (shown, caret) => { const s = docxDemo.surface;
     const painted = (page, key) => s.laid[page].fragments.filter((f) => f.kind === "line" && f.story === key).map((f) => f.line.pieces.map((p) => p.text).join("")).join("");
@@ -34,7 +34,7 @@ export const helpers = `(() => {
     v.dom.dispatchEvent(new ClipboardEvent("copy", { clipboardData: clipboard, bubbles: true, cancelable: true }));
     return { here: painted(shown, story.key), first: painted(s.laid.findIndex((_, page) => painted(page, story.key)), story.key),
       copied: [clipboard.getData("text/plain"), new DOMParser().parseFromString(clipboard.getData("text/html"), "text/html").body.textContent] }; };
-  window.center = (selector) => { const e = document.querySelector(selector); e.scrollIntoView({ block: "center", inline: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  window.center = (selector) => { const e = $q(selector); e.scrollIntoView({ block: "center", inline: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 })()`;
 
 const today = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -53,8 +53,8 @@ export async function run(mode, a, b, fixture) {
   if (fixture.endsWith("sections.docx")) return mode === "local" && footers(a);
   await a.front(b);
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);
+  const notice = () => a.ev(`$id("notice").textContent`);
+  const clearNotice = () => a.ev(`$id("notice").textContent = ""`);
   const texts = async () => (await a.ev(`exported()`)).texts;
   const other = async (label) => {
     if (!b) return;
@@ -100,7 +100,7 @@ export async function run(mode, a, b, fixture) {
   await click(a, "#link");
   await a.send("Input.insertText", { text: "example.org" });
   await click(a, "#linkapply"); await settle();
-  const draft = await a.ev(`[document.activeElement.id, document.getElementById("linkurl").value, document.getElementById("linkform").hidden]`);
+  const draft = await a.ev(`[focusName(), $id("linkurl")?.value, !$id("linkform")]`);
   check(`${mode} link across the field is refused and keeps the address`, (await notice()).includes("part of a field") && same(draft, ["linkurl", "example.org", false]), [await notice(), draft]);
   await a.ev(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
   await clearNotice();
@@ -108,7 +108,7 @@ export async function run(mode, a, b, fixture) {
   // Update fields, with the caret in the body.
   const p0 = await a.ev(`start(0)`);
   await a.ev(`select(${p0}, ${p0})`);
-  await click(a, "#refreshfields"); await settle();
+  await choose(a, "#fields", "refreshfields"); await settle();
   const updated = await a.ev(`exported()`);
   check(`${mode} Update fields gives each field its result`, updated.valid && same(updated.texts, fresh), updated.texts);
   check(`${mode} the painted date is today`, (await a.ev(`line("Printed on")`)) === `Printed on ${today}`, await a.ev(`line("Printed on")`));
@@ -119,13 +119,15 @@ export async function run(mode, a, b, fixture) {
   await other("updated");
 
   // Nothing newer: refused with a reason, and nothing changes.
-  await click(a, "#refreshfields"); await settle();
+  await choose(a, "#fields", "refreshfields"); await settle();
   check(`${mode} a second update says there is nothing newer`, (await notice()) === "Fields have no newer results." && (await a.ev(`exported()`)).hash === updated.hash, [await notice()]);
   await clearNotice();
 
   // Track Changes does not record a field update.
   await a.ev(`toggle()`);
-  await click(a, "#refreshfields"); await settle();
+  check(`${mode} Suggesting disables the Fields menu, with the reason`, await a.ev(`$id("fields").disabled && $id("fields").title.includes("Suggesting")`), await a.ev(`$id("fields").title`));
+  // The editor refuses too, whatever asks it.
+  await a.ev(`docxDemo.surface.updateFieldResults()`); await settle();
   check(`${mode} Track Changes refuses an update, with the reason`, (await notice()).includes("to update fields") && (await a.ev(`exported()`)).hash === updated.hash, await notice());
   await a.ev(`toggle()`);
   await clearNotice();
@@ -155,7 +157,7 @@ export async function run(mode, a, b, fixture) {
     // The other person undoes nothing of ours: their own update, from the stale state, is theirs.
     await a.ev(`key("z", { metaKey: true })`); await settle();
     await b.front(a);
-    await click(b, "#refreshfields"); await b.paint();
+    await choose(b, "#fields", "refreshfields"); await b.paint();
     check(`${mode} the other tab updates the fields`, same((await b.ev(`exported()`)).texts, fresh), (await b.ev(`exported()`)).texts);
     await a.front(b);
     check(`${mode} this tab shows their update`, same(await texts(), fresh) && (await a.ev(`line("Printed on")`)) === `Printed on ${today}`, await texts());

@@ -23,7 +23,7 @@ export const helpers = `(() => {
     pm().dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); };
   // Hands an image over as the Picture button's file picker does.
   window.choose = async (w, h) => { const dt = new DataTransfer(); dt.items.add(new File([await png(w, h)], "chosen.png", { type: "image/png" }));
-    const input = document.getElementById("pictures"); input.files = dt.files; input.dispatchEvent(new Event("change")); };
+    const input = $id("pictures"); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
   // Keeps every image from being read until the function it returns is called.
   window.holdReads = () => { const read = Blob.prototype.arrayBuffer; let go; const held = new Promise((r) => (go = r)); Blob.prototype.arrayBuffer = function () { return held.then(() => read.call(this)); };
     return () => { Blob.prototype.arrayBuffer = read; go(); }; };
@@ -52,8 +52,8 @@ export async function run(mode, a, b, fixture) {
     return;
   }
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);
+  const notice = () => a.ev(`$id("notice").textContent`);
+  const clearNotice = () => a.ev(`$id("notice").textContent = ""`);
   const other = async (label, count) => {
     if (!b) return;
     await b.front(a);
@@ -176,12 +176,12 @@ export async function run(mode, a, b, fixture) {
   await a.ev(`paste(40, 30)`);
   await a.ev(`select(${movedAt}, ${movedAt + moved.length})`);
   await press("k", "KeyK", 75, 4);
-  await a.wait("the address field", `document.activeElement?.id === "linkurl"`);
+  await a.wait("the address field", `focusName() === "linkurl"`);
   await a.ev(`release()`);
   await a.wait("the picture read while the address is typed", `drawings().length === 3`);
   await settle();
   await a.send("Input.insertText", { text: "XYZ" });
-  const address = await a.ev(`({ focus: document.activeElement?.id, value: document.getElementById("linkurl").value })`);
+  const address = await a.ev(`({ focus: focusName(), value: $id("linkurl").value })`);
   check(`${mode} a finished picture leaves typing in the address field`, address.focus === "linkurl" && address.value === "XYZ" && same(await a.ev(`texts()`), original), [address, await a.ev(`texts()`)]);
   await press("Escape", "Escape", 27);
   await a.ev(`key("z", { metaKey: true })`); await settle();
@@ -210,11 +210,11 @@ export async function run(mode, a, b, fixture) {
       window.pendingPicture = docxDemo.surface.picture(image);
       const files = new DataTransfer();
       files.items.add(new File([exportBytes()], "replacement.docx"));
-      const picker = document.querySelector("#file");
+      const picker = $id("file");
       picker.files = files.files;
-      picker.dispatchEvent(new Event("change"));
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
-    await a.wait("replacement document ready", '!document.querySelector("#file").disabled');
+    await a.wait("replacement document ready", '!$id("file").disabled');
     await a.ev("finishRead(); pendingPicture");
     check("a picture read from the closed document leaves the replacement alone", (await a.ev("drawings().length")) === 0);
   }

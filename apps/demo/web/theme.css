@@ -1,0 +1,355 @@
+/*
+ * The demo's look: the Mempipe design system's tokens, and the editor's
+ * custom properties set from them. The values are copied from
+ * @mempipe/design-system 0.2.0 ("Moonstone" light, "Obsidian" dark). The
+ * editor package has no Mempipe styling of its own.
+ */
+:root {
+  color-scheme: light dark;
+  --background: #fbfaf7;
+  --foreground: #33322e;
+  --panel: #f4f3ef;
+  --panel-2: #e7e5dd;
+  --border: #dddbd2;
+  --border-soft: #e7e5dd;
+  --muted-foreground: #6e6c64;
+  --faint: #a9a79e;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --elevation: 0 4px 16px rgb(51 50 46 / 14%);
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #1a1a1d;
+    --foreground: #d7d8db;
+    --panel: #202024;
+    --panel-2: #26262b;
+    --border: #313138;
+    --border-soft: #2a2a30;
+    --muted-foreground: #8b8b93;
+    --faint: #5e5e66;
+    --primary: #35c2b2;
+    --primary-foreground: #1a1a1d;
+    --elevation: 0 4px 16px rgb(0 0 0 / 45%);
+  }
+}
+
+:root {
+  --docxify-font: var(--font-sans);
+  --docxify-mono: var(--font-mono);
+  --docxify-surface: var(--background);
+  --docxify-panel: var(--panel);
+  --docxify-canvas: var(--panel);
+  --docxify-raised: var(--panel-2);
+  --docxify-text: var(--foreground);
+  --docxify-muted: var(--muted-foreground);
+  --docxify-border: var(--border-soft);
+  --docxify-accent: var(--primary);
+  --docxify-on-accent: var(--primary-foreground);
+  --docxify-toast: var(--foreground);
+  --docxify-on-toast: var(--background);
+  --docxify-radius: 8px;
+  --docxify-shadow: var(--elevation);
+  /* The page is the document's own, so it stays white paper in both themes, and so do the cards beside it, whose text is laid out as document text. */
+  --docxify-markup: var(--panel);
+  --docxify-markup-edge: transparent;
+  --docxify-page-shadow: 0 0 0 1px var(--border-soft);
+  --docxify-balloon: #ffffff;
+  --docxify-balloon-outline: 0 0 0 1px var(--border);
+  --docxify-balloon-radius: 6px;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font: 13px/1.4 var(--font-sans);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+#app {
+  height: 100%;
+}
+
+#status:empty {
+  display: none;
+}
+
+#status {
+  position: fixed;
+  inset: auto 16px 16px 16px;
+  z-index: 40;
+  margin: 0;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font: 12px/1.4 var(--font-mono);
+  white-space: pre-wrap;
+}
+
+.demo {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.demo-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 4px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.demo-brand {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.demo-tag {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.demo-slash {
+  color: var(--faint);
+  font: 12px var(--font-mono);
+}
+
+.demo-name {
+  min-width: 0;
+  overflow: hidden;
+  font: 12px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.demo-note,
+.demo-panel label {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.demo-status {
+  font-size: 12px;
+}
+
+.demo-spacer {
+  flex: 1 1 0;
+}
+
+.demo-people {
+  display: inline-flex;
+}
+
+.demo-person {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -4px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--panel);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.demo-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: inherit;
+  font: 500 12px var(--font-sans);
+  cursor: pointer;
+}
+
+.demo-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.demo-button:hover,
+.demo-button[aria-pressed="true"] {
+  background: var(--panel-2);
+}
+
+.demo-button:focus-visible,
+.demo-input:focus-visible,
+.demo-row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.demo-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.demo-icon {
+  width: 30px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+
+.demo-primary {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.demo-primary:hover {
+  background: var(--primary);
+  filter: brightness(0.94);
+}
+
+.demo-body {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.demo-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 16px;
+  width: 240px;
+  box-sizing: border-box;
+  padding: 12px 8px;
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--border-soft);
+}
+
+.demo-panel section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.demo-panel h2 {
+  margin: 0;
+  padding: 0 8px 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.demo-panel label,
+.demo-meta,
+.demo-segments,
+.demo-input {
+  margin: 4px 8px 0;
+}
+
+.demo-row {
+  padding: 5px 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.demo-row:hover {
+  background: color-mix(in srgb, var(--panel-2) 60%, transparent);
+}
+
+.demo-row[aria-current="true"] {
+  background: var(--panel-2);
+  font-weight: 500;
+}
+
+.demo-segments {
+  display: inline-flex;
+}
+
+.demo-segments .demo-button {
+  flex: 1 1 0;
+}
+
+.demo-segments .demo-button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+
+.demo-segments .demo-button:last-child {
+  margin-left: -1px;
+  border-radius: 0 8px 8px 0;
+}
+
+.demo-segments .demo-button:disabled {
+  opacity: 1;
+}
+
+.demo-input {
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+
+.demo-meta {
+  color: var(--muted-foreground);
+  font: 11px/1.4 var(--font-mono);
+}
+
+.demo-main {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.demo-failed {
+  margin: 24px;
+}
+
+/* On a narrow window the panel lies over the document, so the document keeps the whole width. */
+@media (max-width: 900px) {
+  .demo-body {
+    position: relative;
+  }
+
+  .demo-panel {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 10;
+    width: min(85vw, 340px);
+    box-shadow: var(--elevation);
+  }
+
+  .demo-note {
+    display: none;
+  }
+}

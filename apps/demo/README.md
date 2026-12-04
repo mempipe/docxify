@@ -29,10 +29,22 @@ node web/collab-server.ts                   # http://127.0.0.1:8766/
 node web/collab-server.ts --host 0.0.0.0    # reachable from other devices
 ```
 
-- Alone: `http://127.0.0.1:8766/web/index.html`
-- Shared: `http://127.0.0.1:8766/web/index.html?collab`
+Open `http://127.0.0.1:8766/`. The page opens a sample alone. Type in the text, and press Download.
 
-Type in the text, and press Download DOCX. Use `?fixture=real-world/python-docx.docx` to open another fixture.
+- The panel on the left lists samples. `?fixture=real-world/python-docx.docx` opens any fixture by its path.
+- Open takes a DOCX file from your computer.
+- `?mode=view` opens a document view-only.
+- Shared, in the panel, shares the open document. [Editing together](#editing-together) says how.
+
+## The interface
+
+The page is two things. The editor's own interface comes from the package: the toolbar, the popups, the toast and the status bar. The demo adds a header, the panel and the look.
+
+- **Modes.** The switch at the right of the toolbar chooses Editing, Suggesting or Viewing. Suggesting is Track changes: it records typing and deleting under your name. Viewing shows no caret and no editing control. Nothing changes the document in it, and you can still select, copy, follow a link with a click, and read the balloons.
+- **Controls that cannot act.** A control is off when it cannot act, and its tooltip says why. Bold, Italic and Underline are off with nothing selected. The Table menu is off outside a table. While suggesting, everything the editor does not record is off.
+- **Refusals.** What the editor refuses is said in a toast over the page. The page does not move.
+- **The status bar.** It shows the page in view and the page count, and holds Fit width and zoom. Zoom scales the pages. It never changes a line break or a page break. A window narrower than the page opens fitted to its width.
+- **The look.** `web/theme.css` holds the Mempipe design system's light and dark token values, copied from `@mempipe/design-system` 0.2.0, and sets the editor's `--docxify-*` properties from them. The theme follows the system's setting. The page itself is the document's, so it stays white in both themes.
 
 ## Editing
 
@@ -52,11 +64,11 @@ Each story keeps a hidden ProseMirror view (the package's `editor` module) that 
 - The style picker, ⌘⌥1 to ⌘⌥3 for headings and ⌘⌥0 for the default style become `SetParagraphStyle` over the selected paragraphs, or the caret's paragraph. The picker shows the style the selected paragraphs share, and is blank when they differ.
 - The bullets and numbering buttons, ⌘⇧8 and ⌘⇧7 become `SetList` over the selected paragraphs, or the caret's paragraph. As in Word, a list is taken off when every paragraph already has that kind, and the buttons show the kind they share. Tab and Shift+Tab at the start of a list item, or over a selection that spans paragraphs, become `ChangeListLevel`. Enter in an empty list item ends the list, and Backspace at the start of one takes it out of the list.
 - The link button and ⌘K open an address field below the selection, and Enter applies it as `SetLink`. A typed address without a scheme gets `https://`, an email address `mailto:`, and `#name` points at a bookmark. With the caret or a selection inside a link, the command acts on the whole link, as in Word. A bar below a link shows its address, with Edit and Remove. ⌘-click, or Ctrl-click off a Mac, opens a link. Only `http`, `https` and `mailto` links open, in a new tab; others are shown, not opened.
-- With the caret in a table cell, a table bar shows Row above, Row below, Column left, Column right, Remove row, Remove column and Remove table. As in Word's table menu, a new row or column copies the caret's. Next to a cell that spans columns, "left" is before its first column and "right" after its last. Remove column removes the first column the caret's cell covers.
+- With the caret in a table cell, the Table menu offers Insert row above, Insert row below, Insert column left, Insert column right, Delete row, Delete column and Delete table. As in Word's table menu, a new row or column copies the caret's. Next to a cell that spans columns, "left" is before its first column and "right" after its last. Remove column removes the first column the caret's cell covers.
 - The Picture button, or pasting an image with no text, names the image with `mediaName` and puts it at the caret with `InsertPicture`, in place of the selection if there is one. A pasted image goes where it was pasted, even if the selection moves while the image is read. Its size is its pixel size at 96 dots per inch, made smaller to fit between the page's margins. PNG, JPEG and GIF images are taken; others are refused with a reason. Text pasted with an image, as Word copies it, is pasted as text.
-- The Track changes button records typing and deleting as tracked changes, under the name beside it. Typing, Enter, Backspace, Delete, pasting, cutting and an IME's composed text each become one `ReplaceRange` with an author and a date. Backspace and Delete pass over what is deleted already, and at a paragraph's edge they take its paragraph mark. For ordinary text the browser supplies the deletion range, including when formatting splits an emoji across two runs. Deleting one's own insertion removes it. Typing on from one's own change keeps its date, so it stays one change. While tracking is on, the other commands above and Shift+Enter are refused.
+- Suggesting records typing and deleting as tracked changes, under your name in the panel. Typing, Enter, Backspace, Delete, pasting, cutting and an IME's composed text each become one `ReplaceRange` with an author and a date. Backspace and Delete pass over what is deleted already, and at a paragraph's edge they take its paragraph mark. For ordinary text the browser supplies the deletion range, including when formatting splits an emoji across two runs. Deleting one's own insertion removes it. Typing on from one's own change keeps its date, so it stays one change. While tracking is on, the other commands above and Shift+Enter are refused.
 - The Comment button and ⌘⌥M open a field below the selection, and Enter adds the comment as `AddComment`; Shift+Enter starts a new line in it. With nothing selected, the comment goes on the word at the caret, as in Word. The comment goes on what was selected when the field opened, wherever the selection moves while it is typed. If that text is removed meanwhile, the draft stays and the page says so. Each comment's balloon has a Reply button, which adds a reply as `ReplyToComment`, drawn in the same balloon. The author is the name beside Track changes. A comment is never a tracked change. Deleting all the text covered by a comment made within a text control in this session removes that comment. Comments imported from a DOCX can remain as point comments when their text is cleared. A fill that would replace a saved comment marker is refused.
-- The Update fields on open button asks Word to update the document's fields, such as a table of contents, when it opens the downloaded file, as `SetUpdateFields`. It is pressed while the document asks, and a click stops asking. It is never a tracked change, and undo takes it back on its own.
+- In the Fields menu, "Ask Word to update fields on open" asks Word to update the document's fields, such as a table of contents, when it opens the downloaded file, as `SetUpdateFields`. It is ticked while the document asks, and choosing it again stops asking. It is never a tracked change, and undo takes it back on its own.
 - Click a plain-text or rich-text control to type in it. This works inside a paragraph, around paragraphs and in a wrapped table cell. Typing over a shown placeholder replaces the whole prompt with text in the control’s formatting. Copying a visible prompt includes its text in both plain text and HTML. Clearing the control restores the prompt that the opened file displayed. The editor does not look up a replacement prompt in Word’s glossary.
 - Clearing a prefilled inline control keeps its tag, alias and ID. A blank space marks where you can click or keep typing. The control exports empty even after you click elsewhere. Backspace once more in an empty control removes it when Track changes is off.
 - A selection crossing one edge of a populated inline control preserves it. Crossing both edges removes it when Track changes is off. With Track changes on, a deletion across an empty control or its prompt is refused. Canceling your own tracked value leaves the caret in that control for retyping.
@@ -64,7 +76,7 @@ Each story keeps a hidden ProseMirror view (the package's `editor` module) that 
 - Arrow keys enter and leave an inline control, including when it is empty. Linked text in a rich-text control remains editable after reopening. Saved tracked insertions keep their original revision boundaries. You can type beside them. A placeholder containing protected content, such as a tracked insertion or a drawing with a locked control, also stays read-only. Replacing a paragraph’s prompt preserves its paragraph properties and paragraph-mark revisions.
 - If someone removes a control while another person types in it, the new text survives outside the control. Each person can undo their own removal. Restoring a control keeps its value together. A rich-text control can return around pictures, links and line breaks. A plain-text control stays inactive while the surviving content includes a picture, a link, or a line break it cannot hold. The content remains visible. A paragraph break inside the restored control becomes visible again if its removal is redone.
 - Clicking a check box toggles it. Clicking a list, date, or inline text control locked against deletion opens the fill box. Enter or Fill applies the value. Escape or clicking elsewhere closes the box. A content lock or a custom XML binding prevents filling. Track changes must be off to use the fill box or toggle a check box.
-- The Update fields button updates the body's fields as `UpdateFields`, as Word does when every field is selected and updated. Dates and times take the local time. Page numbers, the page count and page references, such as the page numbers in a table of contents, take the pages the editor laid out, numbered as each section numbers its pages. A locked field, and a field the engine cannot work out, keep their results. Header and footer page numbers need no update, since the layout draws them on each page. When no result would change, the page says so. An update is refused while Track changes is on, and undo takes it back on its own.
+- In the Fields menu, "Update fields now" updates the body's fields as `UpdateFields`, as Word does when every field is selected and updated. Dates and times take the local time. Page numbers, the page count and page references, such as the page numbers in a table of contents, take the pages the editor laid out, numbered as each section numbers its pages. A locked field, and a field the engine cannot work out, keep their results. Header and footer page numbers need no update, since the layout draws them on each page. When no result would change, the page says so. An update is refused while Track changes is on, and undo takes it back on its own.
 
 After a rebuild, Safari can keep running the previous build's modules from its cache, because the server sends no cache headers. Open the page in a private tab to load the new build. A failure while loading is shown at the bottom of the page.
 
@@ -75,16 +87,22 @@ After a rebuild, Safari can keep running the previous build's modules from its c
 
 ## Editing together
 
-The page always edits through a Yrs replica. With `?collab`, it shares that replica's state live through the collaboration server.
+The page always edits through a Yrs replica. Shared, in the panel, shares that replica's state live through the collaboration server.
 
-Open the server's address in two browsers. Both edit `complex-mixed.docx`, and each sees the other's edits as they are made. The bar lists who is connected; type your name in the box beside it. Each person's caret and selection show in the others' views, with their name.
+Sharing asks the server for a room. The room starts from the document as it is, edits included, and the page moves to the room's address. The header then has two links to copy:
 
-- `?collab&fixture=real-world/python-docx.docx` shares another fixture.
-- Choosing a file uploads it, and the page moves to an address others can open.
+- **The view link** names the room. Whoever opens it reads the document as it changes, view-only, with no way to switch.
+- **The edit link** also carries the room's key. Whoever opens it edits.
+
+The server enforces the difference. It makes a connection without the room's key read-only and drops what that connection sends, so a changed page cannot edit through a view link.
+
+- Each person who edits sees the others' edits as they are made. The header lists who is here, and your name is in the panel.
+- A person has one colour, from their name: on their caret and selection in the others' pages, in the header, and on their comments and changes.
 - Undo and redo take back only your own changes, and leave everyone else's.
 - A page in a background tab or a minimized window applies the others' edits when it is shown again.
-- The server keeps uploads and edits in memory. After a restart, an open tab can restore a bundled fixture’s edits when it reconnects. An uploaded file’s room loses its base DOCX, so its address stops working. Anyone with that editor still open can use **Download DOCX** before closing the tab. Uploading the edited download starts a new history.
-- Anyone who can reach the port can read and edit every document on it.
+- Just me, in the panel, leaves the room and keeps the document in the tab.
+- The server keeps rooms in memory. After a restart every room is gone, and its addresses stop working. Each open tab still holds the document, so **Download** keeps it. Sharing it again starts a new room.
+- Anyone who can reach the port can make rooms, and can read any room whose name they know.
 
 ## What the pages show
 
@@ -114,7 +132,7 @@ Not shown: balanced columns. A picture the browser cannot show, such as EMF or W
 | `editor:types` | That the package's `wire.generated.ts` is what the Rust types generate |
 | `demo:test` | How the Word comparison scores lines |
 | `demo:fixtures` | Every fixture through the WebAssembly module in Node: open, inspect, edit, export, validate, re-open and lay out |
-| `demo:collab` | The collaboration server and its replicas in Node, with an upload and a restart |
+| `demo:collab` | The collaboration server and its replicas in Node, with a viewer the server makes read-only, an upload and a restart |
 
 The others run on request:
 

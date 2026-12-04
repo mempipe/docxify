@@ -39,7 +39,7 @@ export async function run(mode, a, b) {
       await a.ev(`select(start(${row}), start(${row}))`);
       await a.send("Input.insertText", { text: "abcdef" });
       await b.front(a);
-      if (tracking) await b.ev('document.querySelector("#track").click()');
+      if (tracking) await b.ev('toggleTracking()');
       await b.ev(`select(start(${row}), start(${row}) + 6)`);
       await b.send("Input.insertText", { text });
       const sent = await b.ev("sent.at(-1)");
@@ -49,7 +49,7 @@ export async function run(mode, a, b) {
       await b.front(a);
       const kept = [(await a.ev("texts()"))[row], (await b.ev("texts()"))[row]];
       check(`replacement ${text} survives the first author's undo (tracking ${tracking})`, kept.every(t => t === text + prior), kept);
-      if (tracking) await b.ev('document.querySelector("#track").click()');
+      if (tracking) await b.ev('toggleTracking()');
     }
   }
 
@@ -97,13 +97,13 @@ export async function run(mode, a, b) {
     await b.paint();
     check("typing at the restored caret", (await b.ev(`texts()`))[0] === "aaaXaa", await b.ev(`texts()`));
     // Keep the caret above the viewport while the other author splits a paragraph.
-    await b.ev(`select(start(0), start(0)); window.scrollTo(0, document.documentElement.scrollHeight)`);
+    await b.ev(`select(start(0), start(0)); scroller().scrollTo(0, scroller().scrollHeight)`);
     await b.paint();
-    const scroll = await b.ev(`window.scrollY`);
+    const scroll = await b.ev(`scroller().scrollTop`);
     await a.front(b);
     await a.ev(`select(start(1) + 2, start(1) + 2); key("Enter")`);
     await b.front(a);
-    check("a remote split preserves this tab's scroll position", scroll > 0 && await b.ev(`window.scrollY`) === scroll, [scroll, await b.ev(`window.scrollY`)]);
+    check("a remote split preserves this tab's scroll position", scroll > 0 && await b.ev(`scroller().scrollTop`) === scroll, [scroll, await b.ev(`scroller().scrollTop`)]);
 
   }
   // Text that replaces a selection is sent whole, though it shares letters with what it replaces.
@@ -144,12 +144,12 @@ export async function run(mode, a, b) {
   await a.ev(`select(start(0), start(0))`);
   await a.send("Input.insertText", { text: "Q" });
   await a.paint();
-  await a.ev(`select(start(2), start(2)); window.scrollTo(0, document.documentElement.scrollHeight)`);
+  await a.ev(`select(start(2), start(2)); scroller().scrollTo(0, scroller().scrollHeight)`);
   await a.paint();
-  const away = await a.ev(`window.scrollY`);
+  const away = await a.ev(`scroller().scrollTop`);
   await a.ev(`key("z", { metaKey: true })`);
   await a.paint();
-  const back = await a.ev(`[window.scrollY, pm().state.selection.head, start(0)]`);
+  const back = await a.ev(`[scroller().scrollTop, pm().state.selection.head, start(0)]`);
   check(`${mode} undo scrolls to what it took back`, away > 0 && back[0] < away && back[1] === back[2], [away, back]);
   // Backspace takes what the browser's own does, with Track Changes off or on:
   // an emoji with its skin tone, and an accent without its letter.
@@ -161,12 +161,12 @@ export async function run(mode, a, b) {
       await a.ev(`select(start(0), start(0))`);
       await a.send("Input.insertText", { text });
       await settle();
-      if (tracking) await a.ev(`document.getElementById("track").click()`);
+      if (tracking) await a.ev(`toggleTracking()`);
       await press("Backspace", "Backspace", 8);
       await settle();
       const after = (await a.ev(`texts()`))[0];
       kept.push(after.slice(0, after.length - line.length));
-      if (tracking) await a.ev(`document.getElementById("track").click()`);
+      if (tracking) await a.ev(`toggleTracking()`);
     }
     check(`${mode} Backspace after ${name} takes the same, tracked or not`, same(kept, [left, left]), kept);
   }
@@ -176,12 +176,12 @@ export async function run(mode, a, b) {
       const pos = key === "Backspace" ? 4 : 0;
       await a.ev(`select(start(0) + ${pos}, start(0) + ${pos})`);
       const before = (await a.ev("texts()"))[0];
-      if (tracking) await a.ev('document.querySelector("#track").click()');
+      if (tracking) await a.ev('toggleTracking()');
       await press(key, key, vk);
       await settle();
       const after = (await a.ev("texts()"))[0];
       check(`${mode} ${key} at a split emoji (tracking ${tracking})`, after === left + before.slice(4), after);
-      if (tracking) await a.ev('document.querySelector("#track").click()');
+      if (tracking) await a.ev('toggleTracking()');
     }
   }
   check(`${mode} no page errors`, a.errors.length === 0, a.errors);

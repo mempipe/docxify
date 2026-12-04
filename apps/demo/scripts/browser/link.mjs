@@ -22,12 +22,12 @@ export const helpers = `(() => {
   // The painted spans holding a word, with their colour and whether they are underlined.
   window.look = (word) => [...document.querySelectorAll(".pages .line span")].filter((s) => s.children.length === 0 && s.textContent.includes(word))
     .map((s) => getComputedStyle(s).color + (getComputedStyle(s).textDecorationLine.includes("underline") ? " u" : ""));
-  window.bar = () => { const $ = (id) => document.getElementById(id);
-    return { shown: !$("linkbar").hidden, form: !$("linkform").hidden, view: !$("linkview").hidden, text: $("linkopen").textContent,
-      href: $("linkopen").getAttribute("href"), value: $("linkurl").value, focus: document.activeElement?.id || document.activeElement?.tagName }; };
-  window.below = () => { const c = docxDemo.surface.caretRect(); const b = document.getElementById("linkbar").getBoundingClientRect();
+  window.bar = () => { const $ = (id) => $id(id); const form = !!$("linkform"), view = !!$("linkview");
+    return { shown: form || view, form, view, text: $("linkopen")?.textContent ?? "",
+      href: $("linkopen")?.getAttribute("href") ?? null, value: $("linkurl")?.value ?? "", focus: focusName() }; };
+  window.below = () => { const c = docxDemo.surface.caretRect(); const b = ($id("linkform") ?? $id("linkview")).getBoundingClientRect();
     return !!c && b.top >= c.bottom && b.left >= 0 && b.right <= innerWidth; };
-  window.pressedLink = () => document.getElementById("link").getAttribute("aria-pressed");
+  window.pressedLink = () => $id("link").getAttribute("aria-pressed");
   window.opened = []; window.open = (url, name, features) => { opened.push([url, name, features]); return null; };
   window.exported = () => { return docxDemo.engine.validate(docxDemo.session.replica.export()).valid; };
 })()`;
@@ -37,8 +37,8 @@ const BLUE = "rgb(5, 99, 193)";
 export async function run(mode, a, b) {
   await a.front(b);
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);
+  const notice = () => a.ev(`$id("notice").textContent`);
+  const clearNotice = () => a.ev(`$id("notice").textContent = ""`);
   const startOf = (i) => a.ev(`start(${i})`);
   const keys = async (key, code, vk, modifiers = 0, text) => {
     for (const type of ["keyDown", "keyUp"]) await a.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, modifiers, ...(type === "keyDown" && text ? { text } : {}) });
@@ -49,10 +49,10 @@ export async function run(mode, a, b) {
   const type = (text) => a.send("Input.insertText", { text });
   // A pointer click, which moves focus as a person's does.
   const press = async (id) => {
-    const [x, y] = await a.ev(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    const [x, y] = await a.ev(`(() => { const r = $id(${JSON.stringify(id)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
   };
-  const click = (id) => a.ev(`(() => { const b = document.getElementById(${JSON.stringify(id)}); b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); b.click(); })()`);
+  const click = (id) => a.ev(`(() => { const b = $id(${JSON.stringify(id)}); b.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })); b.click(); })()`);
   const expect = async (label, want, { look } = {}) => {
     await settle();
     const view = await a.ev(`links()`), engine = await a.ev(`engineLinks()`);
@@ -98,7 +98,7 @@ export async function run(mode, a, b) {
   await press("linkedit"); await a.paint();
   bar = await a.ev(`bar()`);
   check(`${mode} Edit: address field filled`, bar.form && bar.value === "https://example.com" && bar.focus === "linkurl", bar);
-  await a.ev(`document.getElementById("linkurl").select()`);
+  await a.ev(`$id("linkurl").select()`);
   await type("someone@example.com");
   await press("linkapply");
   await expect("Edit to an email address", [["First", "mailto:someone@example.com"]]);

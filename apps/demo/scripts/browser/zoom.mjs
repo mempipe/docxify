@@ -11,7 +11,7 @@ export const fixture = "generated/simple-paragraphs.docx";
 export const helpers = `(() => {
   window.lineBox = () => { const r = document.querySelector(".pages .line>span").getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
   window.caretBox = () => { const r = docxDemo.surface.caretRect(); return r && [r.left, r.top, r.height]; };
-  window.pageLeft = () => { const scroller = document.querySelector("#view"); scroller.scrollLeft = 0; return document.querySelector(".pages .page").getBoundingClientRect().left - scroller.getBoundingClientRect().left; };
+  window.pageLeft = () => { const box = scroller(); box.scrollLeft = 0; return document.querySelector(".pages .page").getBoundingClientRect().left - box.getBoundingClientRect().left; };
 })()`;
 
 export async function run(mode, a, b) {
@@ -19,6 +19,9 @@ export async function run(mode, a, b) {
   check(`${mode} a narrow window can reach the page's left edge`, await a.ev(`pageLeft()`) >= 0, await a.ev(`pageLeft()`));
 
   const pageWidth = () => a.ev(`document.querySelector(".pages .page").getBoundingClientRect().width`);
+  // A narrow window opens fitted to its width, so the full size is measured at 100%.
+  await a.ev(`docxDemo.surface.zoom = 1`);
+  await a.paint();
   const full = await pageWidth();
   for (const zoom of [1, 1.5, 0.5]) {
     await a.ev(`docxDemo.surface.zoom = ${zoom}`);

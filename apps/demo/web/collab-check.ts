@@ -8,9 +8,9 @@
 // replicas editing one text node at once converge to the same valid DOCX,
 // that updates wait while an editor composes, that updates arriving together
 // are applied together, that undo takes back only its own replica's change,
-// that a selection and a name reach the other replica,
-// that an uploaded file becomes a room, and that edits survive a server
-// restart through the browsers' copies.
+// that a selection and a name reach the other replica, that the server drops
+// what a viewer sends, that an uploaded file becomes a room, and that a
+// replica keeps its document when a restart takes the room away.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -52,18 +52,27 @@ async function stop() {
 }
 
 const events = { refused: (reason: string) => fail(`refused: ${reason}`) };
-async function enter(room: string, base: Uint8Array, name: string) {
+async function enter(room: string, base: Uint8Array, name: string, key?: string) {
   const presence = { status: "", people: [] as Person[] };
-  const { session, provider } = await connect(engine, {
+  const { session, provider, canEdit } = await connect(engine, {
     url: `ws://127.0.0.1:${PORT}/collab`,
     room: `${engine.roomPrefix}${room}`,
+    key,
     base,
     user: { name, color: "#30638e" },
     events,
     changed() {},
     presence: (now) => Object.assign(presence, now),
   });
-  return { session, provider, presence };
+  return { session, provider, presence, canEdit };
+}
+
+/** Asks the server for a room on a fixture, or on a file's bytes. */
+async function share(from: string | Uint8Array) {
+  const response = typeof from === "string"
+    ? await fetch(`http://127.0.0.1:${PORT}/share?fixture=${encodeURIComponent(from)}`, { method: "POST" })
+    : await fetch(`http://127.0.0.1:${PORT}/share`, { method: "POST", body: from });
+  return { status: response.status, ...(response.ok ? ((await response.json()) as { room: string; key: string }) : { room: "", key: "" }) };
 }
 
 let a: Awaited<ReturnType<typeof enter>> | undefined;
@@ -87,7 +96,7 @@ const has = (s: ReplicaSession, prefix: string) => leaves(s).some(n => n.text.st
 const named = (s: ReplicaSession, prefix: string) => leaves(s).find(n => n.text.startsWith(prefix))?.id as NodeId | undefined;
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
-const room = "fixtures/generated/complex-mixed.docx";
+const fixture = "generated/complex-mixed.docx";
 // A selection names the projection visible now. Formatting can replace
 // those nodes before the debounced awareness publication runs.
 const directEngine = engine;
@@ -120,7 +129,7 @@ awarenessDoc.destroy();
 directReplica.free();
 console.log("a selection survives projection changes before awareness publication");
 
-const base = new Uint8Array(readFileSync(join(root, room)));
+const base = new Uint8Array(readFileSync(join(root, "fixtures", fixture)));
 const once = engine.seed(SEEDER, base);
 // Yrs Any::Map serializes HashMap entries in arbitrary order. That changes
 // update bytes, not the IDs, origins or contents of its items. Restart needs
@@ -135,8 +144,15 @@ once.free();
 console.log("21 seeds have identical item identities, origins and contents");
 
 await start();
-a = await enter(room, base, "A");
-b = await enter(room, base, "B");
+const home = await fetch(`http://127.0.0.1:${PORT}/`, { redirect: "manual" });
+if (home.status !== 302 || home.headers.get("location") !== "/web/index.html") fail(`the root address leads to ${home.headers.get("location")}`);
+console.log("the root address opens the page alone, not a shared room");
+
+const { room, key } = await share(fixture);
+if (!room || !key) fail("the server made no room for a fixture");
+a = await enter(room, base, "A", key);
+b = await enter(room, base, "B", key);
+if (!a.canEdit || !b.canEdit) fail("someone with the room's key cannot edit");
 await until("both see two people", () => a.presence.people.length === 2 && b.presence.people.length === 2);
 const names = b.presence.people.map((p) => `${p.name}${p.self ? " (you)" : ""}`).sort();
 if (names.join() !== "A,B (you)") fail(`B sees ${names.join()}`);
@@ -219,32 +235,61 @@ const expected = [6, 9].map((offset) => ({ node: named(b!.session, "(2)(1)")!, o
 if (JSON.stringify(ends) !== JSON.stringify(expected)) fail(`B placed A's selection at ${JSON.stringify(ends)}`);
 console.log("A's selection reached B beside the same text");
 
+// A viewer has the room's name and not its key. The server drops what a
+// viewer sends, even from a client that does not stop itself.
+const viewer = await enter(room, base, "V");
+if (viewer.canEdit) fail("someone without the room's key may edit");
+const guess = await enter(room, base, "W", "not the key");
+if (guess.canEdit) fail("someone with a wrong key may edit");
+guess.provider.destroy();
+try {
+  viewer.session.apply([{ command: "replace_text", node: leaves(viewer.session)[0].id as NodeId, text: "[V]" }]);
+  fail("a viewer's session applied an edit");
+} catch {}
+const intruder = engine.join(0x7fff_ffe0, base, viewer.session.replica.snapshot());
+const mark = intruder.stateVector();
+intruder.apply([{ command: "replace_text", node: [...walk(intruder.inspect().stories[0])].find((n) => n.type === "text" && n.support === "editable")!.id as NodeId, text: "[intruder]" }]);
+Y.applyUpdate(viewer.provider.document, intruder.updateSince(mark));
+intruder.free();
+// A's next edit is the proof the server kept relaying: it arrives, and the intruder's text does not.
+a.session.apply([{ command: "replace_text", node: named(a.session, "(2)(1)")!, text: "after the viewer" }]);
+await until("B sees A's edit after the viewer's attempt", () => has(b!.session, "after the viewer"));
+if (has(a.session, "[intruder]") || has(b.session, "[intruder]")) fail("a viewer's update reached the room");
+const late = await enter(room, base, "L", key);
+if (has(late.session, "[intruder]")) fail("the server stored a viewer's update");
+if (!has(late.session, "after the viewer")) fail("a late editor did not get the room's edits");
+late.provider.destroy();
+viewer.provider.destroy();
+console.log("a viewer's edits changed nothing for anyone else, and a late editor never saw them");
+
 // An uploaded file becomes a room others can open.
 const table = new Uint8Array(readFileSync(join(root, "fixtures/generated/table.docx")));
-const uploaded = await fetch(`http://127.0.0.1:${PORT}/upload`, { method: "POST", body: table });
-const { upload } = (await uploaded.json()) as { upload: string };
-const served = new Uint8Array(await (await fetch(`http://127.0.0.1:${PORT}/upload/${upload}.docx`)).arrayBuffer());
+const uploaded = await share(table);
+const served = new Uint8Array(await (await fetch(`http://127.0.0.1:${PORT}/room/${uploaded.room}.docx`)).arrayBuffer());
 if (!same(served, table)) fail("the uploaded file is served back changed");
-const c = await enter(`upload/${upload}.docx`, table, "C");
+const c = await enter(uploaded.room, table, "C", uploaded.key);
 if (c.session.replica.inspect().stories.length === 0) fail("the uploaded room has no stories");
-const refused = await fetch(`http://127.0.0.1:${PORT}/upload`, { method: "POST", body: "not a docx" });
+if (!c.canEdit) fail("the person who uploaded a file cannot edit its room");
+const refused = await share(new TextEncoder().encode("not a docx"));
 if (refused.status !== 400) fail(`a non-DOCX upload got ${refused.status}`);
+const missing = await share("generated/no-such-file.docx");
+if (missing.status !== 404) fail(`a room on a missing fixture got ${missing.status}`);
 const escaped = await fetch(`http://127.0.0.1:${PORT}/web/../Cargo.toml`);
 if (escaped.status !== 404) fail(`a path out of web/ got ${escaped.status}`);
 c.provider.destroy();
-console.log(`upload: ${table.length} bytes became room upload/${upload.slice(0, 8)}…, and was served back unchanged`);
+console.log(`upload: ${table.length} bytes became room ${uploaded.room.slice(0, 8)}…, and was served back unchanged`);
 
-// The server keeps state only in memory. After a restart it seeds the room
-// again, and the replicas' copies merge into the new seed.
+// The server keeps rooms only in memory. After a restart the room is gone,
+// and each replica still holds the document, to download.
 const before = a.session.replica.export();
 await stop();
 await start();
-await until("both replicas reconnect", () => a.presence.status === "connected" && b.presence.status === "connected");
-const d = await enter(room, base, "D");
-await until("a new replica sees the edits", () => same(d.session.replica.export(), before));
-console.log("after a restart, a new replica joined the bundled fixture with every edit made before it");
+const gone = await fetch(`http://127.0.0.1:${PORT}/room/${room}.docx`);
+if (gone.status !== 404) fail(`a room from before the restart got ${gone.status}`);
+if (!same(a.session.replica.export(), before)) fail("a replica lost its document when the server restarted");
+console.log("after a restart the room is gone, and a replica still holds every edit made before it");
 
-for (const { provider } of [a, b, d]) provider.destroy();
+for (const { provider } of [a, b]) provider.destroy();
 await stop();
 console.log("ok");
 process.exit(0);

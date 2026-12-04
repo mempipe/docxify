@@ -28,9 +28,9 @@ export const helpers = `(() => {
     const out = { valid, controls: controlsOf(re.inspect()), hash: [...bytes].reduce((h, b) => (h * 31 + b) >>> 0, 7) }; re.free(); return out; };
   window.painted = (alias) => [...document.querySelectorAll('.pages [data-control="' + ids[alias].id + '"]')].map((s) => s.textContent).join("");
   window.paintedAll = () => Object.fromEntries(Object.keys(ids).map((a) => [a, painted(a)]));
-  window.box = () => { const f = document.querySelector("#fillfield > *"); return { open: !document.getElementById("fillbar").hidden, tag: f?.tagName ?? null, type: f?.type ?? null, value: f?.value ?? null, label: f?.getAttribute("aria-label") ?? null, focused: !!f && document.activeElement === f }; };
-  window.setField = (value) => { const f = document.querySelector("#fillfield > *"); f.value = value; };
-  window.toggle = () => document.getElementById("track").click();
+  window.box = () => { const f = $id("fillfield"); return { open: !!$id("fillbar"), tag: f?.tagName ?? null, type: f?.type ?? null, value: f?.value ?? null, label: f?.getAttribute("aria-label") ?? null, focused: !!f && document.activeElement === f }; };
+  window.setField = (value) => { setValue($id("fillfield"), value); };
+  window.toggle = () => toggleTracking();
   // Where a control's text is in the view: its shown placeholder, its marked text, or its first paragraph.
   window.span = (alias) => { const id = ids[alias].id; let out = null;
     pm().state.doc.descendants((n, at) => {
@@ -39,7 +39,7 @@ export const helpers = `(() => {
       if (n.type.name === "inline_control" && n.attrs.id === id) out = [at + 1, at + n.nodeSize - 1];
     });
     return out; };
-  window.center = (selector) => { const e = document.querySelector(selector); e.scrollIntoView({ block: "center", inline: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  window.center = (selector) => { const e = $q(selector); e.scrollIntoView({ block: "center", inline: "center" }); const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 })()`;
 
 const field = (t, alias) => t.ev(`'.pages [data-control="' + ids[${JSON.stringify(alias)}].id + '"]'`);
@@ -53,8 +53,8 @@ async function escape(t) {
 export async function run(mode, a, b) {
   await a.front(b);
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
-  const clearNotice = () => a.ev(`document.getElementById("notice").textContent = ""`);
+  const notice = () => a.ev(`$id("notice").textContent`);
+  const clearNotice = () => a.ev(`$id("notice").textContent = ""`);
   const controls = async () => (await a.ev(`exported()`)).controls;
   const other = async (label) => {
     if (!b) return;
@@ -260,16 +260,16 @@ export async function run(mode, a, b) {
       file.arrayBuffer = () => new Promise(resolve => { window.finishOpen = () => resolve(bytes); });
       const files = new DataTransfer();
       files.items.add(file);
-      const input = document.getElementById("file");
+      const input = $id("file");
       input.files = files.files;
-      input.dispatchEvent(new Event("change"));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     })()`);
     await click(a, await field(a, "Size")); await a.paint();
     await a.ev(`setField("L")`);
     await a.ev("finishOpen()");
-    await a.wait("the replacement form", '!document.getElementById("file").disabled');
+    await a.wait("the replacement form", '!$id("file").disabled');
     check("opening another document closes the old fill box", !(await a.ev("box().open")));
-    await a.ev('document.getElementById("fillbar").requestSubmit()');
+    await a.ev('$id("fillfield")?.form.requestSubmit()');
     check("the old fill cannot write to the new document", same((await controls()).Size, original.controls.Size));
   }
 

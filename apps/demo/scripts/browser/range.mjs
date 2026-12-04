@@ -33,7 +33,7 @@ export async function run(mode, a, b, fixture) {
   const s0 = await a.ev(`start(${i})`), s1 = await a.ev(`start(${i + 1})`);
   const range = `select(${s0 + 3}, ${s1 + 4})`;
   const settle = a.paint;
-  const notice = () => a.ev(`document.getElementById("notice").textContent`);
+  const notice = () => a.ev(`$id("notice").textContent`);
   const expect = async (label, want, caret) => {
     await settle();
     const got = await a.ev(`texts()`);
@@ -84,7 +84,7 @@ export async function run(mode, a, b, fixture) {
   await settle();
   check(`${mode} unsupported paste: the selection stays`, same(await a.ev(`texts()`), original) && same(await a.ev(`[pm().state.selection.from, pm().state.selection.to]`), [s0 + 3, s0 + 6]), await a.ev(`texts()`));
   check(`${mode} unsupported paste: says why`, (await notice()).startsWith("Nothing on the clipboard can be pasted here"), await notice());
-  await a.ev(`document.getElementById("notice").textContent = ""`);
+  await a.ev(`$id("notice").textContent = ""`);
 
   const copied = await a.ev(`${range}; clip("copy")`);
   check(`${mode} copy: lines`, copied === A.slice(3) + "\n" + B.slice(0, 4), copied);
