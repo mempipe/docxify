@@ -43,7 +43,7 @@ Run on 2026-12-04 at the commit that rebuilt the demo. The machine was busy with
 | Outcome | Check | Result |
 | --- | --- | --- |
 | The package provides its own toolbar, cards and status bar | `apps/demo/web/browser-demo.tsx` imports `DocxEditor` and defines no editing control | Read in the diff |
-| Built on Base UI, no Mempipe styling in the package | `rg -il "mempipe\|geist" packages/editor/src` | Only the package's own name, in `ui/` and the README |
+| Built on Base UI, no Mempipe styling in the package | `rg -il "mempipe|geist" packages/editor/src` | No match |
 | A host can restyle without changing the package | `apps/demo/web/theme.css` sets the `--docxify-*` properties | Seen in Chrome in both themes |
 | Three modes, host-chosen and lockable | `scripts/browser/interface.mjs` | Passes: viewing, the switch back, and a keyless address that opens locked |
 | View-only changes nothing | `packages/editor/src/session.test.ts`, `scripts/browser/view.mjs` | Pass. The session tests failed before the change |
@@ -58,7 +58,7 @@ Run on 2026-12-04 at the commit that rebuilt the demo. The machine was busy with
 | The demo's header, samples, Open, Download, people, alone or shared | `interface.mjs`, `editing.mjs`, `style.mjs` | Pass |
 | The root address is not a shared room | `collab-check.ts` | Passes |
 | Looks as the canvas does, light and dark | Screenshots from headless Chrome at 1440px in both themes, beside the canvas | Close, with the departures in D13. The operator confirms |
-| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,341 checks |
+| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,331 checks |
 
 Not checked:
 
