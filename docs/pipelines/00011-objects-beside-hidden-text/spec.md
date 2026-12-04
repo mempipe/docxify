@@ -11,7 +11,7 @@
 
 The two commands and `ReplaceRange` share one rule in the engine, so the editor, API callers and shared editing all follow it. Shift+Enter in the editor sends `InsertBreak`, so it needs no editor change. The engine has no `InsertInline` command. The issue's name covers these two commands.
 
-This lifts the first item of 00010's Limits. The shared format stays `docx-engine.yrs/20`. Objects already record "hidden" under the key 00010 D3 added, and only the value an insertion writes changes.
+Before this, a line break or picture inserted at a hidden run's edge kept the run's hidden property, a limit 00010 recorded. The shared format stays `docx-engine.yrs/20`. Objects already record "hidden" under the key 00010 D3 added, and only the value an insertion writes changes.
 
 Word does the same. Word 16.115.3 for Mac was used, with hidden text not shown. The document held visible `AB`, hidden bold `secret` and visible `CD`, then hidden italic `LEAD` and visible `Visible`.
 
@@ -36,8 +36,9 @@ No engine command inserts a tab: `ReplaceRange` refuses tab characters. The tab 
   - after hidden bold `secret`;
   - at a paragraph's start, before hidden italic `LEAD`;
   - after `LEAD`;
-  - inside `secret`.
+  - inside `secret`;
+  - over a selection from just after `secret` through `C`.
 
-  The object's run is visible with the run's bold or italic, or hidden inside `secret`. The same holds after reopening the export. Undo gives back the original package. The test failed before the change, on the break after `secret`.
+  The object's run is visible with the run's bold or italic. Inside `secret` and over the selection, it stays hidden and bold. The same holds after reopening the export. Undo gives back the original package. The test failed before the change, on the break after `secret`. The selection case fails when the rule is applied to a replacement.
 - `apps/demo/scripts/browser/hidden.mjs`, alone and in two shared tabs. Shift+Enter just after a hidden run in a line moves the caret down a line. The export gains one break, and it is visible. The other tab exports the same breaks. Undo restores the export. Before the change, 4 of these checks failed: the caret stayed on its line, and the new break exported hidden.
 - `moon check --all`: 21 tasks passed. `node scripts/check-browser.mjs` in `apps/demo`: every feature passed.

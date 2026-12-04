@@ -1293,34 +1293,40 @@ fn a_break_or_picture_at_a_hidden_runs_edge_is_visible_and_keeps_its_other_forma
         .unwrap()
         .1;
     let cases = [
-        ("after the run", "secret", 6, (false, true, false)),
-        ("at a paragraph's start", "LEAD", 0, (false, false, true)),
+        ("after the run", ("secret", 6), None, (false, true, false)),
         (
-            "after a run that starts a paragraph",
-            "LEAD",
-            4,
+            "at a paragraph's start",
+            ("LEAD", 0),
+            None,
             (false, false, true),
         ),
-        ("inside the run", "secret", 3, (true, true, false)),
+        (
+            "after a run that starts a paragraph",
+            ("LEAD", 4),
+            None,
+            (false, false, true),
+        ),
+        ("inside the run", ("secret", 3), None, (true, true, false)),
+        (
+            "over a selection that starts after the run",
+            ("secret", 6),
+            Some(("CD", 1)),
+            (true, true, false),
+        ),
     ];
-    for (name, needle, offset, shown) in cases {
+    for (name, (needle, offset), end, shown) in cases {
         for object in ["break", "picture"] {
             let name = format!("{object} {name}");
             let mut doc = EditingDocument::open(&bytes).unwrap();
             let point = at(text_node(&doc, needle), offset);
+            let to = end.map(|(needle, offset)| at(text_node(&doc, needle), offset));
             if object == "break" {
-                edit(
-                    &mut doc,
-                    Command::InsertBreak {
-                        at: point,
-                        to: None,
-                    },
-                );
+                edit(&mut doc, Command::InsertBreak { at: point, to });
             } else {
                 let media = doc.0.media_name(&png).unwrap();
                 let command = Command::InsertPicture {
                     at: point,
-                    to: None,
+                    to,
                     media,
                     width_emu: 914400,
                     height_emu: 457200,

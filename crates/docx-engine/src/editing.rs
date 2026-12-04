@@ -2485,8 +2485,7 @@ impl Working {
             Some(Inline::Char(c)) if named_source.is_none() => c.source_text,
             _ => empty_leaf,
         };
-        let shown =
-            len == 0 && named_source.is_none() && self.shown_beside(&units, at, char.as_ref())?;
+        let shown = self.drops_hidden(&units, at, len, named_source, char.as_ref())?;
         let (basis, mut format) = if let Some(node) = named_source {
             (Some(node), Format::default())
         } else {
@@ -2628,13 +2627,19 @@ impl Working {
     }
 
     /// Word shows what is inserted at a hidden run's edge, and keeps its other
-    /// formatting. What is inserted between two hidden characters stays hidden.
-    fn shown_beside(
+    /// formatting. What is inserted between two hidden characters stays hidden,
+    /// and a replacement or a named source keeps its formatting.
+    fn drops_hidden(
         &self,
         units: &Reading,
         at: usize,
+        len: usize,
+        named_source: Option<NodeId>,
         beside: Option<&Inline>,
     ) -> Result<bool, SessionError> {
+        if len > 0 || named_source.is_some() {
+            return Ok(false);
+        }
         let hidden_at = |i: Option<usize>| -> Result<bool, SessionError> {
             let inline = i.and_then(|i| units.get(i)).map(inline_of).transpose()?;
             Ok(inline.flatten().is_some_and(|c| is_hidden(&self.base, &c)))
@@ -2698,7 +2703,7 @@ impl Working {
         } else {
             inline.as_ref().map_or(Format::default(), Inline::format)
         };
-        if len == 0 && named_source.is_none() && self.shown_beside(&units, at, inline.as_ref())? {
+        if self.drops_hidden(&units, at, len, named_source, inline.as_ref())? {
             format.hidden = Some(false);
         }
         let link = if named_source.is_some() {
