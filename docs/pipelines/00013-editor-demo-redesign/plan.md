@@ -1,6 +1,6 @@
 # Plan
 
-All nine steps are built. The outcome is checked below, item by item. Two items need the operator's eye, and D13 and D14 await approval.
+All nine steps are built. The outcome is checked below, item by item. One item needs the operator's eye: how the demo looks beside the canvas.
 
 ## What exists to build on
 

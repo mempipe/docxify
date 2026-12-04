@@ -1,6 +1,6 @@
 # Editor and demo redesign: decisions
 
-D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build and are proposed.
+D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build, and the operator approved them on 2026-12-05.
 
 No other pipeline has a binding decision. 00004 D1 says tracked changes and comments are drawn as Word draws them, with balloons beside the page. D8 keeps that.
 
@@ -120,8 +120,6 @@ What it costs: the values are a copy and can drift. The stylesheet names the ver
 
 ### D13 — Where the build departs from the canvas
 
-Proposed: awaiting operator approval.
-
 - **No list-level buttons.** The canvas shows two. The editor changes a list item's level only with the caret at the item's start or with several paragraphs selected, as Tab does. A button would do nothing at most caret positions, with no way to say why. Tab and Shift+Tab still work.
 - **Cards show a name, not a picture or a time.** A balloon's text is laid out by the page's own layout, as D8 keeps it. A picture and a time would be new items in that layout.
 - **Fields is a menu.** The canvas shows one Update fields button. The demo had two side by side, an action and a switch, and the audit found them confusing. The menu holds both: "Update fields now" and "Ask Word to update fields on open".
@@ -130,8 +128,6 @@ Proposed: awaiting operator approval.
 - **On a phone, Fit width fits the page and its balloons together,** as D8 says. On a 390px window that draws the page at about 30%, so reading means zooming in.
 
 ### D14 — While a file loads, the page shows it loading
-
-Proposed: awaiting operator approval.
 
 Before, the demo kept the open document on screen until the next one was ready, and Download during that time gave the old file. The editor now belongs to one session: when the host passes another, the old pages go and the new ones are drawn when their fonts are loaded.
 
