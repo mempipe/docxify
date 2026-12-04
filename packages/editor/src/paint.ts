@@ -393,9 +393,9 @@ export class Painter {
       if (style === "double") {
         // Word draws a line, a gap and a line, each the border's width. A
         // browser's own double border shows one line below 3 pixels, so each
-        // part is drawn here. Each is at least a pixel, 0.75pt, as Chrome
-        // draws a thinner single border.
-        const part = Math.max(size, 0.75);
+        // part is drawn here. Each part is rounded to whole pixels, at least
+        // one, so the browser cannot round the lines and the gap unequally.
+        const part = Math.max(1, Math.round(size / 0.75)) * 0.75;
         const css = horizontal
           ? `left:${f.x - 1.5 * part}pt;top:${at - 1.5 * part}pt;width:${f.width + 3 * part}pt;height:${part}pt;border-top:${part}pt solid ${color};border-bottom:${part}pt solid ${color}`
           : `left:${at - 1.5 * part}pt;top:${f.y - 1.5 * part}pt;height:${f.height + 3 * part}pt;width:${part}pt;border-left:${part}pt solid ${color};border-right:${part}pt solid ${color}`;
@@ -431,7 +431,7 @@ export const PAINT_CSS = `
 .pages .reply{position:absolute;right:7.5pt;bottom:2pt;height:${REPLY_HEIGHT - 2}pt;padding:0 2pt;border:0;background:none;color:var(--bar);font:600 7.5pt/1 system-ui,sans-serif;cursor:pointer}
 .pages .connector>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
 .pages img,.pages .picture,.pages .cell,.pages .edge{position:absolute}
-.pages .edge{width:0;height:0}
+.pages .edge{width:0;height:0;box-sizing:content-box}
 .pages .picture.missing{box-sizing:border-box;border:1px dashed #999;background:#f4f4f4;color:#666;font:9pt sans-serif;overflow:hidden;padding:2pt}
 .pages .change{position:absolute;width:0;border-left:1pt solid #444}
 .pages .selection{position:absolute;background:rgba(51,132,255,.28)}
