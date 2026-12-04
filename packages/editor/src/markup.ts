@@ -223,7 +223,10 @@ export function markup(
       for (const piece of f.line.pieces) {
         const { inline, style: s } = piece;
         const mark = !inline && !!piece.span && f.paragraph.markRevision?.change === "del";
-        if (inline?.kind !== "anchor" && !mark && !(inline?.kind === "text" && (s.revision || s.formatted || s.comments))) continue;
+        // A comment's range can hold a picture and no text, so a picture is looked at for comments as text is.
+        const lettered = inline?.kind === "text" && (s.revision || s.formatted || s.comments);
+        const pictured = inline?.kind === "box" && !!s.comments;
+        if (inline?.kind !== "anchor" && !mark && !lettered && !pictured) continue;
         const at = found(index, f, piece);
         if (inline?.kind === "anchor") {
           const { revision, inlines } = inline.removed;
@@ -232,9 +235,9 @@ export function markup(
           add(at, "deleted", f.paragraph.markRevision!.author, "¶");
         } else {
           const { revision, formatted } = s;
-          if (revision) met(revision.author);
-          if (revision?.change === "moveTo") add(at, "moveTo", revision.author, "", revision, revision.move);
-          if (formatted) {
+          if (lettered && revision) met(revision.author);
+          if (lettered && revision?.change === "moveTo") add(at, "moveTo", revision.author, "", revision, revision.move);
+          if (lettered && formatted) {
             const description = describe(formatted.before, formatted.after);
             add(at, "formatted", formatted.by.author, description, `${formatted.by.author}\n${description}`);
           }

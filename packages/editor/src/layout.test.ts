@@ -429,6 +429,35 @@ test("line spacing adds to a picture's line by the font's height, not the pictur
   assert.equal(spaced(480, inlines("a")).height, 24);
 });
 
+test("a comment on a picture is beside the picture, on its page", () => {
+  const section = { ...SMALL, page_width: 300 / TWIP, page_height: 60 / TWIP };
+  const body = [
+    para("one"),
+    para("two"),
+    para("three"),
+    para("four"),
+    para("five"),
+    // A picture alone in its paragraph, and a picture among text, each the whole of a comment's range.
+    para("", {}, { start: 30, inlines: [picture(40, 0, { comments: ["0"] })] }),
+    para("", {}, { start: 40, inlines: [...inlines("see "), picture(20, 4, { comments: ["1"] }), { ...inlines(" there")[0], source: { at: 5, atom: false } }] }),
+  ];
+  const comments = new Map([
+    ["0", { author: "Carol", blocks: [para("Crop this", {}, { start: null })] }],
+    ["1", { author: "Dan", blocks: [para("And this", {}, { start: null })] }],
+  ]);
+  const pages = layout(body, { section });
+  const m = markup(pages, comments, measurer, (run) => blocks.style(run));
+  // Five lines of 12pt fill the first page. The first picture opens the second, and the next opens the third.
+  assert.deepEqual(m.pages.map((list) => list.map((b) => b.comment)), [[], ["0"], ["1"]]);
+  const [alone] = m.pages[1];
+  const [among] = m.pages[2];
+  assert.deepEqual([alone.top, alone.from, alone.to], [0, 30, 31]);
+  // As for text, the balloon and its connector start at the top of the line, where the picture's own top is.
+  assert.deepEqual(alone.anchor, { x: 20, y: 0 });
+  assert.deepEqual([among.from, among.to, among.anchor.x], [44, 45, 4 * 6 + 20]);
+  assert.deepEqual([...m.comments.keys()], ["0", "1"]);
+});
+
 test("balloons say what changes removed, moved and reformatted, and what comments say, in Word's words", () => {
   const text = (t: string, at: number, extra: Partial<typeof style> = {}): Inline => ({
     kind: "text",
