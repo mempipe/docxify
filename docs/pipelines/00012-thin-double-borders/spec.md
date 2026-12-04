@@ -30,7 +30,7 @@ Limits:
 
 - Word's screen drawing was not seen. The comparison is with Word's PDF, at 96 dots per inch.
 - On a screen with 2 device pixels per CSS pixel, each part is a whole number of CSS pixels, so 2 device pixels or more. Word's 0.48pt would be 1.3 device pixels. Single borders differ from Word's in the same way.
-- At zoom levels that are not a whole number of device pixels per CSS pixel, a thin double can still blur into one line. Whether it does depends on where the edge falls on the page. With 1.1 device pixels per CSS pixel, the 4-eighth double in `double-borders.docx` drew as one band 4 device pixels wide. With 0.9, its 4- and 8-eighth doubles drew as one band 3 device pixels wide. Table D's did not, at either ratio. At 1.25, 1.5 and 2, every double checked showed two lines. Drawing parts in whole device pixels would need the page to read the device pixel ratio and repaint when it changes.
+- At zoom levels that are not a whole number of device pixels per CSS pixel, a thin double can still blur into one line. Whether it does depends on where the edge falls on the page. With 1.1 device pixels per CSS pixel, the 4-eighth double in `double-borders.docx` drew as one band 4 device pixels wide. With 0.9, its 4- and 8-eighth doubles drew as one band 3 device pixels wide. Table D's did not, at either ratio. At 1.25, 1.5 and 2, every double checked showed two lines. Drawing parts in whole device pixels would need the page to read the device pixel ratio and repaint when it changes. That is left to #50.
 
 ### D2 — How wide a double border is, and why cell content does not move
 
