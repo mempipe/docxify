@@ -526,6 +526,8 @@ fn table_styles() -> Fixture {
         shaped("Corners", Some(ALL), 0, 1, 3),
         p("P. One column, with only the first and last columns."),
         shaped("Parts", Some(r#"w:firstRow="0" w:lastRow="0" w:firstColumn="1" w:lastColumn="1" w:noHBand="1" w:noVBand="1""#), 0, 3, 1),
+        p("Q. Corner cells with two header rows, with every option."),
+        shaped("Corners", Some(ALL), 2, 4, 3),
         p("After the tables."),
     ]
     .concat();

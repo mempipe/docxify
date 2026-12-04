@@ -587,6 +587,16 @@ fn table_styles_format_the_parts_each_table_turns_on() {
         [json!("663300"), json!("FF0000"), json!("006666")]
     );
     assert_eq!(fill('P', 2, 1), "FF00FF");
+
+    // Q: every header row takes the top corners, and the rows after them do not.
+    assert_eq!(
+        [fill('Q', 2, 1), fill('Q', 2, 2), fill('Q', 2, 3)],
+        [json!("663300"), json!("FF0000"), json!("006666")]
+    );
+    assert_eq!(
+        [fill('Q', 3, 1), fill('Q', 3, 3)],
+        [json!("FF00FF"), json!("808080")]
+    );
 }
 
 #[test]

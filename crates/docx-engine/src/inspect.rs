@@ -358,8 +358,8 @@ impl<'a> TableStyle<'a> {
             end,
         };
         let corners = [
-            (Part::NwCell, look.first_row && row == 0, first_column),
-            (Part::NeCell, look.first_row && row == 0, last_column),
+            (Part::NwCell, first_row, first_column),
+            (Part::NeCell, first_row, last_column),
             (Part::SwCell, last_row, first_column),
             (Part::SeCell, last_row, last_column),
         ];
