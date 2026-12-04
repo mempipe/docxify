@@ -1,0 +1,146 @@
+# Editor and demo redesign: decisions
+
+D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's and are proposed.
+
+No other pipeline has a binding decision. 00004 D1 says tracked changes and comments are drawn as Word draws them, with balloons beside the page. D8 keeps that.
+
+### D1 — View-only is both a host setting and a server role
+
+The operator's answer was "both". The host tells the editor to open view-only, and can lock it there. The shared server also refuses a viewer's changes, so a client that sends changes anyway changes nothing.
+
+### D2 — The interface is a React library in the editor package, on Base UI, with no Mempipe styling
+
+Binding: any later pipeline that adds interface to `@mempipe/docxify-editor`.
+
+The operator said: "this should be under editor package", "use base ui", "do not implement mempipe design system in editor package", "allow styling from consumer", and on approval, "use base ui with react library editor is react library now".
+
+So:
+
+- The toolbar, the popups, the toast and the status bar are React components in the package, built on Base UI.
+- The package ships no Mempipe token, font or component, and does not depend on the Mempipe design system.
+- A host restyles the interface from outside the package. D7 says how.
+- The demo supplies the Mempipe look.
+
+A later pipeline is in violation if it adds a Mempipe token value, a Mempipe font or a dependency on the Mempipe design system to the package, or adds a control whose look a host cannot change through D7's contract.
+
+What would overturn this: the operator deciding the editor is a Mempipe-only product, with no host that wants another look.
+
+### D3 — The demo has a light and a dark theme
+
+The operator said "yes support dark theme". The canvas shows light only. The dark theme uses the Mempipe design system's dark token values with the same layout.
+
+The page itself stays as the document states it in both themes. A document's white paper and black text are the document's, not the interface's.
+
+### D4 — Accept, Reject and hiding markup are a later pipeline
+
+The canvas shows Accept and Reject on every change, and a Hide markup control. The operator put both in "later one". This pipeline draws neither control. The condition that brings them back is the operator opening that pipeline.
+
+### D5 — A view-only session refuses every change at one place
+
+Proposed: awaiting operator approval.
+
+Every edit already reaches the document through `Session.apply`, and undo and redo through `Session.undo` and `Session.redo`. A view-only session refuses all three. Nothing else needs to know the mode for the document to stay unchanged, whatever key, paste, drop or button fires.
+
+On top of that, view-only draws no caret and the interface shows no editing control. Selecting, copying, following links and reading balloons do not go through `apply`, so they keep working.
+
+Rejected: making each input path check the mode. There are many paths (keys, IME, paste, cut, drop, buttons, form fields), and one missed path would change the document.
+
+### D6 — A shared room is made on request and has an edit key
+
+Proposed: awaiting operator approval.
+
+Today a room's name is its base's path, so anyone who knows a fixture's name can edit its room. There is no way to tell an editor from a viewer.
+
+The server will make a room when someone asks to share:
+
+- The request names a sample or carries an uploaded file. The answer is a random room name and a random edit key.
+- The editing address carries the room and the key. The view-only address carries the room only.
+- A connection that presents the room's key may write. Any other connection is read-only, which Hocuspocus enforces on the server (`MessageReceiver.ts` drops a read-only connection's updates).
+- The editor's "Copy link" gives the view-only address by default, with a second choice for the editing address.
+
+This also meets "opening the demo's address with nothing after it does not put the visitor in a shared room": the root opens the page alone, and sharing is a choice.
+
+What it costs:
+
+- Opening the same sample with `?collab` in two browsers no longer joins one room. The second person needs the address the first one copied.
+- After a server restart every room is gone, as an uploaded file's room is today. A sample's room can no longer be restored from a tab that reconnects. The tab still holds the document, and Download keeps it.
+- `demo:collab` and the shared half of `demo:browser` must be changed to ask for a room first.
+
+Rejected: keeping rooms named by path and adding a `?mode=view` flag. A viewer could remove the flag, which fails D1.
+
+### D7 — A host styles the interface through stable names and CSS variables
+
+Proposed: awaiting operator approval.
+
+- Each part has a stable class name, such as `docxify-toolbar` and `docxify-button`. Base UI's state attributes, such as `data-disabled` and `data-pressed`, are left on the elements.
+- Colours, type, radius and spacing come from CSS custom properties named `--docxify-*`.
+- The package ships one small stylesheet with layout and neutral defaults for those properties, so a host that styles nothing still gets a usable editor.
+- The demo sets the properties from the Mempipe token values, for light and for dark, and adds what the properties cannot express.
+- Icons come from `lucide-react` (ISC). A host changes an icon's size and colour through CSS.
+
+Rejected: a `className` prop or a slot for every part. That is more surface than one host needs. Add it when a host cannot reach a part through the names above.
+
+### D8 — Balloons stay drawn by the page, restyled as cards
+
+Proposed: awaiting operator approval.
+
+The layout already places each balloon at its text, draws its connector and its move arrow, and paginates it. The cards on the canvas are those balloons with a border, a radius, an author mark and a time. So the painter keeps drawing them, with class names and `--docxify-*` properties a host can style.
+
+Rejected: drawing the cards in React beside the pages. It would need a second placement of every balloon, kept in step with the layout.
+
+Consequence for a phone: the canvas shows comments and changes listed under the page. This pipeline does not build that list. On a narrow window, Fit width fits the page and its balloons together, and zoom reaches the text. The list is deferred until the operator asks for it, because it is a second way to show the same items.
+
+### D9 — A person's colour comes from their name
+
+Proposed: awaiting operator approval.
+
+Today the page gives authors colours in the order they first appear in the document, so a new comment can shift everyone's colour. A person's caret colour is a separate random pick.
+
+One function will map a name to a colour from one palette. The balloons, the shading of commented text, the carets and the people list all use it. A colour then depends on nothing but the name.
+
+What it costs:
+
+- Two people can get the same colour. With a palette of eight, that is likely once four or more are present. Their names still tell them apart.
+- Authors no longer get the colours Word would give them in order. The intent asks for stable colours, which Word's order cannot give.
+- A host can pass its own palette.
+
+### D10 — Zoom scales the laid-out pages
+
+Proposed: awaiting operator approval.
+
+The layout is in points and does not depend on the window. Zoom scales the drawn pages and leaves the layout alone, so line breaks and page breaks never change with zoom. Fit width is the zoom at which the page and its balloons span the window.
+
+The page is cut off at 820px today because `.pages` centres its content inside a box that scrolls sideways. Centring will only apply when the content fits.
+
+To check during the build: clicking, selecting and the popups read positions from the drawn pages. Each must be correct at a zoom other than 100%.
+
+### D11 — The toolbar's controls are always present, and say why when they cannot act
+
+Proposed: awaiting operator approval.
+
+- Table commands sit in one Table menu. Outside a table the menu is disabled.
+- While suggesting, the controls the editor refuses are disabled: formatting, styles, lists, links, pictures, tables, fields and form fields.
+- With nothing selected, Bold, Italic and Underline are disabled, because the editor cannot yet format the text typed next.
+- A disabled control's reason is its tooltip, and is also its accessible description.
+- A refusal that still happens, such as typing inside a field result, is a toast over the page.
+
+The editor's own refusals stay. The disabled states are a second, earlier signal, not a replacement.
+
+### D12 — The demo copies the Mempipe token values
+
+Proposed: awaiting operator approval.
+
+The demo's stylesheet states the Mempipe design system's light and dark token values, from `@mempipe/design-system` 0.2.0, and loads Geist and Geist Mono from Fontsource (OFL-1.1). The demo does not depend on the design system's package, so the repository builds without access to it.
+
+What it costs: the values are a copy and can drift. The stylesheet names the version they came from.
+
+## Dependencies added
+
+| Package | License | Where |
+| --- | --- | --- |
+| `react`, `react-dom` | MIT | the editor package, as peer dependencies; the demo |
+| `@base-ui/react` | MIT | the editor package |
+| `lucide-react` | ISC | the editor package |
+| `@fontsource-variable/geist`, `@fontsource-variable/geist-mono` | OFL-1.1 | the demo |
+
+Each is pinned to an exact version at least two weeks old when it is added.
