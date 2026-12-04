@@ -2485,16 +2485,8 @@ impl Working {
             Some(Inline::Char(c)) if named_source.is_none() => c.source_text,
             _ => empty_leaf,
         };
-        let hidden_at = |i: Option<usize>| -> Result<bool, SessionError> {
-            let inline = i.and_then(|i| units.get(i)).map(inline_of).transpose()?;
-            Ok(inline.flatten().is_some_and(|c| is_hidden(&self.base, &c)))
-        };
-        // Word shows text typed at a hidden run's edge and keeps its other
-        // formatting. Text typed between two hidden characters stays hidden.
-        let shown = len == 0
-            && named_source.is_none()
-            && char.as_ref().is_some_and(|c| is_hidden(&self.base, c))
-            && !(hidden_at(at.checked_sub(1))? && hidden_at(Some(at))?);
+        let shown =
+            len == 0 && named_source.is_none() && self.shown_beside(&units, at, char.as_ref())?;
         let (basis, mut format) = if let Some(node) = named_source {
             (Some(node), Format::default())
         } else {
@@ -2630,14 +2622,31 @@ impl Working {
         )? {
             self.remove_inline_control(id)?;
         }
-        self.insert_object_at(start, named, kind)?;
+        self.insert_object_at(start, end - start, named, kind)?;
         self.positions.delete(start + 1, end - start)?;
         Ok(())
+    }
+
+    /// Word shows what is inserted at a hidden run's edge, and keeps its other
+    /// formatting. What is inserted between two hidden characters stays hidden.
+    fn shown_beside(
+        &self,
+        units: &Reading,
+        at: usize,
+        beside: Option<&Inline>,
+    ) -> Result<bool, SessionError> {
+        let hidden_at = |i: Option<usize>| -> Result<bool, SessionError> {
+            let inline = i.and_then(|i| units.get(i)).map(inline_of).transpose()?;
+            Ok(inline.flatten().is_some_and(|c| is_hidden(&self.base, &c)))
+        };
+        Ok(beside.is_some_and(|c| is_hidden(&self.base, c))
+            && !(hidden_at(at.checked_sub(1))? && hidden_at(Some(at))?))
     }
 
     fn insert_object_at(
         &mut self,
         at: usize,
+        len: usize,
         named: Option<InsertionBasis>,
         kind: NewInline,
     ) -> Result<(), SessionError> {
@@ -2684,11 +2693,14 @@ impl Working {
         if let Some((command, reason)) = refused {
             return Err(SessionError::Unsupported { command, reason });
         }
-        let format = if named_source.is_some() {
+        let mut format = if named_source.is_some() {
             Format::default()
         } else {
             inline.as_ref().map_or(Format::default(), Inline::format)
         };
+        if len == 0 && named_source.is_none() && self.shown_beside(&units, at, inline.as_ref())? {
+            format.hidden = Some(false);
+        }
         let link = if named_source.is_some() {
             None
         } else {
