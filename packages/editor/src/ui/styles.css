@@ -36,10 +36,14 @@
 
 .docxify-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  /* One row at every width, so the bar is one height in every mode. Where the tools do not fit, as on a phone, the row scrolls sideways. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* A scrollbar here would add to the bar's height on some systems, and a touch needs none. */
+  scrollbar-width: none;
   align-items: center;
   gap: 2px;
-  row-gap: 6px;
   box-sizing: border-box;
   padding: 6px 12px;
   background: var(--docxify-surface);
@@ -53,6 +57,10 @@
   padding: 0;
   border-inline-width: 0;
   visibility: hidden;
+}
+
+.docxify-toolbar > * {
+  flex: none;
 }
 
 .docxify-spacer {

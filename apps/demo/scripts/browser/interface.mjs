@@ -62,6 +62,27 @@ export async function run(mode, a, b) {
     check(`${mode} at ${width}px the mode switch is in the status bar`, await a.ev(`!!document.querySelector(".docxify-status [data-docxify='mode-view']") && !document.querySelector(".docxify-toolbar [data-docxify='mode-view']")`));
     check(`${mode} at ${width}px a change of mode does not move the page`, places.every(([bar, top, status]) => bar === places[0][0] && top === places[0][1] && status === places[0][2]), places);
   }
+  // On a phone the tools do not fit. They stay one row that scrolls sideways, so the bar is the same height in every mode there too.
+  await a.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  const narrow = [];
+  for (const next of ["edit", "suggest", "view"]) {
+    await a.ev(`docxDemo.setMode("${next}")`);
+    await a.paint();
+    narrow.push(await a.ev(`[barHeight(), pageTop()]`));
+  }
+  await a.ev(`docxDemo.setMode("edit")`);
+  await a.paint();
+  check(`${mode} at 390px a change of mode does not move the page`, narrow.every(([bar, top]) => bar === narrow[0][0] && top === narrow[0][1]), narrow);
+  const reach = await a.ev(`(() => {
+    const bar = document.querySelector(".docxify-toolbar");
+    const hidden = bar.scrollWidth > bar.clientWidth;
+    bar.scrollLeft = bar.scrollWidth;
+    const last = $id("fields").getBoundingClientRect(), box = bar.getBoundingClientRect();
+    const seen = last.left >= box.left && last.right <= box.right;
+    bar.scrollLeft = 0;
+    return [hidden, seen, document.documentElement.scrollWidth <= innerWidth];
+  })()`);
+  check(`${mode} at 390px the tools scroll sideways to the last one, and the page does not`, reach.every(Boolean), reach);
   await a.send("Emulation.clearDeviceMetricsOverride");
   await a.ev(`document.querySelector(".demo-panel") || document.querySelector(".demo-icon").click()`);
   await a.paint();

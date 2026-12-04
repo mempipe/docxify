@@ -1,6 +1,6 @@
 # Editor and demo redesign: decisions
 
-D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build, and the operator approved them on 2026-12-05. D15 is the operator's, given on 2026-12-05.
+D1 to D4 are the operator's, given on 2026-12-04. D5 to D12 are the builder's, and the operator approved them the same day. D13 and D14 came from the build, and the operator approved them on 2026-12-05. D15 and D16 are the operator's, given on 2026-12-05.
 
 No other pipeline has a binding decision. 00004 D1 says tracked changes and comments are drawn as Word draws them, with balloons beside the page. D8 keeps that.
 
@@ -146,6 +146,18 @@ On 2026-12-05 the operator said: "move the mode switch into the status bar".
 - The editing toolbar and the viewing bar are one height, so a change of mode leaves the page where it was.
 
 That holds down to the width where the editing tools themselves no longer fit on one row, about 750px. On a 390px window they take three rows and the viewing bar takes one, so a change of mode still moves the page there. Making the tools one row that scrolls sideways would close that. It is a different choice, and was not taken.
+
+### D16 — The toolbar is one row that scrolls sideways
+
+D15 left the editing tools wrapping where they do not fit. On a 390px window they took three rows and the viewing bar one, so a change of mode still moved the page there.
+
+On 2026-12-05 the operator said: "make the toolbar one row that scrolls sideways on phone".
+
+- The toolbar never wraps. Where the tools fit, nothing changes.
+- Where they do not fit, as on a phone, the row scrolls sideways. It shows no scrollbar, because one would add to the bar's height on some systems.
+- The bar is then one height in every mode at every width, so a change of mode leaves the page where it was on a phone too.
+
+What it costs: on a phone the later tools are out of sight until the row is scrolled. A tool cut off at the edge is the only sign that there are more.
 
 ## Dependencies added
 
