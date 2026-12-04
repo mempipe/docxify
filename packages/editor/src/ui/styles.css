@@ -45,7 +45,8 @@
   align-items: center;
   gap: 2px;
   box-sizing: border-box;
-  padding: 6px 12px;
+  --docxify-toolbar-inset: 12px;
+  padding: 6px var(--docxify-toolbar-inset);
   background: var(--docxify-surface);
   border-bottom: 1px solid var(--docxify-border);
 }
@@ -61,6 +62,31 @@
 
 .docxify-toolbar > * {
   flex: none;
+}
+
+/* An end with tools out of sight fades, so the row never looks complete when it is not. */
+.docxify-toolbar[data-more-start]::before,
+.docxify-toolbar[data-more-end]::after {
+  content: "";
+  position: sticky;
+  z-index: 1;
+  flex: none;
+  align-self: stretch;
+  width: 32px;
+  pointer-events: none;
+}
+
+/* A sticky box stops at the row's padding, and the fade belongs at its very edge. */
+.docxify-toolbar[data-more-start]::before {
+  left: calc(-1 * var(--docxify-toolbar-inset));
+  margin-right: -32px;
+  background: linear-gradient(to left, transparent, var(--docxify-surface) 75%);
+}
+
+.docxify-toolbar[data-more-end]::after {
+  right: calc(-1 * var(--docxify-toolbar-inset));
+  margin-left: -32px;
+  background: linear-gradient(to right, transparent, var(--docxify-surface) 75%);
 }
 
 .docxify-spacer {

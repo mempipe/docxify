@@ -83,6 +83,19 @@ export async function run(mode, a, b) {
     return [hidden, seen, document.documentElement.scrollWidth <= innerWidth];
   })()`);
   check(`${mode} at 390px the tools scroll sideways to the last one, and the page does not`, reach.every(Boolean), reach);
+  // At a width where the last tool lies wholly past the edge, the row still shows that there is more, and a mouse wheel over it reaches the rest.
+  await a.send("Emulation.setDeviceMetricsOverride", { width: 683, height: 844, deviceScaleFactor: 1, mobile: false });
+  await a.paint();
+  const cue = () => a.ev(`(() => { const bar = document.querySelector(".docxify-toolbar"); return [bar.hasAttribute("data-more-start"), bar.hasAttribute("data-more-end"), Math.round(bar.scrollLeft)]; })()`);
+  const start = await cue();
+  check(`${mode} at 683px the toolbar shows that tools lie past its end`, !start[0] && start[1], start);
+  const [wx, wy] = await a.ev(`center(".docxify-toolbar")`);
+  await a.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: wx, y: wy, deltaX: 0, deltaY: 400 });
+  await a.wait("the row to scroll", `document.querySelector(".docxify-toolbar").scrollLeft > 0`).catch(() => {});
+  await a.paint();
+  const end = await cue();
+  check(`${mode} at 683px a mouse wheel over the toolbar reaches the last tools`, end[2] > 0 && end[0] && !end[1] && await a.ev(`$id("fields").getBoundingClientRect().right <= innerWidth`), end);
+  await a.ev(`document.querySelector(".docxify-toolbar").scrollLeft = 0`);
   await a.send("Emulation.clearDeviceMetricsOverride");
   await a.ev(`document.querySelector(".demo-panel") || document.querySelector(".demo-icon").click()`);
   await a.paint();

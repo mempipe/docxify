@@ -188,6 +188,41 @@ function Explained(props: { reason?: string; why: string; children: ReactElement
   );
 }
 
+/**
+ * A row that scrolls sideways with no scrollbar. It marks each end that has
+ * more out of sight, for the stylesheet to show, and lets a mouse wheel, which
+ * only turns down, reach it. `shown` is whatever decides which row is drawn.
+ */
+function useSideways(shown: unknown) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const mark = () => {
+      // The fades are themselves in the row and widen it by a gap each, so an end counts as reached a few pixels early.
+      el.toggleAttribute("data-more-start", el.scrollLeft > 4);
+      el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    };
+    const wheel = (event: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      el.scrollLeft += event.deltaY;
+      event.preventDefault();
+    };
+    const resized = new ResizeObserver(mark);
+    resized.observe(el);
+    el.addEventListener("scroll", mark, { passive: true });
+    // Not passive: the wheel is spent on this row, not passed on to the page.
+    el.addEventListener("wheel", wheel, { passive: false });
+    mark();
+    return () => {
+      resized.disconnect();
+      el.removeEventListener("scroll", mark);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [shown]);
+  return row;
+}
+
 function Toasts() {
   const { toasts } = Toast.useToastManager();
   return (
@@ -407,6 +442,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
   const suggesting = mode === "suggest";
   const off = suggesting ? SUGGESTING : undefined;
   const tableOff = off ?? (shown.inTable ? undefined : UNTABLED);
+  const tools = useSideways(mode === "view");
   const styleGate = useGate(off);
   const tableGate = useGate(tableOff);
   const fieldsGate = useGate(off);
@@ -434,7 +470,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
       {/* The pages' own rules, so a host loads one stylesheet. */}
       <style>{SURFACE_CSS}</style>
       {mode === "view" ? (
-        <div className="docxify-toolbar">
+        <div className="docxify-toolbar" ref={tools}>
           <span className="docxify-badge">
             <Eye aria-hidden />
             View only
@@ -443,7 +479,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
           <span className="docxify-button docxify-strut" aria-hidden />
         </div>
       ) : (
-        <Toolbar.Root className="docxify-toolbar" aria-label="Editing">
+        <Toolbar.Root className="docxify-toolbar" aria-label="Editing" ref={tools}>
           <Tool name="undo" label="Undo" onClick={() => session.undo()}>
             <Undo2 aria-hidden />
           </Tool>

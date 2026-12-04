@@ -157,7 +157,7 @@ On 2026-12-05 the operator said: "make the toolbar one row that scrolls sideways
 - Where they do not fit, as on a phone, the row scrolls sideways. It shows no scrollbar, because one would add to the bar's height on some systems.
 - The bar is then one height in every mode at every width, so a change of mode leaves the page where it was on a phone too.
 
-What it costs: on a phone the later tools are out of sight until the row is scrolled. A tool cut off at the edge is the only sign that there are more.
+What it costs: where the tools do not fit, the later ones are out of sight until the row is scrolled. An end with tools out of sight fades, so the row never looks complete when it is not. A touch scrolls it, and so does a mouse wheel over it.
 
 ## Dependencies added
 
