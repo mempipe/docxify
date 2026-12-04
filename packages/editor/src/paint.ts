@@ -386,14 +386,26 @@ export class Painter {
     const edge = (side: "top" | "bottom" | "left" | "right", border: Border | undefined) => {
       if (!border || border.style === "nil" || border.style === "none") return;
       const style = BORDER[border.style] ?? "solid";
-      const width = Math.max(0.25, border.size_eighths / 8) * (style === "double" ? 3 : 1);
+      const size = Math.max(0.25, border.size_eighths / 8);
       const color = hex(border.color, "#000");
-      const half = width / 2;
       const horizontal = side === "top" || side === "bottom";
       const at = side === "top" ? f.y : side === "bottom" ? f.y + f.height : side === "left" ? f.x : f.x + f.width;
+      if (style === "double") {
+        // Word draws a line, a gap and a line, each the border's width. A
+        // browser's own double border shows one line below 3 pixels, so each
+        // part is drawn here. Each is at least a pixel, 0.75pt, as Chrome
+        // draws a thinner single border.
+        const part = Math.max(size, 0.75);
+        const css = horizontal
+          ? `left:${f.x - 1.5 * part}pt;top:${at - 1.5 * part}pt;width:${f.width + 3 * part}pt;height:${part}pt;border-top:${part}pt solid ${color};border-bottom:${part}pt solid ${color}`
+          : `left:${at - 1.5 * part}pt;top:${f.y - 1.5 * part}pt;height:${f.height + 3 * part}pt;width:${part}pt;border-left:${part}pt solid ${color};border-right:${part}pt solid ${color}`;
+        out.push(el("edge", css));
+        return;
+      }
+      const half = size / 2;
       const css = horizontal
-        ? `left:${f.x - half}pt;top:${at - half}pt;width:${f.width + width}pt;border-top:${width}pt ${style} ${color}`
-        : `left:${at - half}pt;top:${f.y - half}pt;height:${f.height + width}pt;border-left:${width}pt ${style} ${color}`;
+        ? `left:${f.x - half}pt;top:${at - half}pt;width:${f.width + size}pt;border-top:${size}pt ${style} ${color}`
+        : `left:${at - half}pt;top:${f.y - half}pt;height:${f.height + size}pt;border-left:${size}pt ${style} ${color}`;
       out.push(el("edge", css));
     };
     edge("top", f.borders.top);
