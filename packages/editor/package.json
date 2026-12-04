@@ -12,7 +12,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test src/layout.test.ts src/editor.test.ts",
+    "test": "node --test src/layout.test.ts src/editor.test.ts src/session.test.ts",
     "types": "node src/generate-types.mjs --check"
   },
   "dependencies": {

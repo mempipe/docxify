@@ -516,6 +516,12 @@ export interface Session {
   readonly events: EditorEvents;
   /** Who changes are tracked as, or null while Track Changes is off. */
   tracking: string | null;
+  /**
+   * While true nothing changes the document: `apply` throws, and `undo` and
+   * `redo` return false. Every edit goes through those three, so no input
+   * path needs its own check.
+   */
+  viewOnly: boolean;
   inspectNode(node: NodeId): InspectNode;
   inspectChildren(parent: NodeId, start: number, end: number): InspectNode[];
   settings(): Settings;
@@ -1338,6 +1344,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         ...(options.plugins ?? []),
       ],
     }),
+    editable: () => !session.viewOnly,
+    // A view that is not editable takes focus only with a tab index, and it needs focus for copy to reach it.
+    attributes: { tabindex: "0" },
     handleKeyDown(view, event) {
       const forward = event.key === "Delete";
       if (!forward && event.key !== "Backspace") return false;

@@ -271,6 +271,18 @@ export class Surface {
     }
   }
 
+  get viewOnly(): boolean {
+    return this.session.viewOnly;
+  }
+
+  /** Stops or allows every change to the document. Selecting, copying and following links work either way. */
+  set viewOnly(on: boolean) {
+    this.session.viewOnly = on;
+    // A view reads `editable` again only when its props are set.
+    for (const { view } of this.stories) view.setProps({});
+    this.schedule();
+  }
+
   destroy() {
     this.ready = false;
     for (const { view } of this.stories) view.destroy();
@@ -766,7 +778,7 @@ export class Surface {
     const selection = empty ? [] : this.ranges(this.active, from, to);
     const carets: Caret[] = [];
     const local = this.caret(this.active, head);
-    if (local && empty && view.hasFocus()) carets.push(local);
+    if (local && empty && view.hasFocus() && !this.session.viewOnly) carets.push(local);
     for (const [key, list] of this.remote) {
       const story = this.story(key);
       for (const { at, anchor, name, color } of list) {
@@ -856,7 +868,7 @@ export class Surface {
     if (!event.shiftKey) {
       const hits = document.elementsFromPoint(event.clientX, event.clientY);
       const clicked = hits.find((e): e is HTMLElement => e instanceof HTMLElement && !!e.dataset.control);
-      if (clicked && this.onControl) {
+      if (clicked && this.onControl && !this.session.viewOnly) {
         const control = this.control(clicked.dataset.control as NodeId);
         if (control && !typedIn(control)) return this.onControl(control, clicked.getBoundingClientRect());
       }
@@ -872,13 +884,16 @@ export class Surface {
     const story = this.active;
     const target = this.hit(at.page, at.x, at.y, story);
     if (!target) return;
-    if (mac ? event.metaKey : event.ctrlKey) {
+    // A viewer has no caret to place in a link, and a phone has no modifier key.
+    if (this.session.viewOnly || (mac ? event.metaKey : event.ctrlKey)) {
       const link = linkAround(story.view.state.doc.resolve(target.pos));
       if (link) return this.onFollow?.(link.href);
     }
     this.page = at.page;
     this.goal = null;
     story.view.focus();
+    // ProseMirror focuses only a view that is editable, and a viewer's copy needs the focus.
+    if (this.session.viewOnly) story.view.dom.focus({ preventScroll: true });
     const { doc } = story.view.state;
     if (event.detail === 2) {
       const [from, to] = this.word(doc, target.pos);

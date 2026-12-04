@@ -32,6 +32,8 @@ export const SEEDER = 1;
 
 const LOCAL = Symbol("replica");
 
+export const VIEW_ONLY = "This document is view only";
+
 export interface User {
   name: string;
   color: string;
@@ -57,6 +59,7 @@ interface Link {
 export class ReplicaSession implements Session {
   readonly events: EditorEvents;
   tracking: string | null = null;
+  viewOnly = false;
   readonly replica: DocxShared;
   touched?: (stories: NodeId[] | "all") => void;
   /** Absent while one person edits alone. */
@@ -93,6 +96,7 @@ export class ReplicaSession implements Session {
   resolve = (token: string) => this.replica.resolve(token);
 
   apply(commands: Command[], media?: Uint8Array) {
+    if (this.viewOnly) throw new Error(VIEW_ONLY);
     this.send(() => {
       this.replica.apply(commands, media);
       return true;
@@ -103,8 +107,8 @@ export class ReplicaSession implements Session {
     this.refresh(editor, select);
   }
 
-  undo = () => this.step(() => this.replica.undo());
-  redo = () => this.step(() => this.replica.redo());
+  undo = () => !this.viewOnly && this.step(() => this.replica.undo());
+  redo = () => !this.viewOnly && this.step(() => this.replica.redo());
 
   attach(editor: Editor) {
     this.editors.push(editor);
