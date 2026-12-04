@@ -440,6 +440,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
             View only
           </span>
           <span className="docxify-hint">You can select and copy. Links open in a new tab.</span>
+          <span className="docxify-button docxify-strut" aria-hidden />
         </div>
       ) : (
         <Toolbar.Root className="docxify-toolbar" aria-label="Editing">
@@ -576,7 +577,11 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
           Page {page.at} of {page.of}
         </span>
         {mode === "edit" && <span className="docxify-hint">Double-click a header or footer to edit it</span>}
-        {suggesting && <span className="docxify-hint">Typing and deleting are recorded as {user.name}.</span>}
+        {suggesting && (
+          <span className="docxify-hint" title={`Typing and deleting are recorded as ${user.name}.`}>
+            Typing and deleting are recorded as {user.name}.
+          </span>
+        )}
         <span className="docxify-spacer" />
         {/* The switch is here, not in the toolbar, so each mode's toolbar is one height and a change of mode leaves the page where it was. */}
         {!locked && modes}

@@ -58,7 +58,7 @@ Run on 2026-12-04 at the commit that rebuilt the demo. The machine was busy with
 | The demo's header, samples, Open, Download, people, alone or shared | `interface.mjs`, `editing.mjs`, `style.mjs` | Pass |
 | The root address is not a shared room | `collab-check.ts` | Passes |
 | Looks as the canvas does, light and dark | Screenshots from headless Chrome at 1440px in both themes, beside the canvas | Close, with the departures in D13. The operator confirms |
-| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,356 checks |
+| Everything still works | `moon check --all`, `node scripts/check-browser.mjs` | All 21 tasks pass. All 23 browser features pass, 2,360 checks |
 
 Not checked:
 
@@ -81,6 +81,7 @@ Each is covered by a check that was seen failing without the fix.
 - **Every disabled control explains itself the same way.** The style list and the Table and Fields menus stay focusable and give their reason as a tooltip and a description, as the buttons do.
 - **The component carries the pages' rules,** so a host loads one stylesheet.
 - **The mode switch is in the status bar (D15).** A change of mode no longer moves the page at 1440px or 820px. `interface.mjs` measures the toolbar and the page's top in each mode. At 390px the editing tools still wrap and the page still moves.
+- **The status bar stays one row, and the chosen mode is plain to see.** A long name in the suggesting sentence is cut short with an ellipsis instead of wrapping the bar. The chosen mode has its own ink and a line under it. The viewing bar takes its height from the button size, so a host that changes that size keeps the bars equal. `interface.mjs` checks all three, with a long name and a larger button.
 - Smaller: the style list shows the default style before the first caret, the header of a shared document says its edits reach the room, and a narrow editor drops its hint sentences.
 
 ## What the browser checks changed

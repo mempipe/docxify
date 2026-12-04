@@ -47,16 +47,20 @@ export async function run(mode, a, b) {
     check(`${mode} at ${width}px the Table menu is on in a cell`, !inside[1], inside);
     check(`${mode} at ${width}px the toolbar keeps its height`, outside[0] === inside[0] && outside[0] > 0, [outside[0], inside[0]]);
     // The mode switch is in the status bar, so each mode's toolbar is one height and a change of mode leaves the page where it was.
+    // A long name is in the status bar's sentence while suggesting, and must not make the bar taller. A host's own button size must not make one mode's toolbar taller either.
+    await a.ev(`author("Alexandra Montgomery-Fitzgerald"); document.head.append(Object.assign(document.createElement("style"), { id: "taller", textContent: ".docxify-toolbar .docxify-button,.docxify-select{height:38px}" }))`);
     const places = [];
     for (const next of ["edit", "suggest", "view"]) {
       await a.ev(`docxDemo.setMode("${next}")`);
       await a.paint();
-      places.push(await a.ev(`[barHeight(), pageTop()]`));
+      places.push(await a.ev(`[barHeight(), pageTop(), document.querySelector(".docxify-status").getBoundingClientRect().height]`));
     }
-    await a.ev(`docxDemo.setMode("edit")`);
+    const chosen = await a.ev(`docxDemo.setMode("suggest"), ["mode-suggest", "mode-edit"].map((name) => { const c = getComputedStyle($id(name)); return c.color + " " + c.boxShadow; })`);
+    await a.ev(`docxDemo.setMode("edit"); document.getElementById("taller").remove()`);
     await a.paint();
+    check(`${mode} at ${width}px the chosen mode looks different from the others`, chosen[0] !== chosen[1], chosen);
     check(`${mode} at ${width}px the mode switch is in the status bar`, await a.ev(`!!document.querySelector(".docxify-status [data-docxify='mode-view']") && !document.querySelector(".docxify-toolbar [data-docxify='mode-view']")`));
-    check(`${mode} at ${width}px a change of mode does not move the page`, places.every(([bar, top]) => bar === places[0][0] && top === places[0][1]), places);
+    check(`${mode} at ${width}px a change of mode does not move the page`, places.every(([bar, top, status]) => bar === places[0][0] && top === places[0][1] && status === places[0][2]), places);
   }
   await a.send("Emulation.clearDeviceMetricsOverride");
   await a.ev(`document.querySelector(".demo-panel") || document.querySelector(".demo-icon").click()`);
