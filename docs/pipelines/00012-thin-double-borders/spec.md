@@ -4,8 +4,6 @@ Word 16.115 for Mac saved `fixtures/generated/table-styles.docx`, `table-layout.
 
 ### D1 — The page draws a double border's two lines itself, in whole pixels
 
-Proposed: awaiting operator approval.
-
 A double border is a line, a gap and a line, and the three parts are equal. Each is the border's stated width, which Word rounds to its own steps. Word drew these:
 
 | Border | Each part in Word's PDF | Each part at 96 dpi |
@@ -36,13 +34,18 @@ Limits:
 
 ### D2 — How wide a double border is, and why cell content does not move
 
-Proposed: awaiting operator approval.
-
 The proposed outcome says:
 
 > The total width of a double border matches Word's, so the cell's content does not move.
 
-The whole border is three parts, each the stated width rounded to whole pixels. Word does not round the stated width: its parts look like the stated width floored to steps of 0.24pt. So the two can differ by a pixel per part. Each part matched Word's part rounded to the nearest pixel at 4, 8, 10, 11, 12 and 16 eighths. At 9 eighths, Word drew 0.96pt parts, 1 pixel each, and the page draws 2 pixels. Word gave 1.68pt parts for 15 eighths and 2.4pt for 21, so the page's parts are a pixel wider there too. The difference is at most a pixel per part. The thinnest doubles cannot match more closely: two lines and a gap need at least 3 pixels. Word's whole 4-eighth double is 1.44pt, 1.92 pixels at 96 dpi. The page draws it 3 pixels wide, 2.25pt. Before this change, it drew 2 pixels, 1.5pt, as one line. Where the two outcomes conflict, this decision chooses two visible lines.
+The width matches Word's behavior. Word draws three equal parts, each the border's stated width, and the page does the same in whole pixels. The operator accepted this as meeting the outcome on 2026-12-04.
+
+The pixel counts can differ from Word's:
+
+- Word's parts look like the stated width floored to steps of 0.24pt, while the page rounds the stated width.
+- At 4, 8, 10, 11, 12 and 16 eighths, the page's parts are as many whole pixels as Word's parts at 96 dpi, rounded.
+- At 9 eighths, Word drew 0.96pt parts, 1 pixel each, and the page draws 2 pixels. Word gave 1.68pt parts for 15 eighths and 2.4pt for 21, so the page's parts are a pixel wider there too.
+- The thinnest doubles are wider than Word's, because two lines and a gap need at least 3 pixels. Word's whole 4-eighth double is 1.44pt, 1.92 pixels at 96 dpi. The page draws it 3 pixels wide, 2.25pt. Before this change, it drew 2 pixels, 1.5pt, as one line.
 
 Cell content does not move. The layout does not read border widths, so drawing the border wider or narrower moves nothing in the cell.
 
