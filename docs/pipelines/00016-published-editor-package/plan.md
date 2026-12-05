@@ -4,11 +4,10 @@
 - Done: the manifest is ready to publish (D1): version `0.1.0`, `license`, `repository`, `files`, `publishConfig`, and no `private`. The build copies `LICENSE.md` beside the package.
 - Done: `.github/workflows/publish-editor.yml` and `packages/editor/publish.sh` (D2).
 - Done: the package's README says how to install it, what a host serves, and how to publish.
-- To do, by the operator, after this merges:
-  1. Create the `@mempipe` organization on npm if it does not exist.
-  2. From a clean checkout of `main`, run `npm login`, then `packages/editor/publish.sh`. This publishes `0.1.0`.
-  3. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, organization `mempipe`, repository `docxify`, workflow `publish-editor.yml`.
-  4. After the workflow's first publish, set the package to disallow tokens.
+- Done, by the operator: `0.1.0` published by hand on 2026-12-05 with `publish.sh`, from `dbbdf0d` on this branch, before merge. Its checksum matches the dry run, `02b4d8eb72be5649bb628d304f42dbb2876fa194`.
+- To do, by the operator:
+  1. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, organization `mempipe`, repository `docxify`, workflow `publish-editor.yml`.
+  2. After the workflow's first publish, set the package to disallow tokens.
 - To do, after the first publish: install the published version in Mempipe's app and check a document opens with `fonts` set.
 
 ## Verification
@@ -20,10 +19,11 @@ Verified by command:
 - `moon run demo:build demo:test demo:browser`: the demo builds against the changed package, its tests pass, and the browser check passes with the default font address.
 - `moon check --all`: 21 tasks pass, the crates' included.
 - `pnpm pack` in `packages/editor`: the packed file holds 50 files, 4.4 MB installed: `dist/`, `LICENSE.md`, `README.md` and `package.json`. It holds `dist/pkg/docx_engine_wasm_bg.wasm` and `dist/ui/styles.css`, and no source or test file.
-- Installed from the packed file into an empty project outside this repository, with npm. A Node program there imported `engine`, `collab` and `fonts` by the package's name, loaded the WebAssembly module from the package, opened a DOCX view-only and read its 18 paragraphs.
+- `packages/editor/publish.sh --dry-run`: the checks pass, `0.1.0` is not on npm, and npm would publish the 50 files above.
+- `0.1.0` installed from npm into an empty project outside this repository, with npm: 29 packages. A Node program there imported `engine`, `collab` and `fonts` by the package's name, loaded the WebAssembly module from the package, opened `fixtures/real-world/opc-RP001-Tracked-Revisions-01.docx` view-only, read its 28 paragraphs, and had an edit refused with "This document is view only".
 
 Not yet verified:
 
-- The publish itself. `publish.sh` has not been run, since it needs the operator's token. Its check for an existing version and pnpm's own checks were not exercised against the registry.
+- The workflow. It cannot run until it is on `main`, and it has not published a version yet.
 - A page that sets `fonts`. See the spec's deferred list.
 - The package under a bundler other than the demo's esbuild. Mempipe's app builds with Next.js.
