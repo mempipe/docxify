@@ -199,7 +199,7 @@ export class Surface {
   readonly root: HTMLElement;
   private readonly input: HTMLElement;
   private readonly measurer = new CanvasMeasurer();
-  private readonly fonts = new FontResolver(installed());
+  private readonly fonts: FontResolver;
   private readonly blocks = new Blocks((family) => this.fonts.resolve(family));
   private readonly paginator = new Paginator(this.measurer);
   private readonly painter: Painter;
@@ -239,7 +239,8 @@ export class Surface {
   /** The x a run of Up and Down keys keeps to, and the position it last put the caret at. */
   private goal: { x: number; at: number } | null = null;
 
-  private constructor(source: Source) {
+  private constructor(source: Source, fonts: string | undefined) {
+    this.fonts = new FontResolver(installed(), fonts);
     this.source = source;
     this.inspection = source.inspect();
     this.root = document.createElement("div");
@@ -253,9 +254,18 @@ export class Surface {
     });
   }
 
-  /** Opens a document's stories for editing through `session`, and draws them once the fonts are ready. */
-  static async open(source: Source, session: Session, warn: (message: string) => void): Promise<Surface> {
-    const surface = new Surface(source);
+  /**
+   * Opens a document's stories for editing through `session`, and draws them
+   * once the fonts are ready. `options.fonts` is the address the Fontsource
+   * packages are served under, when it is not the default under the page.
+   */
+  static async open(
+    source: Source,
+    session: Session,
+    warn: (message: string) => void,
+    options: { fonts?: string } = {},
+  ): Promise<Surface> {
+    const surface = new Surface(source, options.fonts);
     try {
       surface.edit(session);
       // Building blocks resolves every font used by the current stories without measuring text.

@@ -2,7 +2,13 @@
 
 The browser editor for DOCX, as a package. It wraps the engine's WebAssembly module, lays a document out on pages as Word does, and lets people edit on the pages, alone or together.
 
-It is not published to a registry. `apps/demo` is its only user, and the [demo's README](../../apps/demo/README.md) says what the editor does.
+It is published to npm:
+
+```bash
+npm install @mempipe/docxify-editor
+```
+
+The published package holds the built modules, their types, the stylesheet and the WebAssembly module, so a host needs no Rust toolchain. The [demo's README](../../apps/demo/README.md) says what the editor does.
 
 ## The React component
 
@@ -33,6 +39,7 @@ const session = alone(engine, bytes, { refused() {} }, () => {});
 | `onFollowLink` | Called in place of opening a followed link in a new tab |
 | `onNotice` | Called with everything the editor says in a toast, such as why it refused an edit |
 | `onSurface`, `onError` | The pages are ready or gone, or the document could not be shown |
+| `fonts` | The address the fonts are served under, when it is not the default. See [What a host provides](#what-a-host-provides) |
 
 ### View-only
 
@@ -87,9 +94,19 @@ Some modules run with no page. The demo's Node programs use `engine`, `collab`, 
 ## What a host provides
 
 - **The WebAssembly module.** In a browser, `loadDocxEngine()` fetches `docx_engine_wasm_bg.wasm` from beside the script that holds the engine's code. A bundler must put the file there, or the host passes its URL. In Node, pass the bytes. The package exports the file as `@mempipe/docxify-editor/docx_engine_wasm_bg.wasm`.
-- **The fonts.** `fonts` loads its stylesheets from `./node_modules/@fontsource/<family>/` under the page's address. The page must serve the five Fontsource packages there: `arimo`, `caladea`, `carlito`, `cousine` and `tinos`.
+- **The fonts.** The host serves five Fontsource packages, each directory as it is: `arimo`, `caladea`, `carlito`, `cousine` and `tinos`. By default `fonts` loads their stylesheets from `./node_modules/@fontsource/<family>/` under the page's address. A host whose pages are not at one address serves them elsewhere and passes that address as `DocxEditor`'s `fonts` prop, or as `options.fonts` to `Surface.open`: with `fonts="/fonts/"`, Carlito's regular face is fetched from `/fonts/carlito/400.css`.
 - **React.** `react` and `react-dom`, 18 or 19, are peer dependencies of the `react` module. The other modules do not need them.
 - **A bundler, or an import map.** The modules import ProseMirror, Yjs and the Hocuspocus provider by package name. An import map needs an entry for every bare name those packages import in turn, each pointing at its browser build. That includes every `lib0` subpath, such as `lib0/encoding`, and the provider's own dependencies. The prototype bundled Yjs and the provider to avoid listing theirs.
+
+## Publishing
+
+The operator publishes the version in `package.json`, from a clean checkout of `main`:
+
+```bash
+NPM_TOKEN=<token> packages/editor/publish.sh
+```
+
+The script stops if that version is already on npm, builds, runs the package's checks, and publishes. Raise the version first: below `1.0.0`, a change that breaks a host raises the second number. [Pipeline 00016](../../docs/pipelines/00016-published-editor-package/spec.md) records what ships and why.
 
 ## Building and checking
 

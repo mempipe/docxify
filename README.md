@@ -44,7 +44,7 @@ It is written to `target/wasm32-unknown-unknown/wasm/docx_engine_wasm.wasm`. To 
 
 ## The editor
 
-`packages/editor` is the browser editor, as the package `@mempipe/docxify-editor`. It wraps the WebAssembly module, lays a DOCX out on pages as Word does, and lets people edit on the pages, alone or with others. It is not published to a registry. The [package's README](packages/editor/README.md) lists its modules and what a host page must provide. [Parity with Word](docs/parity.md) tracks what docxify can do against Word for Mac and Docxodus.
+`packages/editor` is the browser editor, as the package `@mempipe/docxify-editor`. It wraps the WebAssembly module, lays a DOCX out on pages as Word does, and lets people edit on the pages, alone or with others. It is published to npm under that name. The [package's README](packages/editor/README.md) lists its modules and what a host page must provide. [Parity with Word](docs/parity.md) tracks what docxify can do against Word for Mac and Docxodus.
 
 ## The demo
 

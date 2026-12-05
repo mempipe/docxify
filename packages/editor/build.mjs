@@ -27,6 +27,8 @@ run(join(here, "node_modules/.bin/tsc"), ["--project", join(here, "tsconfig.json
 // The compiled modules import ./pkg/ as the sources do.
 cpSync(join(here, "src/pkg"), join(here, "dist/pkg"), { recursive: true });
 cpSync(join(here, "src/ui/styles.css"), join(here, "dist/ui/styles.css"));
+// The published package carries the repository's license beside its files.
+cpSync(join(root, "LICENSE.md"), join(here, "LICENSE.md"));
 
 const size = (path) => {
   const bytes = readFileSync(path);
