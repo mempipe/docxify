@@ -117,7 +117,7 @@ The server enforces the difference. It makes a connection without the room's key
 | Pictures | Inline and anchored, with text wrapped around them or not, in front of or behind the text: PNG, JPEG, GIF, BMP, WebP and SVG |
 | Notes | Footnotes at the foot of the page that refers to them, endnotes after the body |
 | Tracked changes | Insertions and moved text on the line; deletions, moves and formatting changes in balloons beside the page, as Word shows them; change bars |
-| Comments | In balloons beside the page, with the text they cover shaded and each reply in the balloon of the comment it answers |
+| Comments | In balloons beside the page, with the text they cover shaded, an inline picture they cover outlined, and each reply in the balloon of the comment it answers |
 
 A click on a balloon puts the caret at its change, and a move's arrow goes to the move's other end.
 
@@ -139,5 +139,5 @@ The others run on request:
 
 - `moon run demo:browser` edits in the built demo in headless Chrome, a feature at a time, alone and in two shared tabs. It needs Google Chrome at its usual place on a Mac, and takes about a minute. `node scripts/check-browser.mjs range table` runs only the features named.
 - `scripts/check-with-python-docx.sh` edits every fixture and reads the result with python-docx. It needs uv.
-- To compare the layout with Word, run `node scripts/compare-with-word.mjs`. It needs Microsoft Word, Google Chrome and poppler (`pdftotext`, `pdfinfo`), and a built demo. The first run makes Word ask for access to `target/word-compare`. Choose that folder in Word's "Grant File Access" dialog, then run it again. It exits non-zero when a fixture falls outside the tolerance: the same page count as Word, and 95% of lines broken the same way.
+- To compare the layout with Word, run `node scripts/compare-with-word.mjs`. It needs Microsoft Word, Google Chrome and poppler (`pdftotext`, `pdfinfo`), and a built demo. It opens each fixture in Word without asking for access to the file. It exits non-zero when a fixture falls outside the tolerance: the same page count as Word, and 95% of lines broken the same way.
 - `node scripts/bench-editor.mjs` times the editor in headless Chrome. Its header says how to make the large documents it reads.

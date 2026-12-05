@@ -126,7 +126,7 @@ export class Painter {
     this.colorRule.textContent = [
       ...[...markup.colors].map(([author, color]) => `.pages [data-author="${CSS.escape(author)}"]{--author:${color}}`),
       ...[...markup.comments].map(
-        ([id, color]) => `.pages [data-comments~="${CSS.escape(id)}"]{background:color-mix(in srgb, ${color} 18%, transparent)}`,
+        ([id, color]) => `.pages [data-comments~="${CSS.escape(id)}"]{--comment:${color};background:color-mix(in srgb, ${color} 18%, transparent)}`,
       ),
     ].join("\n");
     while (this.views.length > pages.length) {
@@ -321,7 +321,9 @@ export class Painter {
     const inline = piece.inline;
     if (inline?.kind === "box") {
       const top = line.ascent - inline.height;
-      return this.picture(inline.image, `left:${piece.x}pt;top:${top}pt;width:${inline.width}pt;height:${inline.height}pt`);
+      const drawn = this.picture(inline.image, `left:${piece.x}pt;top:${top}pt;width:${inline.width}pt;height:${inline.height}pt`);
+      if (piece.style.comments?.length) drawn.dataset.comments = piece.style.comments.join(" ");
+      return drawn;
     }
     if (inline?.kind === "tab") return piece.leader ? this.text(piece.leader, piece.x, line, piece.style) : null;
     if (!piece.text) return null;
@@ -434,6 +436,7 @@ export const PAINT_CSS = `
 .pages .connector>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
 .pages img,.pages .picture,.pages .cell,.pages .edge{position:absolute}
 .pages .edge{width:0;height:0;box-sizing:content-box}
+.pages img[data-comments],.pages .picture[data-comments]{outline:2pt solid var(--comment);outline-offset:-2pt}
 .pages .picture.missing{box-sizing:border-box;border:1px dashed #999;background:#f4f4f4;color:#666;font:9pt sans-serif;overflow:hidden;padding:2pt}
 .pages .change{position:absolute;width:0;border-left:1pt solid #444}
 .pages .selection{position:absolute;background:rgba(51,132,255,.28)}

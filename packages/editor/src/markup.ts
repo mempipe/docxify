@@ -28,7 +28,7 @@ export const MOVE_COLOR = "#3a6139";
 
 export interface Balloon {
   color: string;
-  /** Where its connector starts on the page: after what it describes, at the top of its line. */
+  /** Where its connector starts on the page: after what it describes, at the top of its line, or at a picture's own top. */
   anchor: { x: number; y: number };
   top: number;
   height: number;
@@ -65,7 +65,10 @@ type Kind = "deleted" | "moveFrom" | "moveTo" | "formatted" | "comment";
 interface Found {
   page: number;
   x: number;
+  /** The top of its line, which its balloon starts beside. */
   y: number;
+  /** Where a connector meets it: the top of its line, or a picture's own top, which line spacing can leave lower. */
+  tip: number;
   story: NodeId | null;
   from: number;
   to: number;
@@ -175,10 +178,12 @@ function shows(p: Paragraph): boolean {
 function found(page: number, f: Extract<Fragment, { kind: "line" }>, piece: Piece): Found {
   const start = f.paragraph.start;
   const span = piece.span;
+  const picture = piece.inline?.kind === "box" ? piece.inline.height : null;
   return {
     page,
     x: f.x + piece.x,
     y: f.y,
+    tip: picture === null ? f.y : f.y + f.line.ascent - picture,
     story: start === null ? null : f.story,
     from: start === null || !span ? -1 : start + span.from,
     to: start === null || !span ? -1 : start + span.to,
@@ -223,7 +228,10 @@ export function markup(
       for (const piece of f.line.pieces) {
         const { inline, style: s } = piece;
         const mark = !inline && !!piece.span && f.paragraph.markRevision?.change === "del";
-        if (inline?.kind !== "anchor" && !mark && !(inline?.kind === "text" && (s.revision || s.formatted || s.comments))) continue;
+        const worded = inline?.kind === "text";
+        // A comment's range can hold a picture and no text, so a picture is looked at for comments as text is.
+        const pictured = inline?.kind === "box" && !!s.comments;
+        if (inline?.kind !== "anchor" && !mark && !pictured && !(worded && (s.revision || s.formatted || s.comments))) continue;
         const at = found(index, f, piece);
         if (inline?.kind === "anchor") {
           const { revision, inlines } = inline.removed;
@@ -232,9 +240,9 @@ export function markup(
           add(at, "deleted", f.paragraph.markRevision!.author, "¶");
         } else {
           const { revision, formatted } = s;
-          if (revision) met(revision.author);
-          if (revision?.change === "moveTo") add(at, "moveTo", revision.author, "", revision, revision.move);
-          if (formatted) {
+          if (worded && revision) met(revision.author);
+          if (worded && revision?.change === "moveTo") add(at, "moveTo", revision.author, "", revision, revision.move);
+          if (worded && formatted) {
             const description = describe(formatted.before, formatted.after);
             add(at, "formatted", formatted.by.author, description, `${formatted.by.author}\n${description}`);
           }
@@ -254,7 +262,7 @@ export function markup(
   for (const [id, comment] of comments) {
     met(comment.author);
     if (threaded(comment)) continue;
-    items.push(covered.get(id) ?? { kind: "comment", author: comment.author, page: 0, x: 0, y: 0, story: null, from: -1, to: -1, body: id });
+    items.push(covered.get(id) ?? { kind: "comment", author: comment.author, page: 0, x: 0, y: 0, tip: 0, story: null, from: -1, to: -1, body: id });
   }
 
   const colors = new Map(authors.map((a) => [a, authorColor(a, palette)]));
@@ -328,8 +336,8 @@ export function markup(
     const partner = moved ? items.find((i) => i.kind !== item.kind && i.move === item.move && i.story === item.story) : undefined;
     return {
       color: moved ? MOVE_COLOR : colors.get(item.author ?? "")!,
-      anchor: { x: item.x, y: item.y },
-      top: 0,
+      anchor: { x: item.x, y: item.tip },
+      top: item.y,
       height: y + PADDING + (item.kind === "comment" ? REPLY_HEIGHT : 0),
       point: first.y + first.line.height / 2,
       lines,
@@ -344,9 +352,9 @@ export function markup(
   const out: Balloon[][] = pages.map(() => []);
   for (const item of items) out[item.page].push(balloon(item));
   out.forEach((balloons, index) => {
-    balloons.sort((a, b) => a.anchor.y - b.anchor.y || a.anchor.x - b.anchor.x);
+    balloons.sort((a, b) => a.top - b.top || a.anchor.x - b.anchor.x);
     const tops = place(
-      balloons.map((b) => ({ top: b.anchor.y, height: b.height })),
+      balloons.map((b) => ({ top: b.top, height: b.height })),
       pages[index].height,
     );
     balloons.forEach((b, i) => (b.top = tops[i]));

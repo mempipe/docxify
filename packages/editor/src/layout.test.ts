@@ -399,6 +399,108 @@ test("text flows down one column and then the next", () => {
   assert.deepEqual(x, [0, 0, 0, 0, 0, 70, 70, 70]);
 });
 
+/** An inline picture `height` points tall, at position `at` of its paragraph. */
+const picture = (height: number, at = 0, extra: Partial<TextStyle> = {}): Inline => ({
+  kind: "box",
+  width: 20,
+  height,
+  image: {},
+  style: { ...style, ...extra },
+  source: { at, atom: true },
+});
+
+test("line spacing adds to a picture's line by the font's height, not the picture's, as Word does", () => {
+  // The font's line is 12pt: 9.6 above the baseline and 2.4 below.
+  const spaced = (line: number, content: Inline[]) => lines(para("", { spacing: { ...PROPS.spacing, line } }, { inlines: content }), 300)[0];
+  const alone = [picture(40)];
+  // A picture alone on its line is the line: the paragraph mark below the baseline adds nothing.
+  assert.equal(spaced(240, alone).height, 40);
+  assert.equal(spaced(276, alone).height, 40 + 0.15 * 12);
+  assert.equal(spaced(480, alone).height, 40 + 12);
+  assert.equal(spaced(192, alone).height, 40 - 0.2 * 12);
+  // Among text, the picture sits on the baseline and the text's descent is below it.
+  const among = [...inlines("a"), picture(40, 1)];
+  assert.equal(spaced(240, among).height, 40 + 2.4);
+  assert.equal(spaced(480, among).height, 40 + 2.4 + 12);
+  // A picture shorter than the text changes nothing, and neither does any of this for text alone.
+  assert.equal(spaced(480, [...inlines("a"), picture(5, 1)]).height, 24);
+  assert.equal(spaced(480, inlines("a")).height, 24);
+});
+
+test("what a line holds sits where Word puts it under each line rule", () => {
+  // The font's line is 12pt: 9.6 above the baseline and 2.4 below.
+  const line = (spacing: Partial<EffectiveParagraph["spacing"]>, content: Inline[]) => {
+    const { ascent, height } = lines(para("", { spacing: { ...PROPS.spacing, ...spacing } }, { inlines: content }), 300)[0];
+    return [ascent, height].map((n) => Number(n.toFixed(6)));
+  };
+  const text = inlines("a");
+  const alone = [picture(40)];
+  // The room a multiple adds goes below, so the text and the picture stay at the top of the line.
+  assert.deepEqual(line({ line: 480 }, text), [9.6, 24]);
+  assert.deepEqual(line({ line: 276 }, text), [9.6, 13.8]);
+  assert.deepEqual(line({ line: 480 }, alone), [40, 52]);
+  assert.deepEqual(line({ line: 480 }, [...text, picture(40, 1)]), [40, 54.4]);
+  // What a multiple below single removes comes off above and below the baseline as the font divides them.
+  assert.deepEqual(line({ line: 120 }, text), [4.8, 6]);
+  assert.deepEqual(line({ line: 192 }, text), [7.68, 9.6]);
+  // A picture alone has nothing below it, so it stays at the line's foot.
+  assert.deepEqual(line({ line: 192 }, alone), [37.6, 37.6]);
+  // "At least" puts its room above.
+  assert.deepEqual(line({ line: 800, line_rule: "at_least" }, text), [37.6, 40]);
+  assert.deepEqual(line({ line: 1040, line_rule: "at_least" }, alone), [52, 52]);
+  // "Exactly" puts the baseline at four fifths of the line's height, whatever the line holds.
+  assert.deepEqual(line({ line: 800, line_rule: "exact" }, text), [32, 40]);
+  assert.deepEqual(line({ line: 200, line_rule: "exact" }, text), [8, 10]);
+  assert.deepEqual(line({ line: 800, line_rule: "exact" }, alone), [32, 40]);
+  assert.deepEqual(line({ line: 800, line_rule: "exact" }, [...text, picture(20, 1)]), [32, 40]);
+});
+
+test("a picture shorter than the font's line, alone on its line, leaves the line as tall as the font's line, as in Word", () => {
+  const alone = (height: number, spacing: Partial<EffectiveParagraph["spacing"]> = {}) =>
+    lines(para("", { spacing: { ...PROPS.spacing, ...spacing } }, { inlines: [picture(height)] }), 300)[0];
+  // Word's line is the font's 12pt line, until the picture is taller than that.
+  assert.equal(alone(5).height, 12);
+  assert.equal(alone(1).height, 12);
+  assert.equal(alone(12).height, 12);
+  assert.equal(alone(13).height, 13);
+  assert.equal(alone(5, { line: 480 }).height, 12 + 12);
+  // The picture sits at the foot of that line, with nothing below it.
+  assert.deepEqual([alone(5).ascent, alone(5).descent], [12, 0]);
+  // "At least" starts from the same natural height, and "exactly" sets the height whatever the line holds.
+  assert.equal(alone(40, { line: 240, line_rule: "at_least" }).height, 40);
+  assert.equal(alone(5, { line: 400, line_rule: "at_least" }).height, 20);
+  assert.equal(alone(40, { line: 480, line_rule: "exact" }).height, 24);
+});
+
+test("a comment on a picture is beside the picture, on its page", () => {
+  const section = { ...SMALL, page_width: 300 / TWIP, page_height: 60 / TWIP };
+  const body = [
+    para("one"),
+    para("two"),
+    para("three"),
+    para("four"),
+    para("five"),
+    // A picture alone in its paragraph, with room above it, and a picture among text, each the whole of a comment's range.
+    para("", { spacing: { ...PROPS.spacing, line: 1040, line_rule: "at_least" } }, { start: 30, inlines: [picture(40, 0, { comments: ["0"] })] }),
+    para("", {}, { start: 40, inlines: [...inlines("see "), picture(20, 4, { comments: ["1"] }), { ...inlines(" there")[0], source: { at: 5, atom: false } }] }),
+  ];
+  const comments = new Map([
+    ["0", { author: "Carol", blocks: [para("Crop this", {}, { start: null })] }],
+    ["1", { author: "Dan", blocks: [para("And this", {}, { start: null })] }],
+  ]);
+  const pages = layout(body, { section });
+  const m = markup(pages, comments, measurer, (run) => blocks.style(run));
+  // Five lines of 12pt fill the first page. The first picture opens the second, and the next opens the third.
+  assert.deepEqual(m.pages.map((list) => list.map((b) => b.comment)), [[], ["0"], ["1"]]);
+  const [alone] = m.pages[1];
+  const [among] = m.pages[2];
+  assert.deepEqual([alone.top, alone.from, alone.to], [0, 30, 31]);
+  // The balloon starts at the top of the line, as for text. "At least 52 points" puts 12pt above the picture, and the connector meets the picture, not that room.
+  assert.deepEqual(alone.anchor, { x: 20, y: 12 });
+  assert.deepEqual([among.top, among.from, among.to, among.anchor], [0, 44, 45, { x: 4 * 6 + 20, y: 0 }]);
+  assert.deepEqual([...m.comments.keys()], ["0", "1"]);
+});
+
 test("balloons say what changes removed, moved and reformatted, and what comments say, in Word's words", () => {
   const text = (t: string, at: number, extra: Partial<typeof style> = {}): Inline => ({
     kind: "text",

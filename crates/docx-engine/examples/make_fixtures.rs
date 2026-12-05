@@ -1046,6 +1046,93 @@ fn anchored_image() -> Fixture {
     .part("word/media/image1.png", None, PNG)
 }
 
+/// An inline picture `cx` by `cy` EMUs, drawn from the relationship `rel`.
+fn picture_run(rel: &str, id: u32, cx: u32, cy: u32) -> String {
+    format!(
+        r#"<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{id}" name="Picture {id}" descr="Picture {id}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="{id}" name="image1.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="{rel}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"#
+    )
+}
+
+/// Comments whose ranges hold a picture and no text: a picture alone in its
+/// paragraph, a picture among text, and a picture on the second page. The
+/// paragraphs have no space around them and state their line spacing, so a
+/// picture's line can be measured: 1.15, double and single. One picture has
+/// no comment and is shorter than a line of text.
+fn commented_pictures() -> Fixture {
+    let commented = |id: u32, run: String| {
+        format!(
+            r#"<w:commentRangeStart w:id="{id}"/>{run}<w:commentRangeEnd w:id="{id}"/><w:r><w:commentReference w:id="{id}"/></w:r>"#
+        )
+    };
+    let spaced = |line: u32, more: &str, content: String| {
+        format!(
+            r#"<w:p><w:pPr>{more}<w:spacing w:before="0" w:after="0" w:line="{line}" w:lineRule="auto"/></w:pPr>{content}</w:p>"#
+        )
+    };
+    let text = |t: &str| format!(r#"<w:r><w:t xml:space="preserve">{t}</w:t></w:r>"#);
+    let inch = 914_400;
+    let body = [
+        spaced(240, "", text("Comments on pictures.")),
+        spaced(
+            276,
+            "",
+            commented(0, picture_run("rIdImage1", 1, 3 * inch, inch * 3 / 2)),
+        ),
+        spaced(240, "", text("After a picture at 1.15 line spacing.")),
+        spaced(
+            480,
+            "",
+            commented(1, picture_run("rIdImage1", 2, 3 * inch, 2 * inch)),
+        ),
+        spaced(240, "", text("After a picture at double line spacing.")),
+        spaced(
+            480,
+            "",
+            format!(
+                "{}{}{}",
+                text("A picture "),
+                commented(2, picture_run("rIdImage1", 3, inch, inch / 2)),
+                text(" among text, at double line spacing.")
+            ),
+        ),
+        spaced(240, "", text("After the picture among text.")),
+        spaced(240, "", picture_run("rIdImage1", 5, inch, inch / 16)),
+        spaced(
+            240,
+            "",
+            text("After a picture shorter than a line of text."),
+        ),
+        spaced(
+            240,
+            "<w:pageBreakBefore/>",
+            commented(3, picture_run("rIdImage1", 4, 3 * inch, inch)),
+        ),
+        spaced(240, "", text("After a picture on the second page.")),
+    ]
+    .concat();
+    let comment = |id: u32, text: &str| {
+        format!(
+            r#"<w:comment w:id="{id}" w:author="Reviewer" w:date="2026-12-05T00:00:0{id}Z" w:initials="R"><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:comment>"#
+        )
+    };
+    let comments = format!(
+        "{DECL}<w:comments {NS}>{}{}{}{}</w:comments>",
+        comment(0, "On the first picture."),
+        comment(1, "On the picture at double spacing."),
+        comment(2, "On the picture among text."),
+        comment(3, "On the picture on the second page."),
+    );
+    Fixture::new(format!("{body}{SECT}"))
+        .rel("rIdImage1", "image", "media/image1.png")
+        .part("word/media/image1.png", None, PNG)
+        .rel("rIdComments", "comments", "comments.xml")
+        .part(
+            "word/comments.xml",
+            Some("application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"),
+            comments,
+        )
+}
+
 fn main() {
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/generated");
     std::fs::create_dir_all(&out).unwrap();
@@ -1175,6 +1262,7 @@ fn main() {
         ("paragraph-layout", paragraph_layout()),
         ("table-layout", table_layout()),
         ("anchored-image", anchored_image()),
+        ("commented-pictures", commented_pictures()),
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),
         ("control-placeholders", Fixture::new(format!("{}{SECT}", control_placeholders()))),
         ("hidden-text", Fixture::new(format!("{}{SECT}", hidden_text()))),
