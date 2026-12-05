@@ -418,8 +418,6 @@ test("line spacing adds to a picture's line by the font's height, not the pictur
   assert.equal(spaced(276, alone).height, 40 + 0.15 * 12);
   assert.equal(spaced(480, alone).height, 40 + 12);
   assert.equal(spaced(192, alone).height, 40 - 0.2 * 12);
-  // The editor puts the room a multiple adds above the picture, as it does above text. Word puts it below.
-  assert.deepEqual([spaced(480, alone).ascent, spaced(480, alone).descent], [52, 0]);
   // Among text, the picture sits on the baseline and the text's descent is below it.
   const among = [...inlines("a"), picture(40, 1)];
   assert.equal(spaced(240, among).height, 40 + 2.4);
@@ -427,6 +425,34 @@ test("line spacing adds to a picture's line by the font's height, not the pictur
   // A picture shorter than the text changes nothing, and neither does any of this for text alone.
   assert.equal(spaced(480, [...inlines("a"), picture(5, 1)]).height, 24);
   assert.equal(spaced(480, inlines("a")).height, 24);
+});
+
+test("what a line holds sits where Word puts it under each line rule", () => {
+  // The font's line is 12pt: 9.6 above the baseline and 2.4 below.
+  const line = (spacing: Partial<EffectiveParagraph["spacing"]>, content: Inline[]) => {
+    const { ascent, height } = lines(para("", { spacing: { ...PROPS.spacing, ...spacing } }, { inlines: content }), 300)[0];
+    return [ascent, height].map((n) => Number(n.toFixed(6)));
+  };
+  const text = inlines("a");
+  const alone = [picture(40)];
+  // The room a multiple adds goes below, so the text and the picture stay at the top of the line.
+  assert.deepEqual(line({ line: 480 }, text), [9.6, 24]);
+  assert.deepEqual(line({ line: 276 }, text), [9.6, 13.8]);
+  assert.deepEqual(line({ line: 480 }, alone), [40, 52]);
+  assert.deepEqual(line({ line: 480 }, [...text, picture(40, 1)]), [40, 54.4]);
+  // What a multiple below single removes comes off above and below the baseline as the font divides them.
+  assert.deepEqual(line({ line: 120 }, text), [4.8, 6]);
+  assert.deepEqual(line({ line: 192 }, text), [7.68, 9.6]);
+  // A picture alone has nothing below it, so it stays at the line's foot.
+  assert.deepEqual(line({ line: 192 }, alone), [37.6, 37.6]);
+  // "At least" puts its room above.
+  assert.deepEqual(line({ line: 800, line_rule: "at_least" }, text), [37.6, 40]);
+  assert.deepEqual(line({ line: 1040, line_rule: "at_least" }, alone), [52, 52]);
+  // "Exactly" puts the baseline at four fifths of the line's height, whatever the line holds.
+  assert.deepEqual(line({ line: 800, line_rule: "exact" }, text), [32, 40]);
+  assert.deepEqual(line({ line: 200, line_rule: "exact" }, text), [8, 10]);
+  assert.deepEqual(line({ line: 800, line_rule: "exact" }, alone), [32, 40]);
+  assert.deepEqual(line({ line: 800, line_rule: "exact" }, [...text, picture(20, 1)]), [32, 40]);
 });
 
 test("a picture shorter than the font's line, alone on its line, leaves the line as tall as the font's line, as in Word", () => {
@@ -454,8 +480,8 @@ test("a comment on a picture is beside the picture, on its page", () => {
     para("three"),
     para("four"),
     para("five"),
-    // A picture alone in its paragraph, at double spacing, and a picture among text, each the whole of a comment's range.
-    para("", { spacing: { ...PROPS.spacing, line: 480 } }, { start: 30, inlines: [picture(40, 0, { comments: ["0"] })] }),
+    // A picture alone in its paragraph, with room above it, and a picture among text, each the whole of a comment's range.
+    para("", { spacing: { ...PROPS.spacing, line: 1040, line_rule: "at_least" } }, { start: 30, inlines: [picture(40, 0, { comments: ["0"] })] }),
     para("", {}, { start: 40, inlines: [...inlines("see "), picture(20, 4, { comments: ["1"] }), { ...inlines(" there")[0], source: { at: 5, atom: false } }] }),
   ];
   const comments = new Map([
@@ -469,7 +495,7 @@ test("a comment on a picture is beside the picture, on its page", () => {
   const [alone] = m.pages[1];
   const [among] = m.pages[2];
   assert.deepEqual([alone.top, alone.from, alone.to], [0, 30, 31]);
-  // The balloon starts at the top of the line, as for text. The editor puts double spacing's 12pt above the picture, where Word puts it below, and the connector meets the picture, not that room.
+  // The balloon starts at the top of the line, as for text. "At least 52 points" puts 12pt above the picture, and the connector meets the picture, not that room.
   assert.deepEqual(alone.anchor, { x: 20, y: 12 });
   assert.deepEqual([among.top, among.from, among.to, among.anchor], [0, 44, 45, { x: 4 * 6 + 20, y: 0 }]);
   assert.deepEqual([...m.comments.keys()], ["0", "1"]);

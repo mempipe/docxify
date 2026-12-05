@@ -12,10 +12,12 @@ The measurements are of these documents:
 - A second probe document, in Arial at 11 points: pictures 100 and 6 points tall, at several line spacings, each case between two lines of text. Word gave its places to the whole point.
 - `fixtures/generated/commented-pictures.docx`, printed with its comments. Word shrinks the page to make room for the balloons, so its places are known to about half a point.
 - A page of text alone, in Aptos at 12 points, printed: lines at double spacing, at "at least 40 points" and at "exactly 40 points".
+- A probe of line rules, printed: text and pictures in Arial under each line rule, each case between two single-spaced lines of text, so a case's line starts where the line above it ends. It was printed twice, once marked as a document of the current Word and once without that mark. The two prints were the same. The print's places are in steps of 0.24 points.
+- The same probe in Courier New. Arial's baseline is at 0.81 of its line, too near four fifths to tell two readings of Word apart. Courier New's is at 0.73.
 
 The editor's pages were laid out in headless Chrome by the demo.
 
-The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements. Its first rule was a misreading of those measurements and was replaced the same day, as D5 says. The operator approved D5 as it now stands on 2026-12-05.
+The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements. Its first rule was a misreading of those measurements and was replaced the same day, as D5 says. The operator approved D5 as it now stands on 2026-12-05. D6 is the operator's, given the same day. D7 is the builder's reading of it, and is proposed.
 
 Two statements of fact inside D2 were corrected after its approval, and its rule was not: the probe document's font is Aptos, where D2 first said Calibri, and the "exactly" and "at least" rules are covered in D5, where D2 first said this change left them as they were.
 
@@ -105,21 +107,90 @@ Among text, a 5-point picture left the line at the text's own height: 14.6 point
 The other line rules, for a 100-point picture alone on its line at 12 points:
 
 - **At least 12 points:** Word's line was 100.0 points. The rule starts from the same natural height, so the picture alone is the line here too. Before this change the editor added the paragraph mark's descent.
-- **Exactly 24 points:** Word's line was 24.0 points, as the editor makes it. Where Word draws the picture in that line was not measured. The editor draws it at the line's foot, lower than before this change by the paragraph mark's descent.
+- **Exactly 24 points:** Word's line was 24.0 points, as the editor makes it. D7 says where the picture is drawn in it.
+
+### D6 — The room a multiple adds goes below what the line holds
+
+The operator's, on 2026-12-05: "fix it in this PR, follow word".
+
+When a multiple of line spacing adds room to a line, Word puts the room below what the line holds. The editor put it above. A line's top and height were already Word's, so every line and page started where Word's did. Inside the line the content was drawn lower than in Word, by the room added: 2 points at 1.15 and 13.4 points at double spacing, for 11-point text.
+
+The editor now leaves the content at the top of its line with the room below, for text and pictures alike. "At least" keeps its room above the content, which is where Word puts it.
+
+Word, in the Arial probe's print at 11 points, where the font's line is 12.65 points:
+
+| Case | Where Word drew it, in points below the line's top |
+| --- | --- |
+| Text at single spacing | The text's box starts at 0.3 |
+| Text at 1.15, double and triple | The text's box starts at 0.4 in each |
+| Two lines at double spacing | The second line's text is 25.2 below the first's |
+| A 6-point picture alone, at double spacing | From 6.6 to 12.8: the foot of the font's line, with the room below |
+| A 20-point picture among text, at double spacing | The picture from 0.1 to 20.3, and the text's baseline at its foot |
+| Text at "at least 40 points" | The text's box starts at 27.8: the room is above |
+| A 20-point picture alone at "at least 40 points" | From 20.2 to 40.2 |
+
+The fixture's print against the editor, where each picture is drawn on its page, top and foot in points:
+
+| Picture | Word's print | The editor before | The editor now |
+| --- | --- | --- | --- |
+| Alone at 1.15 | 85.3 to 193.4 | 87.5 to 195.5 | 85.5 to 193.4 |
+| Alone at double spacing | 208.4 to 352.6 | 222.4 to 366.3 | 208.9 to 352.9 |
+| Among text at double spacing | 379.1 to 415.5 | 393.2 to 429.2 | 379.8 to 415.8 |
+| Shorter than a line of text | 453.8 to 458.6 | 454.6 to 459.1 | 454.6 to 459.1 |
+| On the second page | 72.0 to 143.9 | 72.0 to 144.0 | 72.0 to 144.0 |
+
+What it changes for a reader: in every paragraph whose line spacing is a multiple above single, the text sits higher in its lines than it did, by the room added. No line or page starts anywhere else.
+
+### D7 — "Exactly" puts the baseline at four fifths of the line, and a multiple below single shrinks the font's line about its baseline
+
+Proposed: awaiting operator approval.
+
+D6's words were about the room a multiple adds. Two other line rules also place what a line holds, and the editor differed from Word in both. They are decided here on the builder's reading of "follow word".
+
+**"Exactly".** Word puts the baseline at four fifths of the line's height, whatever the font and whatever the line holds. The editor put the text's descent at the line's foot.
+
+| The line holds | "Exactly" | Word's baseline, below the line's top | Four fifths of the height |
+| --- | --- | --- | --- |
+| Arial, 11 points | 10 | 8.0 | 8 |
+| Arial, 11 points | 12.65 | 10.1 | 10.1 |
+| Arial, 11 points | 20 | 16.1 | 16 |
+| Arial, 11 points | 40 | 32.0 | 32 |
+| Arial, 11 points | 80 | 64.1 | 64 |
+| Arial, 24 points | 40 | 32.2 | 32 |
+| Courier New, 11 points | 40 | 32.2 | 32 |
+| Courier New, 48 points | 40 | 32.0 | 32 |
+| Courier New, 48 points | 100 | 80.2 | 80 |
+| A 20-point picture alone | 40 | 32.2, the picture's foot | 32 |
+| A 60-point picture alone | 40 | 32.1, the picture's foot | 32 |
+| A 20-point picture among text | 40 | 32.2 for the text, 32.1 for the picture's foot | 32 |
+
+Word cuts off the part of a picture that rises above the line's top. The editor draws the whole picture, as it did before.
+
+**A multiple below single.** Word shrinks the font's line about its baseline: the part above the baseline and the part below it both shrink by the multiple. The editor took all of it from above.
+
+| The line holds | Multiple | Word's text box, from the line's top | The rule gives |
+| --- | --- | --- | --- |
+| Courier New, 48 points | 1 | −0.1 | 0 |
+| Courier New, 48 points | 0.8 | −8.0 | −8.0 |
+| Courier New, 48 points | 0.5 | −20.0 | −20.0 |
+| Courier New, 48 points, second of two lines | 0.5 | −19.8 | −20.0 |
+| Arial, 48 points | 0.5 | −20.8 | −21.0 |
+| Arial, 11 points | 0.8 | −1.8 | −1.7 |
+
+Courier New at 48 points has 39.97 points above its baseline. Rejected: taking all of it from above, which puts the Courier New text at 0.5 at −27.2, and the baseline at four fifths of the line's height, as under "exactly", which puts it at −18.2.
+
+A picture alone has nothing below it, so it stays at the line's foot. Word's print agrees as far as it shows: a 20-point picture at 0.8 filled its 17.6-point line from top to foot, with its top cut off.
+
+Not measured: a picture among text at a multiple below single. The rule places it.
 
 ## Deferred
-
-- **Where a line's content sits when line spacing adds room.** Word puts the room a multiple adds below what the line holds. The editor puts it above, for text and pictures alike, and did so before this pipeline. Every line starts where Word starts it, and every page breaks where Word breaks it. Inside a line at a multiple, the editor draws the content lower than Word does, by the room added: 2 points at 1.15 and 13.4 points at double spacing, for 11-point text.
-  - In the fixture's print, the picture at double spacing has its top at its line's top. The editor draws it 14 points lower. The picture among text at double spacing, and the text beside it, are 14 points lower too.
-  - In the page of text alone, Word's double-spaced text is at the top of its line, and its "at least" text is at the foot, as the editor's is. Its "exactly 40 points" text has its baseline at four fifths of the line's height. The editor puts that text's descent at the line's foot, 4.7 points lower.
-  - This is how every line is drawn, not only a picture's, so it is not changed here. It is the operator's call whether a pipeline takes it up.
 
 - **A comment on a floating picture.** This pipeline covers inline pictures, which is what the intent names and the operator's document holds. A comment whose range holds only a floating picture still goes to the top of the first page, and the picture is not marked. A floating picture is placed by the page, not on a line, so it needs its own way to carry a comment. The condition that brings it back: the operator asks for it, or a document shows it.
 
 ## Verification
 
-- `packages/editor/src/layout.test.ts`: a picture's line at single, 1.15, double and 0.8 spacing, alone and among text; a picture shorter than the font's line, with the "at least" and "exactly" rules; and a comment on a picture on a later page, with where its connector starts. Each test failed before the change it covers.
-- `apps/demo/scripts/browser/commented_pictures.mjs`, on `fixtures/generated/commented-pictures.docx`, alone and in two shared tabs: each comment is on its picture's page at the top of its line, each commented picture is marked, a connector meets its picture, and each picture's line has the height D2, D3 and D5 give. 26 checks pass. Against the code before the change, 20 of the first 22 failed.
+- `packages/editor/src/layout.test.ts`: a picture's line at single, 1.15, double and 0.8 spacing, alone and among text; a picture shorter than the font's line, with the "at least" and "exactly" rules; where text and pictures sit in a line under each line rule; and a comment on a picture on a later page, with where its connector starts. Each test failed before the change it covers.
+- `apps/demo/scripts/browser/commented_pictures.mjs`, on `fixtures/generated/commented-pictures.docx`, alone and in two shared tabs: each comment is on its picture's page at the top of its line, each commented picture is marked, a connector meets its picture at the top of a double-spaced line, and each picture's line has the height D2, D3 and D5 give. 26 checks pass. Against the code before the change, 20 of the first 22 failed.
 - The operator's document in the demo: three pages, as in Word, and every paragraph on Word's page within one point of Word's height on it. Before the change it was four pages, and all five comments were at the top of the first.
 
   | | Word | The editor |
@@ -153,4 +224,5 @@ The other line rules, for a 100-point picture alone on its line at 12 points:
 
 Not checked:
 
-- Where Word draws a picture in a line at "exactly" spacing.
+- A picture among text at a multiple below single, in Word.
+- The operator's document after D6 and D7. They change where content sits in a line and no line's height, so its pages and paragraphs stay where the table above has them.

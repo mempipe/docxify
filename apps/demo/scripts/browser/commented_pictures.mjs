@@ -48,7 +48,7 @@ export async function run(mode, a, b) {
   check(`${mode} the last commented picture, and its comment, are on the second page`, pictures[3].page === 1 && balloons.some((x) => x.comment === "3" && x.page === 1), [pictures[3], balloons]);
   check(`${mode} each commented picture is marked`, marked.length === 4 && marked.every(([, outline]) => outline === "solid"), marked);
 
-  // The balloon is beside the top of the line. The editor puts the room double spacing adds above the picture, where Word puts it below, and the connector meets the picture, not that room.
+  // Double spacing puts its room below the picture, as Word does, so the picture and its connector start at the top of the line.
   const spaced = pictures[1];
   await a.ev(`document.querySelectorAll(".pages .page")[0].scrollIntoView()`);
   await a.paint();
@@ -57,7 +57,7 @@ export async function run(mode, a, b) {
   await a.paint();
   const drawn = await a.ev(`document.querySelector(".pages .connector path")?.getAttribute("d")`);
   const starts = Number(/^M[\d.]+ ([\d.]+)/.exec(drawn ?? "")?.[1]);
-  check(`${mode} a comment's connector meets its picture, below the room line spacing adds`, close(starts, spaced.y + spaced.ascent - spaced.picture) && spaced.ascent > spaced.picture, [drawn, spaced]);
+  check(`${mode} a comment's connector meets its picture, at the top of a double-spaced line`, close(starts, spaced.y) && close(spaced.ascent, spaced.picture), [drawn, spaced]);
 
   // Word adds the font's own line height for each multiple of line spacing, and does not multiply the picture's height.
   const text = lines.find((line) => line.picture === null && line.lettered);

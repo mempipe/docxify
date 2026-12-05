@@ -449,10 +449,13 @@ export class LineBreaker {
     if (end === "paragraph" || !lettered) grow(mark);
     // A multiple of line spacing adds the font's own height that many times, as Word does. It does not multiply a picture's height.
     const font = ascent + descent;
+    // How much of the font's line is above the baseline.
+    let above = ascent;
     if (picture && !lettered) {
       // A picture alone on its line, as Word sizes it. The line is as tall as the picture or the font's line, whichever is more, and the picture sits at its foot: the paragraph mark adds nothing below it.
       ascent = Math.max(picture, font);
       descent = 0;
+      above = font;
     } else {
       ascent = Math.max(ascent, picture);
     }
@@ -463,7 +466,10 @@ export class LineBreaker {
     if (line_rule === "auto") height = natural + (font * (line - 240)) / 240;
     if (line_rule === "exact") height = line * TWIP;
     if (line_rule === "at_least") height = Math.max(natural, line * TWIP);
-    ascent = line_rule === "exact" ? height - descent : ascent + height - natural;
+    // Where Word puts what the line holds. "Exactly" puts the baseline at four fifths of the line's height. "At least" puts its room above. A multiple puts the room it adds below, and takes what it removes from above and below the baseline as the font divides them.
+    if (line_rule === "exact") ascent = 0.8 * height;
+    else if (line_rule === "at_least") ascent += height - natural;
+    else if (line < 240) ascent += (above * (line - 240)) / 240;
 
     const free = Math.max(0, right - contentEnd);
     if (props.alignment === "center" || props.alignment === "right") {
