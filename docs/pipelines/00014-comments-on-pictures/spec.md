@@ -17,7 +17,7 @@ The measurements are of these documents:
 
 The editor's pages were laid out in headless Chrome by the demo.
 
-The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements. Its first rule was a misreading of those measurements and was replaced the same day, as D5 says. The operator approved D5 as it now stands on 2026-12-05. D6 is the operator's, given the same day. D7 is the builder's reading of it, and is proposed.
+The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements. Its first rule was a misreading of those measurements and was replaced the same day, as D5 says. The operator approved D5 as it now stands on 2026-12-05. D6 is the operator's, given the same day. D7 is the builder's reading of it, and the operator approved it the same day.
 
 Two statements of fact inside D2 were corrected after its approval, and its rule was not: the probe document's font is Aptos, where D2 first said Calibri, and the "exactly" and "at least" rules are covered in D5, where D2 first said this change left them as they were.
 
@@ -142,8 +142,6 @@ The fixture's print against the editor, where each picture is drawn on its page,
 What it changes for a reader: in every paragraph whose line spacing is a multiple above single, the text sits higher in its lines than it did, by the room added. No line or page starts anywhere else.
 
 ### D7 — "Exactly" puts the baseline at four fifths of the line, and a multiple below single shrinks the font's line about its baseline
-
-Proposed: awaiting operator approval.
 
 D6's words were about the room a multiple adds. Two other line rules also place what a line holds, and the editor differed from Word in both. They are decided here on the builder's reading of "follow word".
 
