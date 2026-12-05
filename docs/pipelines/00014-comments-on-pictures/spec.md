@@ -1,13 +1,21 @@
 # Comments on pictures: decisions
 
-Word was measured on 2026-12-05 by asking it where it placed each paragraph and each comment. The measurements are of two documents:
+Word was measured on 2026-12-05 in two ways:
+
+- **By asking it** where it placed each paragraph and each comment. Word answers with the top of what a line holds, not the top of the line. The two differ when the line has room above what it holds: a picture shorter than its line, or a line under "at least" spacing. D5 depends on this.
+- **By printing to PDF**, where the place of each line of text, each picture and each balloon can be read.
+
+The measurements are of these documents:
 
 - The operator's document, as Word had it open. It has five inline pictures in paragraphs at 1.15 line spacing, and a comment on each of the first four.
-- A probe document made in Word for this purpose: paragraphs holding one inline picture 100 points tall, alone or after the letter "a", at several line spacings and font sizes. Each case stacked five such paragraphs, so a line's height is known to a fifth of a point.
+- A probe document made in Word for this purpose, in Aptos: paragraphs holding one inline picture, alone or after the letter "a", at several line spacings, font sizes and picture heights. Each case stacked five such paragraphs, so a line's height is known to a fifth of a point.
+- A second probe document, in Arial at 11 points: pictures 100 and 6 points tall, at several line spacings, each case between two lines of text. Word gave its places to the whole point.
+- `fixtures/generated/commented-pictures.docx`, printed with its comments. Word shrinks the page to make room for the balloons, so its places are known to about half a point.
+- A page of text alone, in Aptos at 12 points, printed: lines at double spacing, at "at least 40 points" and at "exactly 40 points".
 
 The editor's pages were laid out in headless Chrome by the demo.
 
-The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements, and is proposed.
+The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements, and is proposed. Its first rule was a misreading of those measurements and was replaced the same day. D5 says how.
 
 Two statements of fact inside D2 were corrected after its approval, and its rule was not: the probe document's font is Aptos, where D2 first said Calibri, and the "exactly" and "at least" rules are covered in D5, where D2 first said this change left them as they were.
 
@@ -19,7 +27,7 @@ The layout now reads a comment from a picture as it does from text. The comment'
 
 Word reports a comment on a picture at the top of the picture's line, on the picture's page. In the operator's document that is page 1 at 101 points and 395 points, and page 2 at 72 points and 462 points. In the probe document a comment on the third of five 100-point pictures was at 272 points.
 
-Not seen: where Word draws the balloon itself beside a line as tall as a picture. Word gave the comment's place in the text, not its balloon's, and a picture of Word's window could not be taken.
+In the fixture's print, Word draws each balloon with its top at the top of the picture's line. The balloon's first line of text was 2 points below that top in all four cases: a picture alone at 1.15 and at double spacing, a picture among text, and a picture on the second page. The editor's balloon starts at the same place.
 
 ### D2 — Line spacing adds the font's height, and does not multiply a picture
 
@@ -61,13 +69,26 @@ Commented text is shaded in its comment's colour. A picture hides a shade behind
 
 This is the editor's own marking. The intent rules out copying how Word shows it.
 
-### D5 — A picture shorter than the font's line does not shrink its line
+### D5 — A picture shorter than the font's line leaves the line as tall as the font's line
 
 Proposed: awaiting operator approval.
 
-D3 says a picture alone on its line is the whole line. Its measurements were all of a picture taller than the font's line. Review asked what Word does with a shorter one, and Word was measured again, in the same probe document. A picture alone on its line, at single spacing:
+D3 says a picture alone on its line is the whole line. Its measurements were all of a picture taller than the font's line. Review asked what Word does with a shorter one.
 
-| Font size | Font's line | Picture | Word's line | 0.8 × font's line + 0.2 × picture |
+Word makes that line as tall as the font's line, and puts the picture at its foot. So a line that holds a picture and no text is as tall as the picture or the font's line, whichever is more, and nothing is below the picture. D2 then adds for line spacing as before.
+
+Measured three ways:
+
+- **The Arial probe.** Its font's line is 12.65 points. Five paragraphs, each a 6-point picture alone, sat between two lines of text. Word put the text before at 1033 points, the pictures' tops at 1053, 1065, 1078, 1090 and 1103, and the text after at 1109.
+  - From text to text is 76 points: six lines of 12.65.
+  - The first picture's top is 6.65 points below its line's top, so the picture is at the line's foot.
+  - The text after starts where the last picture ends.
+- **The same probe at double spacing.** Text at 1109, the pictures' tops at 1128, 1154, 1179, 1204 and 1230, text at 1248. Each line is 25.3 points: two of the font's lines, as D2 says.
+- **The fixture's print.** Its font's line is 13.43 points. From the line of text before its 4.5-point picture to the line of text after was 26.85 points: two lines of 13.43. The picture's foot was level with the top of the line after.
+
+The Aptos probe agrees. It stacked five such pictures and gave the distance from the first picture's top to the text after, divided by five. That is the font's line, less a fifth of the gap above the first picture:
+
+| Font size | Font's line | Picture | Word's distance ÷ 5 | Font's line − (font's line − picture) ÷ 5 |
 | --- | --- | --- | --- | --- |
 | 12 | 14.65 | 5 | 12.6 | 12.7 |
 | 24 | 29.3 | 5 | 24.4 | 24.4 |
@@ -79,18 +100,21 @@ D3 says a picture alone on its line is the whole line. Its measurements were all
 | 12 | 14.65 | 20 | 20.0 | the picture is taller than the font's line |
 | 12 | 14.65 | 100 | 100.0 | the picture is taller than the font's line |
 
-So D3 holds for a picture at least as tall as the font's line. A shorter picture leaves the line four fifths of the font's line and a fifth of the picture. The two meet where the picture is as tall as the font's line. At double spacing the 5-point picture at 12 points made a line of 27.2 points: that height plus one font's line, as D2 says.
+Rejected: "four fifths of the font's line and a fifth of the picture". That was this decision's first rule. It read the fourth column as the line's height, which is the same arithmetic as the fifth column and the wrong meaning. It made the fixture's small picture's line 11.6 points where Word's is 13.4. Measuring one such line between two lines of text showed the mistake.
 
 Among text, a 5-point picture left the line at the text's own height: 14.6 points at 12, and 44.0 at 36.
 
 The other line rules, for a 100-point picture alone on its line at 12 points:
 
 - **At least 12 points:** Word's line was 100.0 points. The rule starts from the same natural height, so the picture alone is the line here too. Before this change the editor added the paragraph mark's descent.
-- **Exactly 24 points:** Word's line was 24.0 points, as the editor makes it.
-
-Not measured: where in its line Word puts a picture. Word gave each line's height, not the picture's place in it. The editor keeps the picture on the baseline, with as much of the font's descent below it as the line has room for. For a picture alone that is as tall as the font's line there is no such room, so under "exactly" it is drawn lower than before by the paragraph mark's descent.
+- **Exactly 24 points:** Word's line was 24.0 points, as the editor makes it. Where Word draws the picture in that line was not measured. The editor draws it at the line's foot, lower than before this change by the paragraph mark's descent.
 
 ## Deferred
+
+- **Where a line's content sits when line spacing adds room.** Word puts the room a multiple adds below what the line holds. The editor puts it above, for text and pictures alike, and did so before this pipeline. Every line starts where Word starts it, and every page breaks where Word breaks it. Inside a line at a multiple, the editor draws the content lower than Word does, by the room added: 2 points at 1.15 and 13.4 points at double spacing, for 11-point text.
+  - In the fixture's print, the picture at double spacing has its top at its line's top. The editor draws it 14 points lower. The picture among text at double spacing, and the text beside it, are 14 points lower too.
+  - In the page of text alone, Word's double-spaced text is at the top of its line, and its "at least" text is at the foot, as the editor's is. Its "exactly 40 points" text has its baseline at four fifths of the line's height. The editor puts that text's descent at the line's foot, 4.7 points lower.
+  - This is how every line is drawn, not only a picture's, so it is not changed here. It is the operator's call whether a pipeline takes it up.
 
 - **A comment on a floating picture.** This pipeline covers inline pictures, which is what the intent names and the operator's document holds. A comment whose range holds only a floating picture still goes to the top of the first page, and the picture is not marked. A floating picture is placed by the page, not on a line, so it needs its own way to carry a comment. The condition that brings it back: the operator asks for it, or a document shows it.
 
@@ -106,10 +130,20 @@ Not measured: where in its line Word puts a picture. Word gave each line's heigh
   | Page 2 | 72, 302, 316, 331, 346, 360, 375, 389, 404, 418, 433, 447, 462 | 72, 302, 316, 331, 345, 360, 374, 389, 404, 418, 433, 447, 462 |
   | Page 3 | 72, 87, 101, 130, 413, 428, 442, 457 | 72, 87, 101, 130, 413, 427, 442, 457 |
 
+- The fixture in Word: two pages, as in the editor, with the fourth commented picture on the second. Where each line of text on the first page starts, in points:
+
+  | Line of text | Word's print | The editor |
+  | --- | --- | --- |
+  | After the picture at 1.15 | 195.2 | 195.5 |
+  | After the picture at double spacing | 365.9 | 366.4 |
+  | After the picture among text | 431.6 | 432.2 |
+  | After the picture shorter than a line of text | 458.5 | 459.1 |
+
+  The print's scale was set from two lines: the first line of the first page at 72 points, and the line under the second page's 72-point picture at 144. `scripts/compare-with-word.mjs` reports this fixture as differing, because Word's print holds the balloons' text as lines of the page. Its page counts agree.
 - `moon check --all`: all 21 tasks pass.
 - `node scripts/check-browser.mjs`: all 24 features pass, 2,398 checks.
 
 Not checked:
 
-- `fixtures/generated/commented-pictures.docx` in Word itself. Word asked for access to the file, which only the operator can grant. Its rules were measured on the two documents above.
-- `scripts/compare-with-word.mjs` on the fixtures that hold pictures, for the same reason. D2 changes how tall their picture lines are.
+- `scripts/compare-with-word.mjs` on the other fixtures that hold pictures: `anchored-image`, `complex-mixed`, `image` and `python-docx`. Word asked for access to each file, which only the operator can grant. D2 changes how tall their picture lines are.
+- Where Word draws a picture in a line at "exactly" spacing.

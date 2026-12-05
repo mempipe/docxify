@@ -450,11 +450,9 @@ export class LineBreaker {
     // A multiple of line spacing adds the font's own height that many times, as Word does. It does not multiply a picture's height.
     const font = ascent + descent;
     if (picture && !lettered) {
-      // A picture alone on its line, as Word sizes it. One as tall as the font's line is the whole line: the paragraph mark adds nothing below it. A shorter one leaves the line four fifths of the font's line and a fifth of the picture.
-      const alone = picture >= font ? picture : 0.8 * font + 0.2 * picture;
-      // Word's measurements give the line's height, not where the picture sits in it. It is kept on the baseline, with what room there is below.
-      descent = Math.min(descent, alone - picture);
-      ascent = alone - descent;
+      // A picture alone on its line, as Word sizes it. The line is as tall as the picture or the font's line, whichever is more, and the picture sits at its foot: the paragraph mark adds nothing below it.
+      ascent = Math.max(picture, font);
+      descent = 0;
     } else {
       ascent = Math.max(ascent, picture);
     }

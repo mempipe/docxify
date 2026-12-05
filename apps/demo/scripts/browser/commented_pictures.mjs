@@ -66,5 +66,5 @@ export async function run(mode, a, b) {
   check(`${mode} a picture alone at 1.15 adds 0.15 of the font's line`, close(narrow.height, narrow.picture + 0.15 * text.height), [narrow, text.height]);
   check(`${mode} a picture alone at double adds one font's line`, close(double.height, double.picture + text.height), [double, text.height]);
   check(`${mode} a picture among text keeps the text's descent, and adds one font's line at double`, close(among.height, among.picture + text.descent + text.height), [among, text]);
-  check(`${mode} a picture shorter than the font's line leaves the line four fifths of that line and a fifth of itself`, small.picture < text.height && close(small.height, 0.8 * text.height + 0.2 * small.picture), [small, text.height]);
+  check(`${mode} a picture shorter than the font's line leaves the line as tall as that line, and sits at its foot`, small.picture < text.height && close(small.height, text.height) && small.descent === 0, [small, text.height]);
 }
