@@ -8,14 +8,12 @@
 //   node prototypes/docx-engine/scripts/compare-with-word.mjs [generated/notes.docx ...]
 //
 // Needs Microsoft Word, Google Chrome, pdftotext and pdfinfo (poppler), and a
-// built demo (node web/build.mjs). Word's sandbox asks once for access to
-// target/word-compare: choose that folder in its "Grant File Access" dialog,
-// then run the script again.
+// built demo (node web/build.mjs).
 
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import { launchChrome, chromeEndpoint } from "./chrome.mjs";
 import { LINES, score } from "./word-score.mjs";
@@ -41,16 +39,21 @@ function word(fixture) {
   const pdf = docx.replace(/\.docx$/, ".pdf");
   if (!existsSync(pdf) || statSync(pdf).mtimeMs < statSync(source).mtimeMs) {
     copyFileSync(source, docx);
+    // The system's open hands Word access to the file. Word's own scripted open asks the person for it, file by file.
+    execFileSync("open", ["-g", "-a", "Microsoft Word", docx]);
     execFileSync("osascript", [
       "-e", "on run argv",
       "-e", 'tell application "Microsoft Word"',
-      "-e", "open (POSIX file (item 1 of argv))",
-      "-e", "set d to active document",
+      "-e", "repeat 150 times",
+      "-e", "if exists document (item 1 of argv) then exit repeat",
+      "-e", "delay 0.2",
+      "-e", "end repeat",
+      "-e", "set d to document (item 1 of argv)",
       "-e", "save as d file name (item 2 of argv) file format format PDF",
       "-e", "close d saving no",
       "-e", "end tell",
       "-e", "end run",
-      docx,
+      basename(docx),
       pdf,
     ]);
   }
