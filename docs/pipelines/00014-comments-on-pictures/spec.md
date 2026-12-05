@@ -15,7 +15,7 @@ The measurements are of these documents:
 
 The editor's pages were laid out in headless Chrome by the demo.
 
-The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements, and is proposed. Its first rule was a misreading of those measurements and was replaced the same day. D5 says how.
+The operator approved D1 to D4 on 2026-12-05. D5 came from review, with more measurements. Its first rule was a misreading of those measurements and was replaced the same day, as D5 says. The operator approved D5 as it now stands on 2026-12-05.
 
 Two statements of fact inside D2 were corrected after its approval, and its rule was not: the probe document's font is Aptos, where D2 first said Calibri, and the "exactly" and "at least" rules are covered in D5, where D2 first said this change left them as they were.
 
@@ -70,8 +70,6 @@ Commented text is shaded in its comment's colour. A picture hides a shade behind
 This is the editor's own marking. The intent rules out copying how Word shows it.
 
 ### D5 — A picture shorter than the font's line leaves the line as tall as the font's line
-
-Proposed: awaiting operator approval.
 
 D3 says a picture alone on its line is the whole line. Its measurements were all of a picture taller than the font's line. Review asked what Word does with a shorter one.
 
