@@ -20,7 +20,7 @@ Verified by command:
 - `moon check --all`: 21 tasks pass, the crates' included.
 - `pnpm pack` in `packages/editor`: the packed file holds 50 files, 4.4 MB installed: `dist/`, `LICENSE.md`, `README.md` and `package.json`. It holds `dist/pkg/docx_engine_wasm_bg.wasm` and `dist/ui/styles.css`, and no source or test file.
 - `packages/editor/publish.sh --dry-run`: the checks pass, `0.1.0` is not on npm, and npm would publish the 50 files above.
-- `0.1.0` installed from npm into an empty project outside this repository, with npm: 29 packages. A Node program there imported `engine`, `collab` and `fonts` by the package's name, loaded the WebAssembly module from the package, opened `fixtures/real-world/opc-RP001-Tracked-Revisions-01.docx` view-only, read its 28 paragraphs, and had an edit refused with "This document is view only".
+- `0.1.0` installed from npm into an empty project outside this repository, with npm: 29 packages. A Node program there imported `engine`, `collab` and `fonts` by the package's name, loaded the WebAssembly module from the package, opened `fixtures/real-world/opc-RP001-Tracked-Revisions-01.docx` view-only, inspected it, and had an edit refused with "This document is view only".
 
 Not yet verified:
 
