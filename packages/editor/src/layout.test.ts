@@ -327,6 +327,22 @@ test("a float anchored in a table cell is drawn", () => {
   assert.deepEqual(image && [image.x, image.y], [50, 12]);
 });
 
+test("a cell's empty last paragraph after a table inside it takes no room, as in Word, and keeps its line", () => {
+  const nested = (...after: Paragraph[]) => cell([table([["in"]]), ...after]);
+  const [page] = layout([table([[nested(para(""))], ["next"]]), table([[nested(para(""), para("last"))]])]);
+  assert.equal(lineAt(page, "next")!.y, 12);
+  // The caret still has a line to sit on, at the foot of the table.
+  assert.ok(page.fragments.some((f) => f.kind === "line" && f.y === 12 && f.paragraph.inlines.length === 0));
+  // An empty paragraph that is not the cell's last keeps its room.
+  assert.equal(lineAt(page, "last")!.y, 24 + 12 + 12);
+});
+
+test("a nested table across a page break repeats the outer table's header rows, not its own, as Word does", () => {
+  const inner = table([["ih"], ...Array.from({ length: 6 }, (_, i) => [`n${i}`])], 1);
+  const pages = layout([table([["Head"], [cell([inner, para("")])]], 1)]);
+  assert.deepEqual(pages.map(texts), [["Head", "ih", "n0", "n1", "n2"], ["Head", "n3", "n4", "n5", ""]]);
+});
+
 test("a row taller than the room left splits between lines", () => {
   const tall = "aaaaaaaaa bbbbbbbbb ccccccccc ddddddddd";
   const pages = layout([...many(3), table([[tall]])]);

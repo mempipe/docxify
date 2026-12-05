@@ -847,7 +847,7 @@ export class Paginator {
         const x = left + at(column);
         const cellWidth = at(column + cell.span) - at(column);
         const spanned = Math.max(1, cell.rowspan);
-        const stack = this.stack(cell.blocks, story, cellWidth - cell.margins.left - cell.margins.right, fields);
+        const stack = this.stack(cell.blocks, story, cellWidth - cell.margins.left - cell.margins.right, fields, true);
         return { cell, row: r, rows: spanned, x, width: cellWidth, stack };
       });
     });
@@ -926,12 +926,17 @@ export class Paginator {
     return { fragments, floats };
   }
 
-  /** Lays blocks out at `width` without page breaks. */
-  private stack(blocks: Block[], story: NodeId | null, width: number, fields: Fields | undefined): Stacked {
+  /** Lays blocks out at `width` without page breaks. `cell` says the blocks are a table cell's. */
+  private stack(blocks: Block[], story: NodeId | null, width: number, fields: Fields | undefined, cell = false): Stacked {
     const out: Stacked = { fragments: [], height: 0, breaks: [], notes: [], floats: [] };
     let y = 0;
     let previous: Block | null = null;
-    for (const block of blocks) {
+    for (const [i, block] of blocks.entries()) {
+      if (cell && i === blocks.length - 1 && previous?.kind === "table" && block.kind === "paragraph" && block.inlines.length === 0) {
+        // Word gives a cell's empty last paragraph no room when a table comes before it, whatever its spacing and mark. Its line is still laid out, at the table's foot, so the caret has a place there.
+        for (const line of this.lines(block, width, fields)) out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y });
+        break;
+      }
       y += spacing(previous, block);
       if (block.kind === "paragraph") {
         for (const float of floatsOf(block)) out.floats.push({ float, x: 0, y, width });
