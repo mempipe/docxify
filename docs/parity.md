@@ -48,7 +48,9 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Automatic-colour text on a dark fill | ✓ white | ✗ black | ? | #33 |
 | Borders where a merged cell meets several cells | ✓ | ◐ two lines can show | ? | #34 |
 | Thin double borders | ✓ | ✓ | ? | 00012 |
-| Nested tables | ✓ | ? | ? | #22 |
+| Nested tables | ✓ | ✓ | ? | 00015 |
+| Table columns sized to their content | ✓ | ✗ stored widths | ? | #55 |
+| Cell margins when no table style sets them | ✓ none | ✗ 5.4pt | ? | #56 |
 | Pictures, inline and anchored with wrapping | ✓ | ✓ | ✓ | |
 | EMF and WMF pictures | ✓ | ✗ labelled box | ◐ most draw | #23 |
 | Text boxes | ✓ | ✗ empty box | ✓ | #24 |
