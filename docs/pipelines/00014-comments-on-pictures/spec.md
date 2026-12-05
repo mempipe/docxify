@@ -198,6 +198,7 @@ Not measured: a picture among text at a multiple below single. The rule places i
   | Page 2 | 72, 302, 316, 331, 346, 360, 375, 389, 404, 418, 433, 447, 462 | 72, 302, 316, 331, 345, 360, 374, 389, 404, 418, 433, 447, 462 |
   | Page 3 | 72, 87, 101, 130, 413, 428, 442, 457 | 72, 87, 101, 130, 413, 427, 442, 457 |
 
+  Laid out again after D6 and D7: the same three pages, every paragraph at the place in the table, and each picture at the top of its line.
 - The fixture in Word: two pages, as in the editor, with the fourth commented picture on the second. Where each line of text on the first page starts, in points:
 
   | Line of text | Word's print | The editor |
@@ -224,4 +225,3 @@ Not measured: a picture among text at a multiple below single. The rule places i
 Not checked:
 
 - A picture among text at a multiple below single, in Word.
-- The operator's document after D6 and D7. They change where content sits in a line and no line's height, so its pages and paragraphs stay where the table above has them.
