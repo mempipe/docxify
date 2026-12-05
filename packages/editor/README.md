@@ -100,13 +100,11 @@ Some modules run with no page. The demo's Node programs use `engine`, `collab`, 
 
 ## Publishing
 
-The operator publishes the version in `package.json`, from a clean checkout of `main`:
+Raise the version in `package.json` on `main` first. Below `1.0.0`, a change that breaks a host raises the second number.
 
-```bash
-NPM_TOKEN=<token> packages/editor/publish.sh
-```
+Then run the **Publish editor** workflow from the repository's Actions tab, on `main`. It builds, runs the package's checks, and publishes the version with provenance. npm trusts the workflow, so there is no token. The workflow stops if the version is already on npm.
 
-The script stops if that version is already on npm, builds, runs the package's checks, and publishes. Raise the version first: below `1.0.0`, a change that breaks a host raises the second number. [Pipeline 00016](../../docs/pipelines/00016-published-editor-package/spec.md) records what ships and why.
+The first version is published by hand, because npm sets up a trusted publisher only for a package that exists. The workflow runs `publish.sh`, and anyone with publish rights can run it the same way after `npm login`. `packages/editor/publish.sh --dry-run` lists what would ship. [Pipeline 00016](../../docs/pipelines/00016-published-editor-package/spec.md) records what ships and why.
 
 ## Building and checking
 

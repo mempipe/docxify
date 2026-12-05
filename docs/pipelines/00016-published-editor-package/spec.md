@@ -15,24 +15,25 @@ The operator chose npm over a GitHub release file and over copying built files i
 
 Measured on the packed file: 50 files, 4.4 MB installed. A project that installs it with npm gets 29 packages in all, 98 MB, most of it ProseMirror, Yjs, the Hocuspocus provider, Base UI and the icons.
 
-### D2 — The operator publishes with one script
+### D2 — A workflow publishes, and npm trusts it without a token
 
 Proposed: awaiting operator approval.
 
-`packages/editor/publish.sh` publishes the version in `package.json`:
+The operator asked for npm's trusted publishing, after a first version of this decision chose a token script.
 
-```sh
-NPM_TOKEN=<token> packages/editor/publish.sh
-```
+`.github/workflows/publish-editor.yml` publishes the version in `package.json`. The operator starts it by hand from the repository's Actions tab.
 
-- It stops if that version is already on npm.
-- It runs `moon run editor:test editor:types`, which builds first, so what is published passed the package's checks.
-- It passes the token to pnpm through a configuration file that lasts as long as the run. Nothing is written to the repository or to the operator's own npm configuration.
-- pnpm itself refuses to publish from a branch other than `main` or from a checkout with uncommitted changes.
+- **No token.** npm trusts the workflow through GitHub's OIDC identity. The repository stores no npm secret.
+- **Provenance.** npm attaches a signed statement of the commit and workflow that built each version. It does this by itself for a public package published from a public repository.
+- **Only from `main`.** The job does not run when started from another branch.
+- **What it runs.** It installs the tools in `.prototools` and the Rust toolchain, then runs `packages/editor/publish.sh`. The script stops if the checkout has uncommitted changes or the version is already on npm. It runs `moon run editor:test editor:types`, which builds first, so what is published passed the package's checks. Then it runs `npm publish`.
+- **npm, not pnpm, publishes.** npm 11.5.1 or later makes the OIDC exchange. Node 26.13.1, the version in `.prototools`, ships npm 11.20.0. pnpm's documentation does not say it makes the exchange. The manifest has no `workspace:` dependency for pnpm to rewrite.
+- **No toolchain cache.** A run that restored a cache written by another branch's run would publish what that cache holds. The cost is installing every tool and building `wasm-bindgen-cli` on each run, a few minutes.
+- **The first version is published by hand.** npm sets up a trusted publisher only for a package that already exists. The operator signs in with `npm login` and runs `publish.sh` from a clean checkout of `main`. The same script serves both, so the two paths do not drift.
 
-A script was chosen over a workflow because this repository has no workflows. A workflow would add a hosted build of the WebAssembly module, a stored secret and a trigger, to save one command that runs a few times a year. It waits for publishing to become frequent, or for npm's provenance to be wanted.
+On npmjs.com, the package's trusted publisher names the organization `mempipe`, the repository `docxify` and the workflow `publish-editor.yml`. npm does not check these when they are saved, and they are case-sensitive. The package's `repository` field must match the repository. npm advises disallowing token publishing once the workflow has published, so a leaked token cannot publish.
 
-The npm account, the `@mempipe` organization and the token are the operator's. On 2026-12-05 neither the package nor any other `@mempipe` package was on npm.
+The npm account and the `@mempipe` organization are the operator's. On 2026-12-05 neither the package nor any other `@mempipe` package was on npm.
 
 ### D3 — A host names the address its fonts are served under
 
@@ -50,6 +51,5 @@ This is the change 00005 deferred "because the fix edits `fonts.ts`". 00005's ru
 
 Each of these waits for the condition named.
 
-- **Publishing from a workflow, with provenance.** D2 says why. It waits for publishing to be frequent or for a host to ask for provenance.
 - **A single entry point,** still waiting as in 00005. Mempipe's use will show which modules a second host imports.
 - **A browser check of a host-set font address.** The address is built by one function with its own test, and the demo's browser check covers the default. A page that sets `fonts` is checked in the first host that does, Mempipe's app.

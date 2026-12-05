@@ -2,9 +2,13 @@
 
 - Done: `fonts` takes the address the fonts are served under (D3). `FontResolver` holds it, `Surface.open` takes it as `options.fonts`, and `DocxEditor` takes it as the `fonts` prop.
 - Done: the manifest is ready to publish (D1): version `0.1.0`, `license`, `repository`, `files`, `publishConfig`, and no `private`. The build copies `LICENSE.md` beside the package.
-- Done: `packages/editor/publish.sh` (D2).
+- Done: `.github/workflows/publish-editor.yml` and `packages/editor/publish.sh` (D2).
 - Done: the package's README says how to install it, what a host serves, and how to publish.
-- To do, by the operator: create the `@mempipe` organization on npm if it does not exist, make a token that may publish to it, and run `NPM_TOKEN=<token> packages/editor/publish.sh` from a clean checkout of `main` after this merges.
+- To do, by the operator, after this merges:
+  1. Create the `@mempipe` organization on npm if it does not exist.
+  2. From a clean checkout of `main`, run `npm login`, then `packages/editor/publish.sh`. This publishes `0.1.0`.
+  3. In the package's settings on npmjs.com, add a trusted publisher: GitHub Actions, organization `mempipe`, repository `docxify`, workflow `publish-editor.yml`.
+  4. After the workflow's first publish, set the package to disallow tokens.
 - To do, after the first publish: install the published version in Mempipe's app and check a document opens with `fonts` set.
 
 ## Verification

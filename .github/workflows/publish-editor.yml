@@ -1,0 +1,25 @@
+name: Publish editor
+
+# Publishes @mempipe/docxify-editor at the version in its package.json.
+# npm trusts this workflow by its file name, so renaming it breaks publishing
+# until the package's trusted publisher on npmjs.com is changed to match.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: moonrepo/setup-toolchain@v0
+        with:
+          auto-install: true
+          # A publish builds from scratch rather than from a toolchain cache
+          # that another branch's run could have written.
+          cache: false
+      - run: packages/editor/publish.sh
