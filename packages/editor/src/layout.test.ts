@@ -331,18 +331,23 @@ test("a cell's empty last paragraph after a table inside it takes no room, as in
   const nested = (...after: Paragraph[]) => cell([table([["in"]]), ...after]);
   const [page] = layout([table([[nested(para(""))], ["next"]]), table([[nested(para(""), para("last"))]])]);
   assert.equal(lineAt(page, "next")!.y, 12);
-  // The caret still has a line to sit on, at the foot of the table.
-  assert.ok(page.fragments.some((f) => f.kind === "line" && f.y === 12 && f.paragraph.inlines.length === 0));
+  // The caret still has a line to sit on, with its baseline at the foot of the table, as Word draws a number there.
+  assert.ok(page.fragments.some((f) => f.kind === "line" && f.y + f.line.ascent === 12 && f.paragraph.inlines.length === 0));
   // An empty paragraph that is not the cell's last keeps its room.
   assert.equal(lineAt(page, "last")!.y, 24 + 12 + 12);
 });
 
-test("an empty last paragraph after a table inside a cell keeps its line when it shows a number", () => {
+test("an empty last paragraph after a table inside a cell takes no room with a number, and keeps its line with hidden text, as in Word", () => {
   const level = { format: "decimal", justification: "left", start: 1, suffix: "nothing", text: "%1." } as Level;
   const numbered = para("", {}, { marker: { text: "1.", style, level } });
   const [page] = layout([table([[cell([table([["in"]]), numbered])], ["next"]])]);
-  assert.equal(lineAt(page, "1.")!.y, 12);
-  assert.equal(lineAt(page, "next")!.y, 24);
+  const number = lineAt(page, "1.")!;
+  assert.equal(number.y + number.line.ascent, 12);
+  assert.equal(lineAt(page, "next")!.y, 12);
+  // Hidden text lays nothing out, but it is content.
+  const hidden = para("", {}, { inlines: [], size: 6 });
+  const [other] = layout([table([[cell([table([["in"]]), hidden])], ["next"]])]);
+  assert.equal(lineAt(other, "next")!.y, 24);
 });
 
 test("when a taller cell splits the row, an empty last paragraph after a table stays with that table", () => {

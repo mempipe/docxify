@@ -941,9 +941,9 @@ export class Paginator {
     let y = 0;
     let previous: Block | null = null;
     for (const [i, block] of blocks.entries()) {
-      if (cell && i === blocks.length - 1 && previous?.kind === "table" && block.kind === "paragraph" && block.inlines.length === 0 && !block.marker) {
-        // Word gives a cell's empty last paragraph no room when a table comes before it, whatever its spacing and mark. Its line is still laid out, at the table's foot, so the caret has a place there. A number or bullet would draw over what follows, so a paragraph that shows one keeps its line.
-        for (const line of this.lines(block, width, fields)) out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y, roomless: true });
+      if (cell && i === blocks.length - 1 && previous?.kind === "table" && block.kind === "paragraph" && block.size === 0) {
+        // Word gives a cell's empty last paragraph no room when a table comes before it, whatever its spacing, mark or list number, and puts its baseline at the table's foot. Its line is still laid out there, over the table's last row, so the caret and any number have a place. Hidden text is content: a paragraph holding only that keeps its line.
+        for (const line of this.lines(block, width, fields)) out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y: y - line.ascent, roomless: true });
         break;
       }
       y += spacing(previous, block);
@@ -1074,10 +1074,8 @@ export class Paginator {
 /** Stacked content cut at `y`: what is above, and what is below moved up to start at zero. */
 function cutStack(stack: Stacked, y: number): [Stacked, Stacked] {
   const notesOf = (fragments: Fragment[]) => fragments.flatMap((f) => (f.kind === "line" ? f.line.notes : []));
-  // A line that takes no room at the cut belongs to what is above it.
-  const isAbove = (f: Fragment) => f.y < y || (f.kind === "line" && f.roomless === true && f.y === y);
-  const above = stack.fragments.filter(isAbove);
-  const below = stack.fragments.filter((f) => !isAbove(f)).map((f) => shift(f, 0, -y));
+  const above = stack.fragments.filter((f) => f.y < y);
+  const below = stack.fragments.filter((f) => f.y >= y).map((f) => shift(f, 0, -y));
   return [
     { fragments: above, height: y, breaks: stack.breaks.filter((b) => b <= y), notes: notesOf(above), floats: stack.floats.filter((f) => f.y < y) },
     {

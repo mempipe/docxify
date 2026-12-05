@@ -7,7 +7,7 @@ Word was measured on 2026-12-05 by printing documents to PDF and reading each wo
 - a nested table of 30 rows that crosses a page break, with a header row on the outer table and on the nested one;
 - the paragraphs that can follow a nested table in its cell, listed in D1.
 
-`fixtures/generated/table.docx` was printed too. In Word, the row that holds its nested table is 21.36 points from baseline to baseline. In the editor, that row is 21.45 points tall after D1, and was 42.9 before it.
+`fixtures/generated/table.docx` and `fixtures/generated/nested-tables.docx` were printed too. In Word, the row that holds its nested table is 21.36 points from baseline to baseline. In the editor, that row is 21.45 points tall after D1, and was 42.9 before it.
 
 The probe documents are not kept in the repository. They were built by a script in the scratch space of the session that measured them, and this section and D1 describe each case so it can be rebuilt.
 
@@ -15,10 +15,10 @@ The probe documents are not kept in the repository. They were built by a script 
 
 Each item names the check that covers it, if any.
 
-- Where each nested cell's text starts, and its borders, in documents Word has saved. Nested tables are placed and drawn by the same rules as other tables. No check compares these places with Word's; #54 asks for one.
+- Where each nested cell's text starts, and its borders. Nested tables are placed and drawn by the same rules as other tables. The `nested_tables` browser check compares the editor with Word's print of `fixtures/generated/nested-tables.docx`. That fixture is marked for the current Word, and its grids fit their cells, so #54 and #55 do not apply to it. Each line of text starts within 1 point of Word's place. Word puts each deeper level a little further right: 0.1 points at the second level and 0.5 at the third. The check also expects each nested cell to have single borders on all four sides, as the table style gives them.
 - A nested table that crosses a page break. Word and the editor both repeat the outer table's header rows on the next page and do not repeat the nested table's. The layout test "a nested table across a page break repeats the outer table's header rows, not its own, as Word does" covers it. In the probe, the editor breaks the page two nested rows later than Word, because the rows above are about 24 points shorter in the editor (#49).
-- A merged cell in a nested table, and a third level of nesting. No check covers either.
-- A cell that holds a nested table is as tall as Word makes it (D1). The layout tests on a cell's empty last paragraph and the `table` browser check cover it.
+- A cell merged across two columns and a cell merged down two rows, in a nested table, and a third level of nesting. The `nested_tables` browser check covers them: the columns' widths follow their grids, the cell merged down spans both rows, and the text starts where Word starts it.
+- A cell that holds a nested table is as tall as Word makes it (D1). The layout tests on a cell's empty last paragraph, and the `table` and `nested_tables` browser checks, cover it.
 
 ## What differs, and where it is filed
 
@@ -49,24 +49,30 @@ Each case below is one row of the outer table, below a one-line label. The dista
 | S | a nested table, an empty paragraph, a nested table, then an empty paragraph | 53.76 | 63.11 | 50.49 |
 | T | a nested table, an empty paragraph, then a line of text | 52.56 | 50.49 | 50.49 |
 | U | a top-level table followed by an empty paragraph, as body text | 38.88 | 37.87 | 37.87 |
+| V | a nested table, then an empty numbered paragraph | 27.12 | 37.87 | 25.24 |
+| W | a nested table, then a paragraph whose only text is hidden | 40.08 | 37.87 | 37.87 |
+| X | a nested table, then an empty paragraph | 27.36 | 37.87 | 25.25 |
+| Y | a nested table, then a line of text | 39.84 | 37.87 | 37.86 |
+
+Cases V to Y were printed on 2026-12-06, in a document of their own with the same shape. Their "Editor before" column is the editor before this change.
 
 After the change, every case is about 2 points short of Word for each table in it. That is the border room in #49.
 
 The rule applies only to a cell's blocks. A header, a footer and the body keep the paragraph's line.
 
-"Empty" means the paragraph holds nothing to lay out. A paragraph whose only text is hidden counts as empty. A paragraph that shows a list number or bullet does not: its line keeps its room, as before this change, so the number is not drawn over what follows. Word was not measured for either case. Word could not be driven when the question came up.
+"Empty" means the paragraph holds no content at all. A list number does not count: case V takes no room in Word. Hidden text does count: case W keeps its line in Word, though nothing on it shows.
 
-### D2 — The hidden paragraph keeps its line, at the foot of the table
+### D2 — The hidden paragraph keeps its line, with its baseline at the foot of the table
 
 Proposed: awaiting operator approval.
 
-The paragraph still holds a caret position, and a person can type into it. So the editor still lays its line out, at the foot of the table before it, but the line adds nothing to the cell's height.
+The paragraph still holds a caret position, and a person can type into it. So the editor still lays its line out, but the line adds nothing to the cell's height.
 
-The line reaches below the cell, over the row or the body line under it. So that a click there still reaches what the person sees, a click treats the hidden line as having no height. The paragraph is reached with the arrow keys, from the nested table above it. The `table` browser check clicks to the right of the body line below such a table and expects the caret in that body line.
+Word draws case V's number with its baseline at the nested table's foot, over the table's last row: 2.9 points below that row's baseline. The editor puts the line's baseline at the table's foot too, so the number is drawn where Word draws it, 2.5 points below that row's baseline. Word's caret place in an unnumbered paragraph could not be measured. It is taken to be the same line.
 
-When a taller cell beside it makes the row split across pages, the hidden line stays on the page with the table it follows.
+The line lies over the nested table's last row, and its foot reaches a little below the cell. So that a click there reaches what the person sees, a click treats the hidden line as having no height. The paragraph is reached with the arrow keys, from the nested table above it. The `table` browser check clicks to the right of the body line below such a table and expects the caret in that body line.
 
-A selection that covers the hidden paragraph is drawn over what lies under the cell. This is tolerated: it shows only while that paragraph is selected. Word's own caret place in that paragraph could not be measured.
+A selection that covers the hidden paragraph is drawn over the nested table's last row. This is tolerated: it shows only while that paragraph is selected.
 
 ## Deferred
 
