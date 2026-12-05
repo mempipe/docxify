@@ -64,6 +64,12 @@ export interface DocxEditorProps {
   onSurface?(surface: Surface | null): void;
   /** The document could not be shown. The editor says why in place of the pages. */
   onError?(reason: string): void;
+  /**
+   * The address the five Fontsource packages are served under, such as
+   * `/fonts/`. Without it they are fetched from `./node_modules/@fontsource/`
+   * under the page's address. Read when the document opens.
+   */
+  fonts?: string;
   className?: string;
 }
 
@@ -283,8 +289,8 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
   /** The surface that is open now. The state above still holds a destroyed one for a render after the session changes. */
   const alive = useRef<Surface | null>(null);
   // The surface calls back long after a render, so it reads these through a ref.
-  const live = useRef({ notice, user, surface, onFollowLink: props.onFollowLink });
-  live.current = { notice, user, surface, onFollowLink: props.onFollowLink };
+  const live = useRef({ notice, user, surface, onFollowLink: props.onFollowLink, fonts: props.fonts });
+  live.current = { notice, user, surface, onFollowLink: props.onFollowLink, fonts: props.fonts };
 
   const setMode = (next: Mode) => {
     setOwnMode(next);
@@ -330,7 +336,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
     events.linking = askLink;
     events.commenting = () => askComment(null, null);
 
-    Surface.open(session.replica, session, (message) => live.current.notice(message)).then(
+    Surface.open(session.replica, session, (message) => live.current.notice(message), { fonts: live.current.fonts }).then(
       (ready) => {
         if (gone) return ready.destroy();
         opened = ready;

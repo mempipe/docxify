@@ -1,7 +1,20 @@
 {
   "name": "@mempipe/docxify-editor",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "A browser editor and viewer for DOCX, on pages laid out as Word lays them out.",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mempipe/docxify.git",
+    "directory": "packages/editor"
+  },
+  "files": [
+    "dist",
+    "LICENSE.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "exports": {
     "./docx_engine_wasm_bg.wasm": "./dist/pkg/docx_engine_wasm_bg.wasm",
@@ -17,7 +30,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test src/layout.test.ts src/editor.test.ts src/session.test.ts src/ui/links.test.ts",
+    "test": "node --test src/layout.test.ts src/editor.test.ts src/session.test.ts src/fonts.test.ts src/ui/links.test.ts",
     "types": "node src/generate-types.mjs --check"
   },
   "dependencies": {

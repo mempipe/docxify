@@ -39,9 +39,11 @@ tasks:
       - 'tools'
     inputs:
       - '@group(sources)'
+      - '/LICENSE.md'
     outputs:
       - 'dist'
       - 'src/pkg'
+      - 'LICENSE.md'
 
   test:
     command: 'pnpm run test'

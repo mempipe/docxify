@@ -20,13 +20,26 @@ for (const [pkg, family, names] of [
 const FALLBACK = COMPATIBLE.arial;
 const FACES = ["400", "400-italic", "700", "700-italic"];
 
+/** Where the Fontsource packages are served when a host does not say: under the page's own address. */
+export const DEFAULT_FONTS = "./node_modules/@fontsource/";
+
+/** The address of one face's stylesheet, in the Fontsource package `pkg` served under `fonts`. */
+export function fontStylesheet(fonts: string, pkg: string, face: string): string {
+  return `${fonts.endsWith("/") ? fonts : `${fonts}/`}${pkg}/${face}.css`;
+}
+
 export class FontResolver {
   private resolved = new Map<string, string>();
   private readonly available: (family: string) => boolean;
+  private readonly fonts: string;
 
-  /** Whether the browser can draw a family it was not given. */
-  constructor(available: (family: string) => boolean = () => false) {
+  /**
+   * `available` says whether the browser can draw a family it was not given.
+   * `fonts` is the address the five Fontsource packages are served under.
+   */
+  constructor(available: (family: string) => boolean = () => false, fonts: string = DEFAULT_FONTS) {
     this.available = available;
+    this.fonts = fonts;
   }
 
   /** The family to measure and paint `requested` with. */
@@ -46,9 +59,10 @@ export class FontResolver {
     const loads = await Promise.allSettled([...this.resolved.values()].map(used => {
       const bundled = COMPATIBLE[used.toLowerCase()];
       if (!bundled) return;
+      // One family loads once for the page, from whichever address asked first.
       let ready = bundledFonts.get(bundled.pkg);
       if (!ready) {
-        ready = loadFamily(bundled.family, bundled.pkg);
+        ready = loadFamily(bundled.family, bundled.pkg, this.fonts);
         bundledFonts.set(bundled.pkg, ready);
       }
       return ready;
@@ -60,10 +74,10 @@ export class FontResolver {
 // Stylesheets and faces belong to the page. Concurrent and later opens share the same load.
 const bundledFonts = new Map<string, Promise<void>>();
 
-async function loadFamily(family: string, pkg: string) {
+async function loadFamily(family: string, pkg: string, fonts: string) {
   const links = FACES.map(face => Object.assign(document.createElement("link"), {
     rel: "stylesheet",
-    href: `./node_modules/@fontsource/${pkg}/${face}.css`,
+    href: fontStylesheet(fonts, pkg, face),
   }));
   try {
     await Promise.all(links.map(link => new Promise<void>((resolve, reject) => {
