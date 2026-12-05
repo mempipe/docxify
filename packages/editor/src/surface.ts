@@ -875,7 +875,9 @@ export class Surface {
       const { line } = fragment;
       const left = fragment.x + extent(line).left;
       const right = fragment.x + extent(line).right;
-      const dy = y < fragment.y ? fragment.y - y : y > fragment.y + line.height ? y - fragment.y - line.height : 0;
+      // A line that takes no room is reached only by a point at its top, so a line laid over it wins a click.
+      const height = fragment.roomless ? 0 : line.height;
+      const dy = y < fragment.y ? fragment.y - y : y > fragment.y + height ? y - fragment.y - height : 0;
       const dx = x < left ? left - x : x > right ? x - right : 0;
       if (!best || dy < best.dy || (dy === best.dy && dx < best.dx)) best = { fragment, dy, dx };
     }

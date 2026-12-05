@@ -13,7 +13,7 @@ import { type Balloon, describe, markup, MOVE_COLOR, place, REPLY_HEIGHT } from 
 import { FixedMeasurer } from "./measure.ts";
 import { buildDoc, insertionOf, leafOf, schema } from "./model.ts";
 import { type Page, Paginator } from "./paginate.ts";
-import type { EffectiveParagraph, Inspection, InspectNode, Section, TabStop } from "./types.ts";
+import type { EffectiveParagraph, Inspection, InspectNode, Level, Section, TabStop } from "./types.ts";
 
 import { readFileSync } from "node:fs";
 import { formatNumber } from "./numbering.ts";
@@ -335,6 +335,19 @@ test("a cell's empty last paragraph after a table inside it takes no room, as in
   assert.ok(page.fragments.some((f) => f.kind === "line" && f.y === 12 && f.paragraph.inlines.length === 0));
   // An empty paragraph that is not the cell's last keeps its room.
   assert.equal(lineAt(page, "last")!.y, 24 + 12 + 12);
+});
+
+test("an empty last paragraph after a table inside a cell keeps its line when it shows a number", () => {
+  const level = { format: "decimal", justification: "left", start: 1, suffix: "nothing", text: "%1." } as Level;
+  const numbered = para("", {}, { marker: { text: "1.", style, level } });
+  const [page] = layout([table([[cell([table([["in"]]), numbered])], ["next"]])]);
+  assert.equal(lineAt(page, "1.")!.y, 12);
+  assert.equal(lineAt(page, "next")!.y, 24);
+});
+
+test("when a taller cell splits the row, an empty last paragraph after a table stays with that table", () => {
+  const pages = layout([table([[cell([table([["in"]]), para("")]), cell(many(7, "b"), 1, 1)], ["next"]], 0, [30, 30])]);
+  assert.deepEqual(pages.map(texts), [["in", "", "b0", "b1", "b2", "b3", "b4"], ["b5", "b6", "next"]]);
 });
 
 test("a nested table across a page break repeats the outer table's header rows, not its own, as Word does", () => {

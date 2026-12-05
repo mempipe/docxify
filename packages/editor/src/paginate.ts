@@ -29,7 +29,16 @@ import type { Border, Edges, NodeId, Section, StoryRef } from "./types.ts";
 
 /** Something drawn on a page. Lengths are points from the page's top left. */
 export type Fragment =
-  | { kind: "line"; story: NodeId | null; paragraph: Paragraph; line: Line; x: number; y: number }
+  | {
+      kind: "line";
+      story: NodeId | null;
+      paragraph: Paragraph;
+      line: Line;
+      x: number;
+      y: number;
+      /** The line takes no room, so what follows it is laid over it. */
+      roomless?: true;
+    }
   | { kind: "cell"; readOnly?: boolean; x: number; y: number; width: number; height: number; borders: Edges<Border>; shading?: string }
   | { kind: "rule"; x: number; y: number; width: number }
   | { kind: "image"; x: number; y: number; width: number; height: number; image: Image; behind: boolean };
@@ -932,9 +941,9 @@ export class Paginator {
     let y = 0;
     let previous: Block | null = null;
     for (const [i, block] of blocks.entries()) {
-      if (cell && i === blocks.length - 1 && previous?.kind === "table" && block.kind === "paragraph" && block.inlines.length === 0) {
-        // Word gives a cell's empty last paragraph no room when a table comes before it, whatever its spacing and mark. Its line is still laid out, at the table's foot, so the caret has a place there.
-        for (const line of this.lines(block, width, fields)) out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y });
+      if (cell && i === blocks.length - 1 && previous?.kind === "table" && block.kind === "paragraph" && block.inlines.length === 0 && !block.marker) {
+        // Word gives a cell's empty last paragraph no room when a table comes before it, whatever its spacing and mark. Its line is still laid out, at the table's foot, so the caret has a place there. A number or bullet would draw over what follows, so a paragraph that shows one keeps its line.
+        for (const line of this.lines(block, width, fields)) out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y, roomless: true });
         break;
       }
       y += spacing(previous, block);
@@ -1065,8 +1074,10 @@ export class Paginator {
 /** Stacked content cut at `y`: what is above, and what is below moved up to start at zero. */
 function cutStack(stack: Stacked, y: number): [Stacked, Stacked] {
   const notesOf = (fragments: Fragment[]) => fragments.flatMap((f) => (f.kind === "line" ? f.line.notes : []));
-  const above = stack.fragments.filter((f) => f.y < y);
-  const below = stack.fragments.filter((f) => f.y >= y).map((f) => shift(f, 0, -y));
+  // A line that takes no room at the cut belongs to what is above it.
+  const isAbove = (f: Fragment) => f.y < y || (f.kind === "line" && f.roomless === true && f.y === y);
+  const above = stack.fragments.filter(isAbove);
+  const below = stack.fragments.filter((f) => !isAbove(f)).map((f) => shift(f, 0, -y));
   return [
     { fragments: above, height: y, breaks: stack.breaks.filter((b) => b <= y), notes: notesOf(above), floats: stack.floats.filter((f) => f.y < y) },
     {

@@ -111,6 +111,12 @@ export async function run(mode, a, b, fixture) {
   const nested = await a.ev(`nested()`);
   check(`${mode} opened: the cell holding a nested table is as tall as that table's cell`,
     nested.heights.length === 2 && nested.heights[0] === nested.heights[1] && nested.inner === nested.last, nested);
+  // That paragraph's line lies over the line below the table, and a click to the right of the line below still lands in it.
+  const [cx, cy] = await a.ev(`(() => { const r = [...document.querySelectorAll(".pages .line")].find((l) => l.textContent.includes("After the table.")).querySelector("span:last-child").getBoundingClientRect(); return [r.right + 150, r.top + r.height / 2]; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x: cx, y: cy, button: "left", clickCount: 1 });
+  await settle();
+  const clicked = await a.ev(`pm().state.selection.$head.parent.textContent`);
+  check(`${mode} opened: a click right of the line below the table lands in that line`, clicked === "After the table.", clicked);
 
   // The table buttons show only with the caret in a table.
   const before = await a.ev(`start(0)`);
