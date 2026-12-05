@@ -361,6 +361,13 @@ test("a nested table across a page break repeats the outer table's header rows, 
   assert.deepEqual(pages.map(texts), [["Head", "ih", "n0", "n1", "n2"], ["Head", "n3", "n4", "n5", ""]]);
 });
 
+test("when a nested table splits, an empty last paragraph after it goes with its last row, however large its mark", () => {
+  const inner = table(Array.from({ length: 6 }, (_, i) => [`n${i}`]));
+  const tail = para("", {}, { mark: blocks.style({ font: "Test", size_half_points: 48 }) });
+  const pages = layout([table([[cell([inner, tail])]])]);
+  assert.deepEqual(pages.map(texts), [["n0", "n1", "n2", "n3", "n4"], ["n5", ""]]);
+});
+
 test("a row taller than the room left splits between lines", () => {
   const tall = "aaaaaaaaa bbbbbbbbb ccccccccc ddddddddd";
   const pages = layout([...many(3), table([[tall]])]);

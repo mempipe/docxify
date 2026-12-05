@@ -1074,8 +1074,10 @@ export class Paginator {
 /** Stacked content cut at `y`: what is above, and what is below moved up to start at zero. */
 function cutStack(stack: Stacked, y: number): [Stacked, Stacked] {
   const notesOf = (fragments: Fragment[]) => fragments.flatMap((f) => (f.kind === "line" ? f.line.notes : []));
-  const above = stack.fragments.filter((f) => f.y < y);
-  const below = stack.fragments.filter((f) => f.y >= y).map((f) => shift(f, 0, -y));
+  // A line that takes no room hangs from its baseline at a table's foot, so it goes with that table's last row.
+  const isAbove = (f: Fragment) => (f.kind === "line" && f.roomless ? f.y + f.line.ascent <= y : f.y < y);
+  const above = stack.fragments.filter(isAbove);
+  const below = stack.fragments.filter((f) => !isAbove(f)).map((f) => shift(f, 0, -y));
   return [
     { fragments: above, height: y, breaks: stack.breaks.filter((b) => b <= y), notes: notesOf(above), floats: stack.floats.filter((f) => f.y < y) },
     {

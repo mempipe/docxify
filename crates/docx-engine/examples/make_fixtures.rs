@@ -921,8 +921,6 @@ fn paragraph_layout() -> Fixture {
     ))
 }
 
-/// Red double borders of several widths between the rows of one table, with
-/// no other borders, so each can be measured on its own.
 /// Tables inside table cells: one with merged cells, and three levels deep. Marked for the current Word, whose cell margins come from the default table style.
 fn nested_tables() -> Fixture {
     let styles = format!(
@@ -1012,6 +1010,8 @@ fn nested_tables() -> Fixture {
     )
 }
 
+/// Red double borders of several widths between the rows of one table, with
+/// no other borders, so each can be measured on its own.
 fn double_borders() -> Fixture {
     let rows: String = [("Above", 0), ("Four", 4), ("Eight", 8), ("Eleven", 11), ("Sixteen", 16)]
         .iter()

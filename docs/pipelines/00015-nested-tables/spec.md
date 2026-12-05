@@ -72,6 +72,8 @@ Word draws case V's number with its baseline at the nested table's foot, over th
 
 The line lies over the nested table's last row, and its foot reaches a little below the cell. So that a click there reaches what the person sees, a click treats the hidden line as having no height. The paragraph is reached with the arrow keys, from the nested table above it. The `table` browser check clicks to the right of the body line below such a table and expects the caret in that body line.
 
+When a page break falls inside the nested table, the line goes to the page that holds the table's last row, because its baseline is at that row's foot. This holds even when its mark is taller than that row.
+
 A selection that covers the hidden paragraph is drawn over the nested table's last row. This is tolerated: it shows only while that paragraph is selected.
 
 ## Deferred
