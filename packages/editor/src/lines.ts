@@ -38,8 +38,9 @@ export interface Piece {
 
 export interface Line {
   pieces: Piece[];
-  /** From the line's top to its baseline, including the line spacing added above the text. */
+  /** From the line's top to its baseline, wherever the paragraph's line rule puts the baseline. */
   ascent: number;
+  /** How far below the baseline the line's content reaches. The line itself can end above or below that: its foot is `height` below its top. */
   descent: number;
   height: number;
   /** The positions the line holds, relative to the paragraph's content. */

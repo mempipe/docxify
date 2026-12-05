@@ -183,6 +183,7 @@ Not measured: a picture among text at a multiple below single. The rule places i
 
 ## Deferred
 
+- **Cutting off a picture that rises above its line.** Under "exactly", and under a multiple below single, a picture can be taller than its line. Word cuts off the part above the line's top. The editor draws the whole picture, over the line above, as it did before this pipeline. The condition that brings it back: a document shows it.
 - **A comment on a floating picture.** This pipeline covers inline pictures, which is what the intent names and the operator's document holds. A comment whose range holds only a floating picture still goes to the top of the first page, and the picture is not marked. A floating picture is placed by the page, not on a line, so it needs its own way to carry a comment. The condition that brings it back: the operator asks for it, or a document shows it.
 
 ## Verification
