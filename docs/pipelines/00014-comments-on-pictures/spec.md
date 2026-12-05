@@ -140,10 +140,19 @@ The other line rules, for a 100-point picture alone on its line at 12 points:
   | After the picture shorter than a line of text | 458.5 | 459.1 |
 
   The print's scale was set from two lines: the first line of the first page at 72 points, and the line under the second page's 72-point picture at 144. `scripts/compare-with-word.mjs` reports this fixture as differing, because Word's print holds the balloons' text as lines of the page. Its page counts agree.
+- `scripts/compare-with-word.mjs` on the other fixtures that hold pictures, whose picture lines D2 makes shorter. Each has Word's page count, and each result is the same with main's layout as with this change:
+
+  | Fixture | Pages, Word and the editor | Lines the same |
+  | --- | --- | --- |
+  | `generated/image.docx` | 1 and 1 | 2 of 2 |
+  | `generated/anchored-image.docx` | 1 and 1 | 4 of 20 |
+  | `generated/complex-mixed.docx` | 3 and 3 | 22 of 31 |
+  | `real-world/python-docx.docx` | 1 and 1 | 17 of 21 |
+
+  The last three are outside the script's tolerance of 95% of lines, on main as here. Their lines differ in where text wraps beside a floating picture, and in how the print's text reads bullets and table cells. Neither is a line's height.
 - `moon check --all`: all 21 tasks pass.
 - `node scripts/check-browser.mjs`: all 24 features pass, 2,398 checks.
 
 Not checked:
 
-- `scripts/compare-with-word.mjs` on the other fixtures that hold pictures: `anchored-image`, `complex-mixed`, `image` and `python-docx`. Word asked for access to each file, which only the operator can grant. D2 changes how tall their picture lines are.
 - Where Word draws a picture in a line at "exactly" spacing.
