@@ -418,7 +418,7 @@ test("line spacing adds to a picture's line by the font's height, not the pictur
   assert.equal(spaced(276, alone).height, 40 + 0.15 * 12);
   assert.equal(spaced(480, alone).height, 40 + 12);
   assert.equal(spaced(192, alone).height, 40 - 0.2 * 12);
-  // The room a multiple adds goes above the picture, as it goes above text.
+  // The editor puts the room a multiple adds above the picture, as it does above text. Word puts it below.
   assert.deepEqual([spaced(480, alone).ascent, spaced(480, alone).descent], [52, 0]);
   // Among text, the picture sits on the baseline and the text's descent is below it.
   const among = [...inlines("a"), picture(40, 1)];
@@ -469,7 +469,7 @@ test("a comment on a picture is beside the picture, on its page", () => {
   const [alone] = m.pages[1];
   const [among] = m.pages[2];
   assert.deepEqual([alone.top, alone.from, alone.to], [0, 30, 31]);
-  // The balloon starts at the top of the line, as for text. Double spacing puts 12pt above the picture, and the connector meets the picture, not that room.
+  // The balloon starts at the top of the line, as for text. The editor puts double spacing's 12pt above the picture, where Word puts it below, and the connector meets the picture, not that room.
   assert.deepEqual(alone.anchor, { x: 20, y: 12 });
   assert.deepEqual([among.top, among.from, among.to, among.anchor], [0, 44, 45, { x: 4 * 6 + 20, y: 0 }]);
   assert.deepEqual([...m.comments.keys()], ["0", "1"]);

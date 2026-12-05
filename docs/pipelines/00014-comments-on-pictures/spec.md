@@ -137,7 +137,7 @@ The other line rules, for a 100-point picture alone on its line at 12 points:
   | After the picture among text | 431.6 | 432.2 |
   | After the picture shorter than a line of text | 458.5 | 459.1 |
 
-  The print's scale was set from two lines: the first line of the first page at 72 points, and the line under the second page's 72-point picture at 144. `scripts/compare-with-word.mjs` reports this fixture as differing, because Word's print holds the balloons' text as lines of the page. Its page counts agree.
+  The print's scale was set from two lines: the first line of the first page at 72 points, and the line under the second page's 72-point picture at 144. `scripts/compare-with-word.mjs` reports this fixture as differing, with 6 of 12 lines the same, for two reasons. Word's print holds the balloons' text as lines of the page. And the print's text reads the line with a picture among text as two pieces, one on each side of the picture. Neither is a difference in layout. Its page counts agree.
 - `scripts/compare-with-word.mjs` on the other fixtures that hold pictures, whose picture lines D2 makes shorter. Each has Word's page count, and each result is the same with main's layout as with this change:
 
   | Fixture | Pages, Word and the editor | Lines the same |

@@ -48,7 +48,7 @@ export async function run(mode, a, b) {
   check(`${mode} the last commented picture, and its comment, are on the second page`, pictures[3].page === 1 && balloons.some((x) => x.comment === "3" && x.page === 1), [pictures[3], balloons]);
   check(`${mode} each commented picture is marked`, marked.length === 4 && marked.every(([, outline]) => outline === "solid"), marked);
 
-  // The balloon is beside the top of the line. Double spacing leaves room above the picture, and the connector meets the picture, not that room.
+  // The balloon is beside the top of the line. The editor puts the room double spacing adds above the picture, where Word puts it below, and the connector meets the picture, not that room.
   const spaced = pictures[1];
   await a.ev(`document.querySelectorAll(".pages .page")[0].scrollIntoView()`);
   await a.paint();
