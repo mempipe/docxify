@@ -24,6 +24,8 @@ Answers the issue's request to check "other properties that base style sheets co
 - `display: block` changes nothing, because a picture is absolutely positioned and so is displayed as a block anyway.
 - `vertical-align` has no effect on an absolutely positioned element.
 
-`max-width` is the one the editor never sets inline, so it is the one a host's rule can win.
+Of the properties checked, `max-width` is the only one the editor does not set inline, so it is the only one of them a host's rule can win.
 
-The rule's selector, `.pages img`, outranks a host's `img`. A host rule with a class or an ID, such as `.prose img`, could still win. That is not reported, and a host that writes one can scope it away from the editor.
+The editor sets only a picture's position, width and height inline. A host rule for any other property still reaches its pictures. A rule for `padding`, `border` or `margin` changes where a picture is drawn or how much room it takes. Tailwind's base rules set none of these in a way that does. Its `border: 0 solid` adds no width. A host that sets them on every image can scope those rules away from the editor.
+
+The rule's selector, `.pages img`, outranks a host's `img`. A host rule with a class or an ID, such as `.prose img`, could still win. Nobody has reported that, and a host that writes one can scope it away from the editor.
