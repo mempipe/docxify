@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Pictures under a host's image styles

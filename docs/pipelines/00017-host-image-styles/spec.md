@@ -14,8 +14,6 @@ Before the fix, the inline picture went from 96 by 96 pixels to 0 by 96. The anc
 
 ### D1 — The editor resets only `max-width` on its pictures
 
-Proposed: awaiting operator approval.
-
 The editor's page styles give `.pages img` `max-width: none`. They set nothing else for a host's sake.
 
 Answers the issue's request to check "other properties that base style sheets commonly set on `img`, such as `height: auto` and `display: block`":
