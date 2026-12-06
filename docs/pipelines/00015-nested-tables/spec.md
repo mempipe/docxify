@@ -11,6 +11,8 @@ Word was measured on 2026-12-05 by printing documents to PDF and reading each wo
 
 The probe documents are not kept in the repository. They were built by a script in the scratch space of the session that measured them, and this section and D1 describe each case so it can be rebuilt.
 
+The operator approved D1 and D2 on 2026-12-06.
+
 ## What matches
 
 Each item names the check that covers it, if any.
@@ -30,8 +32,6 @@ Each of these shows in nested tables, but none is about nesting:
 - When no table style sets cell margins, Word gives cells none. The engine gives them 108 twips (#56).
 
 ### D1 — A cell's empty last paragraph after a table takes no room
-
-Proposed: awaiting operator approval.
 
 Word ends a cell with a paragraph. A cell that holds a nested table therefore ends with a paragraph after that table, usually an empty one. The editor gave that paragraph a line of its own, so each such cell was about one line taller than in Word.
 
@@ -63,8 +63,6 @@ The rule applies only to a cell's blocks. A header, a footer and the body keep t
 "Empty" means the paragraph holds no content at all. A list number does not count: case V takes no room in Word. Hidden text does count: case W keeps its line in Word, though nothing on it shows.
 
 ### D2 — The hidden paragraph keeps its line, with its baseline at the foot of the table
-
-Proposed: awaiting operator approval.
 
 The paragraph still holds a caret position, and a person can type into it. So the editor still lays its line out, but the line adds nothing to the cell's height.
 
