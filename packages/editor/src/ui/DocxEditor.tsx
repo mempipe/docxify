@@ -354,7 +354,8 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
           ask({ kind: "fill", node, at });
         };
         ready.onLayout = locate;
-        scroller.current?.replaceChildren(ready.root);
+        // React owns the loading message beside the pages, and removes it itself.
+        scroller.current?.append(ready.root);
         // A window narrower than the page starts with the whole page in view.
         const fit = ready.fit((scroller.current?.clientWidth ?? Infinity) - 32);
         if (fit < 1) {
@@ -378,6 +379,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
       for (const key of ["formatting", "linking", "commenting"] as const) delete events[key];
       Object.assign(events, host);
       setSurface(null);
+      setFailed(null);
       ask(null);
       setShown(NOTHING);
       props.onSurface?.(null);
@@ -616,13 +618,23 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
       )}
 
       <div className="docxify-scroller" ref={scroller} onScroll={locate}>
-        {failed && <p className="docxify-failed">Could not open the document. {failed}</p>}
+        {failed ? (
+          <p className="docxify-failed">Could not open the document. {failed}</p>
+        ) : (
+          !surface && (
+            <p className="docxify-loading" role="status">
+              Loading document…
+            </p>
+          )
+        )}
       </div>
 
       <div className="docxify-status">
-        <span>
-          Page {page.at} of {page.of}
-        </span>
+        {surface && (
+          <span>
+            Page {page.at} of {page.of}
+          </span>
+        )}
         {mode === "edit" && <span className="docxify-hint">Double-click a header or footer to edit it</span>}
         {suggesting && (
           <span className="docxify-hint" title={`Typing and deleting are recorded as ${user.name}.`}>
