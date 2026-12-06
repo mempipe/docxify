@@ -435,6 +435,7 @@ export const PAINT_CSS = `
 .pages .reply{position:absolute;right:7.5pt;bottom:2pt;height:${REPLY_HEIGHT - 2}pt;padding:0 2pt;border:0;background:none;color:var(--bar);font:600 7.5pt/1 var(--docxify-font,system-ui,sans-serif);cursor:pointer}
 .pages .connector>svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
 .pages img,.pages .picture,.pages .cell,.pages .edge{position:absolute}
+.pages img{max-width:none}
 .pages .edge{width:0;height:0;box-sizing:content-box}
 .pages img[data-comments],.pages .picture[data-comments]{outline:2pt solid var(--comment);outline-offset:-2pt}
 .pages .picture.missing{box-sizing:border-box;border:1px dashed #999;background:#f4f4f4;color:#666;font:9pt sans-serif;overflow:hidden;padding:2pt}
