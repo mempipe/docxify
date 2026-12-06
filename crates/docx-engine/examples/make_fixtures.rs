@@ -921,6 +921,95 @@ fn paragraph_layout() -> Fixture {
     ))
 }
 
+/// Tables inside table cells: one with merged cells, and three levels deep. Marked for the current Word, whose cell margins come from the default table style.
+fn nested_tables() -> Fixture {
+    let styles = format!(
+        concat!(
+            r#"{DECL}<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/><w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:tblBorders></w:tblPr></w:style>"#,
+            r#"</w:styles>"#
+        ),
+        DECL = DECL,
+        NS = NS,
+    );
+    let settings = format!(
+        r#"{DECL}<w:settings {NS}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+    );
+    let cell = |width: u32, tc_pr: &str, content: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{tc_pr}</w:tcPr>{content}</w:tc>"#
+        )
+    };
+    let table = |grid: &[u32], rows: &str| {
+        let cols: String = grid
+            .iter()
+            .map(|w| format!(r#"<w:gridCol w:w="{w}"/>"#))
+            .collect();
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid>{cols}</w:tblGrid>{rows}</w:tbl>"#
+        )
+    };
+    // Every grid fits its cell, so Word keeps the stored widths.
+    let outer = |left: &str, middle: &str, right: &str| {
+        table(
+            &[3000, 3000, 3000],
+            &format!(
+                "<w:tr>{}{}{}</w:tr>",
+                cell(3000, "", &p(left)),
+                cell(3000, "", middle),
+                cell(3000, "", &p(right))
+            ),
+        )
+    };
+    let merged = table(
+        &[900, 900, 900],
+        &format!(
+            "<w:tr>{}{}</w:tr><w:tr>{}{}{}</w:tr>",
+            cell(900, r#"<w:vMerge w:val="restart"/>"#, &p("Down")),
+            cell(1800, r#"<w:gridSpan w:val="2"/>"#, &p("Across")),
+            cell(900, "<w:vMerge/>", "<w:p/>"),
+            cell(900, "", &p("Two")),
+            cell(900, "", &p("Three")),
+        ),
+    );
+    let deepest = table(
+        &[1000, 1000],
+        &format!(
+            "<w:tr>{}{}</w:tr>",
+            cell(1000, "", &p("Deep A")),
+            cell(1000, "", &p("Deep B"))
+        ),
+    );
+    let second = table(
+        &[2600],
+        &format!(
+            "<w:tr>{}</w:tr>",
+            cell(2600, "", &format!("{}{deepest}<w:p/>", p("Level two")))
+        ),
+    );
+    Fixture::new(format!(
+        "{}{}{}{}{}{SECT}",
+        p("Merged cells in a nested table."),
+        outer("Merged left", &format!("{merged}<w:p/>"), "Merged right"),
+        p("Three levels."),
+        outer(
+            "Levels left",
+            &format!("{}{second}<w:p/>", p("Level one")),
+            "Levels right"
+        ),
+        p("After the tables."),
+    ))
+    .with_styles(styles)
+    .rel("rIdSettings", "settings", "settings.xml")
+    .part(
+        "word/settings.xml",
+        Some("application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"),
+        settings,
+    )
+}
+
 /// Red double borders of several widths between the rows of one table, with
 /// no other borders, so each can be measured on its own.
 fn double_borders() -> Fixture {
@@ -1268,6 +1357,7 @@ fn main() {
         ("hidden-text", Fixture::new(format!("{}{SECT}", hidden_text()))),
         ("table-styles", table_styles()),
         ("double-borders", double_borders()),
+        ("nested-tables", nested_tables()),
         ("fields", Fixture::new(fields())),
     ];
 

@@ -29,7 +29,16 @@ import type { Border, Edges, NodeId, Section, StoryRef } from "./types.ts";
 
 /** Something drawn on a page. Lengths are points from the page's top left. */
 export type Fragment =
-  | { kind: "line"; story: NodeId | null; paragraph: Paragraph; line: Line; x: number; y: number }
+  | {
+      kind: "line";
+      story: NodeId | null;
+      paragraph: Paragraph;
+      line: Line;
+      x: number;
+      y: number;
+      /** The line takes no room, so what follows it is laid over it. */
+      roomless?: true;
+    }
   | { kind: "cell"; readOnly?: boolean; x: number; y: number; width: number; height: number; borders: Edges<Border>; shading?: string }
   | { kind: "rule"; x: number; y: number; width: number }
   | { kind: "image"; x: number; y: number; width: number; height: number; image: Image; behind: boolean };
@@ -847,7 +856,7 @@ export class Paginator {
         const x = left + at(column);
         const cellWidth = at(column + cell.span) - at(column);
         const spanned = Math.max(1, cell.rowspan);
-        const stack = this.stack(cell.blocks, story, cellWidth - cell.margins.left - cell.margins.right, fields);
+        const stack = this.stack(cell.blocks, story, cellWidth - cell.margins.left - cell.margins.right, fields, true);
         return { cell, row: r, rows: spanned, x, width: cellWidth, stack };
       });
     });
@@ -926,12 +935,17 @@ export class Paginator {
     return { fragments, floats };
   }
 
-  /** Lays blocks out at `width` without page breaks. */
-  private stack(blocks: Block[], story: NodeId | null, width: number, fields: Fields | undefined): Stacked {
+  /** Lays blocks out at `width` without page breaks. `cell` says the blocks are a table cell's. */
+  private stack(blocks: Block[], story: NodeId | null, width: number, fields: Fields | undefined, cell = false): Stacked {
     const out: Stacked = { fragments: [], height: 0, breaks: [], notes: [], floats: [] };
     let y = 0;
     let previous: Block | null = null;
-    for (const block of blocks) {
+    for (const [i, block] of blocks.entries()) {
+      if (cell && i === blocks.length - 1 && previous?.kind === "table" && block.kind === "paragraph" && block.size === 0) {
+        // Word gives a cell's empty last paragraph no room when a table comes before it, whatever its spacing, mark or list number, and puts its baseline at the table's foot. Its line is still laid out there, over the table's last row, so the caret and any number have a place. Hidden text is content: a paragraph holding only that keeps its line.
+        for (const line of this.lines(block, width, fields)) out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y: y - line.ascent, roomless: true });
+        break;
+      }
       y += spacing(previous, block);
       if (block.kind === "paragraph") {
         for (const float of floatsOf(block)) out.floats.push({ float, x: 0, y, width });
@@ -1060,8 +1074,10 @@ export class Paginator {
 /** Stacked content cut at `y`: what is above, and what is below moved up to start at zero. */
 function cutStack(stack: Stacked, y: number): [Stacked, Stacked] {
   const notesOf = (fragments: Fragment[]) => fragments.flatMap((f) => (f.kind === "line" ? f.line.notes : []));
-  const above = stack.fragments.filter((f) => f.y < y);
-  const below = stack.fragments.filter((f) => f.y >= y).map((f) => shift(f, 0, -y));
+  // A line that takes no room hangs from its baseline at a table's foot, so it goes with that table's last row.
+  const isAbove = (f: Fragment) => (f.kind === "line" && f.roomless ? f.y + f.line.ascent <= y : f.y < y);
+  const above = stack.fragments.filter(isAbove);
+  const below = stack.fragments.filter((f) => !isAbove(f)).map((f) => shift(f, 0, -y));
   return [
     { fragments: above, height: y, breaks: stack.breaks.filter((b) => b <= y), notes: notesOf(above), floats: stack.floats.filter((f) => f.y < y) },
     {

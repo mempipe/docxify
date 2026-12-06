@@ -43,6 +43,12 @@ export const helpers = `(() => {
     return [[...document.querySelectorAll(".pages .page")].indexOf(caret.closest(".page")), caret.style.left, caret.style.top];
   };
   window.tablebar = () => !$id("table").hasAttribute("data-disabled");
+  // The drawn cells around the line "Inner A", in the table nested in a cell, as their heights; and the tops of that line and of the line "Last cell", which shares its row.
+  window.nested = () => { const fragments = docxDemo.surface.pages[0].fragments;
+    const line = (text) => fragments.find((f) => f.kind === "line" && f.line.pieces.map((p) => p.text).join("").trim() === text);
+    const inner = line("Inner A"), last = line("Last cell");
+    const around = fragments.filter((f) => f.kind === "cell" && f.x <= inner.x && inner.x < f.x + f.width && f.y <= inner.y && inner.y < f.y + f.height);
+    return { heights: around.map((f) => f.height), inner: inner.y, last: last.y }; };
   window.widths = () => { const t = firstTable(); return t ? docxDemo.session.inspectNode(t.attrs.id).grid : null; };
   window.opened = []; window.open = (url, name, features) => { opened.push([url, name, features]); return null; };
   window.exported = () => { return docxDemo.engine.validate(docxDemo.session.replica.export()).valid; };
@@ -101,6 +107,16 @@ export async function run(mode, a, b, fixture) {
   };
   const original = await a.ev(`texts()`);
   await expect("opened", ORIGINAL);
+  // As in Word, the empty paragraph after the nested table takes no room, so its row is one line tall.
+  const nested = await a.ev(`nested()`);
+  check(`${mode} opened: the cell holding a nested table is as tall as that table's cell`,
+    nested.heights.length === 2 && nested.heights[0] === nested.heights[1] && nested.inner === nested.last, nested);
+  // That paragraph's line lies over the line below the table, and a click to the right of the line below still lands in it.
+  const [cx, cy] = await a.ev(`(() => { const r = [...document.querySelectorAll(".pages .line")].find((l) => l.textContent.includes("After the table.")).querySelector("span:last-child").getBoundingClientRect(); return [r.right + 150, r.top + r.height / 2]; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x: cx, y: cy, button: "left", clickCount: 1 });
+  await settle();
+  const clicked = await a.ev(`pm().state.selection.$head.parent.textContent`);
+  check(`${mode} opened: a click right of the line below the table lands in that line`, clicked === "After the table.", clicked);
 
   // The table buttons show only with the caret in a table.
   const before = await a.ev(`start(0)`);

@@ -13,7 +13,7 @@ import { type Balloon, describe, markup, MOVE_COLOR, place, REPLY_HEIGHT } from 
 import { FixedMeasurer } from "./measure.ts";
 import { buildDoc, insertionOf, leafOf, schema } from "./model.ts";
 import { type Page, Paginator } from "./paginate.ts";
-import type { EffectiveParagraph, Inspection, InspectNode, Section, TabStop } from "./types.ts";
+import type { EffectiveParagraph, Inspection, InspectNode, Level, Section, TabStop } from "./types.ts";
 
 import { readFileSync } from "node:fs";
 import { formatNumber } from "./numbering.ts";
@@ -325,6 +325,47 @@ test("a float anchored in a table cell is drawn", () => {
   const [page] = layout([para("p0"), table([["a", cell([holder], 1, 1)]], 0, [20, 40])]);
   const image = page.fragments.find((f) => f.kind === "image");
   assert.deepEqual(image && [image.x, image.y], [50, 12]);
+});
+
+test("a cell's empty last paragraph after a table inside it takes no room, as in Word, and keeps its line", () => {
+  const nested = (...after: Paragraph[]) => cell([table([["in"]]), ...after]);
+  const [page] = layout([table([[nested(para(""))], ["next"]]), table([[nested(para(""), para("last"))]])]);
+  assert.equal(lineAt(page, "next")!.y, 12);
+  // The caret still has a line to sit on, with its baseline at the foot of the table, as Word draws a number there.
+  assert.ok(page.fragments.some((f) => f.kind === "line" && f.y + f.line.ascent === 12 && f.paragraph.inlines.length === 0));
+  // An empty paragraph that is not the cell's last keeps its room.
+  assert.equal(lineAt(page, "last")!.y, 24 + 12 + 12);
+});
+
+test("an empty last paragraph after a table inside a cell takes no room with a number, and keeps its line with hidden text, as in Word", () => {
+  const level = { format: "decimal", justification: "left", start: 1, suffix: "nothing", text: "%1." } as Level;
+  const numbered = para("", {}, { marker: { text: "1.", style, level } });
+  const [page] = layout([table([[cell([table([["in"]]), numbered])], ["next"]])]);
+  const number = lineAt(page, "1.")!;
+  assert.equal(number.y + number.line.ascent, 12);
+  assert.equal(lineAt(page, "next")!.y, 12);
+  // Hidden text lays nothing out, but it is content.
+  const hidden = para("", {}, { inlines: [], size: 6 });
+  const [other] = layout([table([[cell([table([["in"]]), hidden])], ["next"]])]);
+  assert.equal(lineAt(other, "next")!.y, 24);
+});
+
+test("when a taller cell splits the row, an empty last paragraph after a table stays with that table", () => {
+  const pages = layout([table([[cell([table([["in"]]), para("")]), cell(many(7, "b"), 1, 1)], ["next"]], 0, [30, 30])]);
+  assert.deepEqual(pages.map(texts), [["in", "", "b0", "b1", "b2", "b3", "b4"], ["b5", "b6", "next"]]);
+});
+
+test("a nested table across a page break repeats the outer table's header rows, not its own, as Word does", () => {
+  const inner = table([["ih"], ...Array.from({ length: 6 }, (_, i) => [`n${i}`])], 1);
+  const pages = layout([table([["Head"], [cell([inner, para("")])]], 1)]);
+  assert.deepEqual(pages.map(texts), [["Head", "ih", "n0", "n1", "n2"], ["Head", "n3", "n4", "n5", ""]]);
+});
+
+test("when a nested table splits, an empty last paragraph after it goes with its last row, however large its mark", () => {
+  const inner = table(Array.from({ length: 6 }, (_, i) => [`n${i}`]));
+  const tail = para("", {}, { mark: blocks.style({ font: "Test", size_half_points: 48 }) });
+  const pages = layout([table([[cell([inner, tail])]])]);
+  assert.deepEqual(pages.map(texts), [["n0", "n1", "n2", "n3", "n4"], ["n5", ""]]);
 });
 
 test("a row taller than the room left splits between lines", () => {
