@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Keep the toolbar unavailable while opening
