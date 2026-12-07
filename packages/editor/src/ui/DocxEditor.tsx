@@ -160,6 +160,8 @@ function Tool(props: { name: string; label: string; reason?: string; pressed?: b
  */
 function useGate(reason: string | undefined) {
   const [open, setOpen] = useState(false);
+  // Discard the old menu state so it cannot reopen when the reason disappears.
+  if (open && reason) setOpen(false);
   const why = useId();
   return {
     open: open && !reason,
@@ -404,8 +406,8 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
       .map((style) => ({ value: style.id, label: capital(style.name || style.id), first: !!style.is_default }))
       .sort((a, b) => Number(b.first) - Number(a.first) || a.label.localeCompare(b.label));
   }, [surface]);
-  // An empty style is the default one, and null means the selected paragraphs differ.
-  const style = shown.style === null ? null : shown.style || (surface && builtIn(surface.inspection.styles, 0)?.id) || null;
+  // The editor reports an empty style for the default, and null for mixed styles.
+  const style = !surface || shown.style === null ? null : shown.style || builtIn(surface.inspection.styles, 0)?.id || null;
 
   const zoomTo = (next: number) => {
     if (!surface) return;
@@ -453,7 +455,9 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
   };
 
   const suggesting = mode === "suggest";
-  const off = suggesting ? SUGGESTING : undefined;
+  let unavailable: string | undefined;
+  if (!surface) unavailable = failed ? "The document could not be opened." : "The document is loading.";
+  const off = unavailable ?? (suggesting ? SUGGESTING : undefined);
   const tableOff = off ?? (shown.inTable ? undefined : UNTABLED);
   const tools = useSideways(mode === "view");
   const styleGate = useGate(off);
@@ -493,10 +497,10 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
         </div>
       ) : (
         <Toolbar.Root className="docxify-toolbar" aria-label="Editing" ref={tools}>
-          <Tool name="undo" label="Undo" onClick={() => session.undo()}>
+          <Tool name="undo" label="Undo" reason={unavailable} onClick={() => session.undo()}>
             <Undo2 aria-hidden />
           </Tool>
-          <Tool name="redo" label="Redo" onClick={() => session.redo()}>
+          <Tool name="redo" label="Redo" reason={unavailable} onClick={() => session.redo()}>
             <Redo2 aria-hidden />
           </Tool>
           <Toolbar.Separator className="docxify-separator" />
@@ -511,7 +515,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
           >
             <Explained reason={off} why={styleGate.why}>
               <Select.Trigger className="docxify-select" data-docxify="style" data-value={style ?? ""} aria-label="Paragraph style" {...styleGate.trigger}>
-                <Select.Value>{(value: string | null) => styles.find((s) => s.value === value)?.label ?? "Mixed styles"}</Select.Value>
+                <Select.Value>{(value: string | null) => surface ? styles.find((s) => s.value === value)?.label ?? "Mixed styles" : ""}</Select.Value>
                 <Select.Icon>
                   <ChevronDown aria-hidden />
                 </Select.Icon>
@@ -555,7 +559,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
           <Tool name="link" label="Link" reason={off} pressed={shown.link !== null} onClick={() => surface?.startLink()}>
             <LinkIcon aria-hidden />
           </Tool>
-          <Tool name="comment" label="Comment" onClick={() => surface?.startComment()}>
+          <Tool name="comment" label="Comment" reason={unavailable} onClick={() => surface?.startComment()}>
             <MessageSquarePlus aria-hidden />
           </Tool>
           <Tool name="picture" label="Picture" reason={off} onClick={() => pictures.current?.click()}>
@@ -635,7 +639,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
             Page {page.at} of {page.of}
           </span>
         )}
-        {mode === "edit" && <span className="docxify-hint">Double-click a header or footer to edit it</span>}
+        {surface && mode === "edit" && <span className="docxify-hint">Double-click a header or footer to edit it</span>}
         {suggesting && (
           <span className="docxify-hint" title={`Typing and deleting are recorded as ${user.name}.`}>
             Typing and deleting are recorded as {user.name}.
