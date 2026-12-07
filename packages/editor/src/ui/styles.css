@@ -231,8 +231,13 @@
   padding: 0 16px;
 }
 
-.docxify-failed {
+.docxify-failed,
+.docxify-loading {
   margin: 24px;
+}
+
+.docxify-loading {
+  color: var(--docxify-muted);
 }
 
 .docxify-status {
