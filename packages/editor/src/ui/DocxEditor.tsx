@@ -160,6 +160,8 @@ function Tool(props: { name: string; label: string; reason?: string; pressed?: b
  */
 function useGate(reason: string | undefined) {
   const [open, setOpen] = useState(false);
+  // Discard the old menu state so it cannot reopen when the reason disappears.
+  if (open && reason) setOpen(false);
   const why = useId();
   return {
     open: open && !reason,

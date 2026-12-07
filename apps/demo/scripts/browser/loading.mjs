@@ -43,6 +43,8 @@ export async function run(mode, a) {
     const { nodeId } = (await a.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#file" })).result;
     await a.send("DOM.setFileInputFiles", { nodeId, files: [path] });
   };
+  await a.ev(`$id("fields").click()`);
+  await a.wait("Fields to open", `$id("fields").getAttribute("aria-expanded") === "true"`);
   await a.ev(`window.release = holdFonts(); void 0`);
   await choose(file);
   await a.wait("the first document's pages to go", `!document.querySelector(".docxify-scroller .pages")`);
@@ -52,7 +54,7 @@ export async function run(mode, a) {
   check("while fonts load, the status bar gives no page count", !waiting.status.includes("Page"), waiting);
   check("while fonts load, the whole toolbar is unavailable and says why", unavailable(waiting, "The document is loading."), waiting.tools);
   check("while fonts load, no style or edit hint is shown", noDocument(waiting), waiting);
-  await a.ev(`["style", "table", "fields"].forEach(name => $id(name).click())`);
+  await a.ev(`["style", "table"].forEach(name => $id(name).click())`);
   await a.paint();
   check("while fonts load, unavailable menus stay closed", await a.ev(`["style", "table", "fields"].every(name => $id(name).getAttribute("aria-expanded") !== "true")`));
 
@@ -62,6 +64,7 @@ export async function run(mode, a) {
   const after = await a.ev(`shown()`);
   check("once the pages appear, the loading message is gone and the page count is back", after.loading === null && /Page 1 of \d/.test(after.status), after);
   check("once the pages appear, controls return to their normal states", restored(after), after);
+  check("the previous document’s Fields menu stays closed", await a.ev(`$id("fields").getAttribute("aria-expanded") !== "true"`));
 
   // A surface open can reject after the demo has accepted a valid DOCX.
   await a.ev(`(() => { const Surface = docxDemo.surface.constructor, open = Surface.open;
@@ -73,6 +76,10 @@ export async function run(mode, a) {
   const failed = await a.ev(`shown()`);
   check("after a failed open, the whole toolbar is unavailable and says why", unavailable(failed, "The document could not be opened."), failed.tools);
   check("after a failed open, no style, page count or edit hint is shown", noDocument(failed) && !failed.status.includes("Page") && !failed.pages, failed);
+
+  await a.ev(`$id("fields").click()`);
+  await a.paint();
+  check("after a failed open, Fields cannot open", await a.ev(`$id("fields").getAttribute("aria-expanded") !== "true"`));
 
   await choose(file);
   await a.wait("a document opens after the failure", `!!document.querySelector(".docxify-scroller .pages .line")`);
