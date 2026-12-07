@@ -12,6 +12,7 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import type { Font } from "./measure.ts";
 import { blocks, buildDoc, hrefOf, typedIn, type Info, insertionOf, removedRevision, schema } from "./model.ts";
+import { symbolBullet } from "./symbols.ts";
 import type {
   Border,
   Edges,
@@ -453,13 +454,19 @@ export class Blocks {
   ): Omit<Paragraph, "start"> {
     const level = info.list?.definition;
     const mark = this.style(info.mark);
+    let label: Paragraph["marker"];
+    if (marker && level) {
+      const style = this.style({ ...info.mark, ...level.run });
+      const text = level.format === "bullet" ? symbolBullet(marker, style.run.font, style.font.family) : marker;
+      label = { text, style, level };
+    }
     return {
       kind: "paragraph",
       key,
       props: info.effective,
       mark,
       style: info.effective_style,
-      marker: marker && level ? { text: marker, style: this.style({ ...info.mark, ...level.run }), level } : undefined,
+      marker: label,
       inlines,
       size,
       section: info.section,

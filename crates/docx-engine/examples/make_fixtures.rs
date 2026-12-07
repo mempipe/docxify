@@ -207,6 +207,28 @@ fn numbering() -> String {
     )
 }
 
+fn symbol_bullets() -> Fixture {
+    let bullets = [
+        ("Symbol", "&#xF0B7;", "Symbol round"),
+        ("Courier New", "o", "Courier New circle"),
+        ("Wingdings", "&#xF0A7;", "Wingdings square"),
+        ("Symbol", "&#xF0A8;", "Symbol diamond"),
+        ("Wingdings", "&#xF0FC;", "Wingdings check"),
+    ];
+    let mut body = String::new();
+    let mut levels = String::new();
+    for (i, (font, text, label)) in bullets.iter().enumerate() {
+        body.push_str(&list(1, i as u32, label));
+        let left = 720 + i * 360;
+        levels.push_str(&format!(
+            r#"<w:lvl w:ilvl="{i}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="{text}"/><w:pPr><w:ind w:left="{left}" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:hint="default"/></w:rPr></w:lvl>"#
+        ));
+    }
+    Fixture::new(format!("{body}{SECT}")).with_numbering_xml(format!(
+        r#"{DECL}<w:numbering {NS}><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="multilevel"/>{levels}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>"#
+    ))
+}
+
 fn p(text: &str) -> String {
     format!(r#"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"#)
 }
@@ -1282,6 +1304,7 @@ fn main() {
             ))
             .with_numbering(),
         ),
+        ("symbol-bullets", symbol_bullets()),
         ("table", Fixture::new(format!("{}{}{}{SECT}", p("Before the table."), table(), p("After the table.")))),
         (
             "image",
