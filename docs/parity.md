@@ -56,6 +56,7 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Text boxes | ✓ | ✗ empty box | ✓ | #24 |
 | Shapes, charts, SmartArt | ✓ | ✗ empty box | ? | #25 |
 | Equations | ✓ | ✗ kept, not drawn | ◐ as MathML | #26 |
+| Symbol-font bullets | ✓ | ✓ Unicode fallback | ? | 00019 (#62) |
 | Hidden text | ✓ | ✓ | ? | 00007 |
 | Tracked changes, with balloons and change bars | ✓ | ✓ | ✓ | |
 | Comments in balloons | ✓ | ✓ | ✓ | |

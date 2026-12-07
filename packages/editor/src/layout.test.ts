@@ -17,7 +17,8 @@ import type { EffectiveParagraph, Inspection, InspectNode, Level, Section, TabSt
 
 import { readFileSync } from "node:fs";
 import { formatNumber } from "./numbering.ts";
-import { initSync } from "./pkg/docx_engine_wasm.js";
+import { DocxDocument, initSync } from "./pkg/docx_engine_wasm.js";
+import { FontResolver } from "./fonts.ts";
 initSync({ module: readFileSync(new URL("./pkg/docx_engine_wasm_bg.wasm", import.meta.url)) });
 
 test("lettered pages repeat the letter after Z", () => {
@@ -108,6 +109,50 @@ test("tabs go to custom stops by their alignment, then to default stops", () => 
 test("a hanging indent is a tab stop on the first line", () => {
   const p = para("1.\tItem", { indent: { left_twips: 720, right_twips: 0, first_line_twips: -720 } });
   assert.equal(xOf(lines(p, 300)[0], "Item"), 36);
+});
+
+test("symbol-font list markers are measured and drawn as glyphs without changing their stored text", () => {
+  const source = DocxDocument.open(readFileSync(new URL("../../../fixtures/generated/symbol-bullets.docx", import.meta.url)));
+  const inspection = JSON.parse(source.inspect()) as Inspection;
+  source.free();
+  const doc = buildDoc(inspection.stories[0]);
+  const stored = ["\uF0B7", "o", "\uF0A7", "\uF0A8", "\uF0FC"];
+  for (const installed of [true, false]) {
+    const fonts = new FontResolver(() => installed);
+    const paragraphs = new Blocks(family => fonts.resolve(family)).fromDoc(doc) as Paragraph[];
+    const expected = ["•", "o", installed ? "\uF0A7" : "▪", "♦", installed ? "\uF0FC" : "✓"];
+    assert.deepEqual(paragraphs.map(p => p.marker?.text), expected);
+    for (const [i, p] of paragraphs.entries()) {
+      const piece = lines(p, 300)[0].pieces[0];
+      assert.equal(piece.text, expected[i]);
+      assert.equal(piece.width, measurer.width(expected[i], p.marker!.style.font));
+      if (!installed) assert.notEqual(piece.style.font.family, "Wingdings");
+    }
+    const markers: string[] = [];
+    doc.forEach(p => { if (p.attrs.marker != null) markers.push(p.attrs.marker); });
+    assert.deepEqual(markers, stored);
+    assert.deepEqual(inspection.stories[0].children?.flatMap(p => p.type === "paragraph" && p.list ? [p.list.marker] : []), stored);
+  }
+});
+
+test("only private-use characters in symbol-font bullet markers are mapped", () => {
+  const mark = { font: "Arial", size_half_points: 22 };
+  const fonts = new FontResolver();
+  const builder = new Blocks(family => fonts.resolve(family));
+  const marker = (text: string, font: string, format = "bullet") => {
+    const definition: Level = { format, text, start: 1, suffix: "tab", justification: "left", run: { font } };
+    const info = { effective: PROPS, mark, list: { definition, marker: text, num_id: "1", level: 0 } };
+    const doc = schema.nodes.doc.create(null, [schema.nodes.paragraph.create({ id: "n1", info, marker: text })]);
+    return (builder.fromDoc(doc)[0] as Paragraph).marker?.text;
+  };
+  assert.equal(marker("\uF0FF", "Symbol"), "•");
+  assert.equal(marker("\uF000", "Wingdings"), "•");
+  assert.equal(marker("\uF0B7", "Arial"), "\uF0B7");
+  assert.equal(marker("\uF0B7", "Symbol", "decimal"), "\uF0B7");
+  assert.equal(marker("•", "Symbol"), "•");
+  assert.equal(marker("\uF0A8", "sYmBoL"), "♦");
+  assert.equal(marker("\uF0D2", "Symbol"), "®");
+  assert.equal(marker("\uF021", "Wingdings"), "\u{1F589}");
 });
 
 test("justified lines stretch their spaces to the edge, except the last", () => {
