@@ -12,7 +12,8 @@
 - `node --test --test-name-pattern='symbol-font' src/layout.test.ts` from `packages/editor` failed on both regression checks before the layout change and passed afterwards.
 - `PATH="$HOME/.cargo/bin:$PATH" moon check --all`: passed, 21 tasks, 73 editor tests. The new fixture also passes the engine and replica corpus tests. The first run found the replica corpus count still expected 37 fixtures; it now expects 38.
 - `node apps/demo/scripts/check-browser.mjs symbol_bullets list`: passed, 4 symbol-marker checks and 126 list-editing checks across local and collaborative sessions.
-- Chrome's actual painted markers visually match the five shapes in Word's rendered PDF (local comparison crops in `target/word-compare/symbol-bullets-{word,chrome}.png`). The text-only score is unsuitable here because Word's PDF exposes legacy codes instead of several visible glyphs.
-- Missing Wingdings is covered by a resolver with no installed fonts in the layout test. Linux and mobile browser glyph appearance was not measured.
+- Chrome's actual painted markers have the intended four symbol-font shapes in Word's rendered PDF (local comparison crops in `target/word-compare/symbol-bullets-{word,chrome}.png`). Symbol glyph metrics differ as recorded in D1. The existing Courier New `o` is heavier in Chrome than in Word. The text-only score is unsuitable here because Word's PDF exposes legacy codes instead of several visible glyphs.
+- Missing Wingdings is covered by a resolver with no installed fonts in the layout test. An independent Chrome probe also simulated missing Wingdings and drew the square and check mark. Linux and mobile browser glyph appearance was not measured.
+- Word exports of the fixture with just the marker codes changed confirmed the cases recorded in D1. Local probe sources and rendered PDF crops are at `target/word-compare/review-62-raw-symbol-probe*` and `target/word-compare/review-62-unmapped-wingdings*`. All exports completed with the screen locked.
 
 The build used rustup's Rust 1.100.0, which has the WebAssembly target installed. Homebrew's Rust of the same version was first on PATH and lacks that target.
