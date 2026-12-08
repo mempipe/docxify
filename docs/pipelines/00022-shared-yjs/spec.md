@@ -44,5 +44,9 @@ The package names `yjs` `^13.6.8` and `y-protocols` `^1.0.6` as peer dependencie
 - **The ranges are the provider's.** The Hocuspocus provider declares the same two peer ranges. The editor's own code makes a `Y.Doc` and nothing else from Yjs, and imports nothing from `y-protocols`. The floor was checked: 13.6.8 with 1.0.6 shares a room under npm and pnpm.
 - **A host without Yjs still works.** npm and pnpm install a missing peer dependency. Other package managers were not checked. One that leaves peer dependencies to the host needs the host to add both packages itself.
 - **`collab-deps` stays.** It still gives a host Yjs and the provider without the host listing them. Removing it would break a host that imports it.
+- **The change releases as `0.2.0`.** It breaks two kinds of host that work on `0.1.1`, and below `1.0.0` a change that breaks a host raises the second number ([00016 D1](../00016-published-editor-package/spec.md)):
+  - A host with no Yjs, whose package manager does not install peer dependencies. With npm's `--legacy-peer-deps`, importing `collab` from `0.1.1` works, and from this change fails with `ERR_MODULE_NOT_FOUND: Cannot find package 'yjs'`.
+  - A host whose Yjs is outside `^13.6.8`. npm now refuses its install.
+- **No check guards the peer dependencies.** Nothing in `moon check --all` fails if Yjs moves back into `dependencies`. A guard would have to pack the package and install it from npm into a project outside the workspace, which needs the network. That costs more than the risk, since the manifest changes rarely and a reviewer reads it. Build such a check if the package's dependencies start changing often.
 
 What would overturn this: a host whose package manager neither installs peer dependencies nor lets the host add them. Or a Yjs release in range that the editor's shared rooms cannot use.
