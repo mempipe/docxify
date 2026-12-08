@@ -27,4 +27,5 @@ fi
 moon run editor:test editor:types
 
 # npm, not pnpm: npm makes the exchange with GitHub that trusted publishing needs.
+echo "Publishing $name@$version with npm $(npm --version)"
 npm publish "$@"
