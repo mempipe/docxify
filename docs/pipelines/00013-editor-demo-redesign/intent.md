@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Editor and demo redesign
