@@ -6,7 +6,8 @@
 - Done: the package's README says how to install it, what a host serves, and how to publish.
 - Done, by the operator: `0.1.0` published by hand on 2026-12-05 with `publish.sh`, from `dbbdf0d` on this branch, before merge. Its checksum matches the dry run, `02b4d8eb72be5649bb628d304f42dbb2876fa194`.
 - Done, on 2026-12-05: the package's trusted publisher on npmjs.com names `mempipe/docxify` and `publish-editor.yml`, with no environment, and allows `npm publish` as well as `npm stage publish`. npm leaves `npm publish` off unless it is ticked.
-- To do: the workflow publishes once before 2026-12-07 12:24 UTC. Until then npm shows the publisher as "Pending validation", and it expires unpublished after that. That needs this merged and a new version. If the time passes, delete the publisher and add it again.
+- Done, by the operator, on 2026-12-08: the publisher had passed its validation deadline of 2026-12-07 12:24 UTC unpublished, and was deleted and added again.
+- To do: the workflow publishes `0.1.1`. Its run from `4c80b2e` on 2026-12-08 built and checked the package, then failed twice with `ENEEDAUTH`, once before the publisher was added again and once after. The likely cause: `npm` in this repository ran npm 10.9.4, which makes no OIDC exchange, so npm asked for a login. That was seen locally; the run's log does not print the version. `.prototools` now pins npm, and `publish.sh` prints the version (D2).
 - To do, by the operator, after the workflow's first publish: set the package's publishing access to require two-factor authentication and disallow tokens.
 - To do, after the first publish: install the published version in Mempipe's app and check a document opens with `fonts` set.
 

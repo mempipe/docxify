@@ -4,4 +4,7 @@
 moon = "2.6.5"
 # The demo in apps/demo runs its TypeScript directly in Node.
 node = "26.13.1"
+# Publishing through npm's trusted publishing needs npm 11.5.1 or later.
+# proto runs the npm named here, not the one bundled with Node.
+npm = "11.20.0"
 pnpm = "11.17.0"
