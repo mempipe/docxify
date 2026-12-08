@@ -2,8 +2,6 @@
 
 ### D1 — The package publishes to npm with its built files inside
 
-Proposed: awaiting operator approval.
-
 The operator chose npm over a GitHub release file and over copying built files into the host's repository.
 
 - **Name and access.** `@mempipe/docxify-editor`, public. `publishConfig.access` says so, because a scoped package is private by default.
@@ -16,8 +14,6 @@ The operator chose npm over a GitHub release file and over copying built files i
 Measured on the packed file: 50 files, 4.4 MB installed. A project that installs it with npm gets 29 packages in all, 98 MB, most of it ProseMirror, Yjs, the Hocuspocus provider, Base UI and the icons.
 
 ### D2 — A workflow publishes, and npm trusts it without a token
-
-Proposed: awaiting operator approval.
 
 The operator asked for npm's trusted publishing, after a first version of this decision chose a token script.
 
@@ -38,8 +34,6 @@ On npmjs.com, the package's trusted publisher names the organization `mempipe`, 
 The npm account and the `@mempipe` organization are the operator's. On 2026-12-05 neither the package nor any other `@mempipe` package was on npm.
 
 ### D3 — A host names the address its fonts are served under
-
-Proposed: awaiting operator approval.
 
 - **`DocxEditor` takes `fonts`,** and `Surface.open` takes it as `options.fonts`. It is the address under which the five Fontsource packages are served, such as `/fonts/` or `https://static.example/fontsource/`. A face's stylesheet is then at `<fonts><package>/<face>.css`, as in the packages themselves, so a host copies or serves each package's directory as it is.
 - **Without it nothing changes.** The address is `./node_modules/@fontsource/`, under the page's address, as [00005 D5](../00005-editor-package/spec.md) left it.
