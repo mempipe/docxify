@@ -273,6 +273,11 @@
   height: 24px;
 }
 
+.docxify-zoom {
+  min-width: 4ch;
+  text-align: center;
+}
+
 /* A narrow editor has no room for one row, and no sentence to give way. */
 @container (max-width: 640px) {
   .docxify-status {

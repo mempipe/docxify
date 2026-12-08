@@ -2,9 +2,10 @@
 // the popups an edit asks for, a toast for what the editor refuses, and a
 // status bar. Controls are Base UI's, and carry no look of their own beyond
 // styles.css: a host styles them through the `docxify-*` class names and the
-// `--docxify-*` custom properties. Each control also carries a `data-docxify`
+// `--docxify-*` custom properties. Many controls also carry a `data-docxify`
 // name, such as `bold` or `linkurl`, for a host's styles and tests.
 
+import { Button } from "@base-ui/react/button";
 import { Menu } from "@base-ui/react/menu";
 import { Select } from "@base-ui/react/select";
 import { Toast } from "@base-ui/react/toast";
@@ -175,7 +176,7 @@ function useGate(reason: string | undefined) {
   };
 }
 
-/** A menu's or list's trigger, with the reason it cannot act as its tooltip and its description. */
+/** A control with the reason it cannot act as its tooltip and its description. */
 function Explained(props: { reason?: string; why: string; children: ReactElement }) {
   return (
     <>
@@ -193,6 +194,24 @@ function Explained(props: { reason?: string; why: string; children: ReactElement
         </span>
       )}
     </>
+  );
+}
+
+function ZoomButton(props: { label: string; reason?: string; onClick(): void; children?: ReactNode }) {
+  const why = useId();
+  return (
+    <Explained reason={props.reason} why={why}>
+      <Button
+        className={props.children ? "docxify-button" : "docxify-button docxify-wide"}
+        aria-label={props.label}
+        aria-describedby={props.reason ? why : undefined}
+        disabled={!!props.reason}
+        focusableWhenDisabled
+        onClick={props.onClick}
+      >
+        {props.children ?? props.label}
+      </Button>
+    </Explained>
   );
 }
 
@@ -360,10 +379,8 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
         scroller.current?.append(ready.root);
         // A window narrower than the page starts with the whole page in view.
         const fit = ready.fit((scroller.current?.clientWidth ?? Infinity) - 32);
-        if (fit < 1) {
-          ready.zoom = fit;
-          setZoomShown(fit);
-        }
+        if (fit < 1) ready.zoom = fit;
+        setZoomShown(ready.zoom);
         setUpdateOnOpen(session.settings().update_fields);
         setSurface(ready);
         props.onSurface?.(ready);
@@ -648,20 +665,18 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
         <span className="docxify-spacer" />
         {/* The switch is here, not in the toolbar, so each mode's toolbar is one height and a change of mode leaves the page where it was. */}
         {!locked && modes}
-        <button
-          type="button"
-          className="docxify-button docxify-wide"
+        <ZoomButton
+          label="Fit width"
+          reason={unavailable}
           onClick={() => surface && zoomTo(surface.fit((scroller.current?.clientWidth ?? 0) - 32))}
-        >
-          Fit width
-        </button>
-        <button type="button" className="docxify-button" aria-label="Zoom out" onClick={() => step(-1)}>
+        />
+        <ZoomButton label="Zoom out" reason={unavailable} onClick={() => step(-1)}>
           <Minus aria-hidden />
-        </button>
-        <span aria-label="Zoom">{Math.round(zoom * 100)}%</span>
-        <button type="button" className="docxify-button" aria-label="Zoom in" onClick={() => step(1)}>
+        </ZoomButton>
+        <span className="docxify-zoom" aria-label="Zoom">{surface ? `${Math.round(zoom * 100)}%` : ""}</span>
+        <ZoomButton label="Zoom in" reason={unavailable} onClick={() => step(1)}>
           <Plus aria-hidden />
-        </button>
+        </ZoomButton>
       </div>
 
       <input
