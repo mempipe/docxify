@@ -2,8 +2,6 @@
 
 ### D1 — The package publishes to npm with its built files inside
 
-Proposed: awaiting operator approval.
-
 The operator chose npm over a GitHub release file and over copying built files into the host's repository.
 
 - **Name and access.** `@mempipe/docxify-editor`, public. `publishConfig.access` says so, because a scoped package is private by default.
@@ -17,8 +15,6 @@ Measured on the packed file: 50 files, 4.4 MB installed. A project that installs
 
 ### D2 — A workflow publishes, and npm trusts it without a token
 
-Proposed: awaiting operator approval.
-
 The operator asked for npm's trusted publishing, after a first version of this decision chose a token script.
 
 `.github/workflows/publish-editor.yml` publishes the version in `package.json`. The operator starts it by hand from the repository's Actions tab.
@@ -28,18 +24,16 @@ The operator asked for npm's trusted publishing, after a first version of this d
 - **Only from `main`.** The job does not run when started from another branch.
 - **What it runs.** It installs the tools in `.prototools` and the Rust toolchain, then runs `packages/editor/publish.sh`. The script stops if the checkout has uncommitted changes or the version is already on npm. It runs `moon run editor:test editor:types`, which builds first, so what is published passed the package's checks. Then it runs `npm publish`.
 - **npm, not pnpm, publishes.** npm 11.5.1 or later makes the OIDC exchange. pnpm's documentation does not say it makes the exchange.
-- **`.prototools` pins npm 11.20.0.** proto runs the npm that `.prototools` names, not the one bundled with Node. Without the pin, `npm` in this repository ran npm 10.9.4, and the workflow's first two runs on 2026-12-08 failed with `ENEEDAUTH`. `publish.sh` prints the npm version before it publishes. The manifest has no `workspace:` dependency for pnpm to rewrite.
+- **`.prototools` pins npm 11.20.0.** proto runs the npm that `.prototools` names, not the one bundled with Node. Without the pin, `npm` in this repository ran npm 10.9.4, which makes no OIDC exchange. `publish.sh` prints the npm version before it publishes. The manifest has no `workspace:` dependency for pnpm to rewrite.
 - **No toolchain cache.** A run that restored a cache written by another branch's run would publish what that cache holds. The cost is installing every tool and building `wasm-bindgen-cli` on each run, a few minutes.
 - **The first version is published by hand.** npm sets up a trusted publisher only for a package that already exists. The operator signs in with `npm login` and runs `publish.sh`. The same script serves both, so the two paths do not drift.
 - **npm reviews a new package's first version.** On 2026-12-05 npm accepted `0.1.0` with "Your package is being processed". Until it was released, about four minutes later, the package held only `0.0.0-stage`, a placeholder tagged `latest` that says a version "has been submitted for review". The placeholder stays in the package's version list.
 
-On npmjs.com, the package's trusted publisher names the organization `mempipe`, the repository `docxify` and the workflow `publish-editor.yml`. npm does not check these when they are saved, and they are case-sensitive. The package's `repository` field must match the repository. npm advises disallowing token publishing once the workflow has published, so a leaked token cannot publish.
+On npmjs.com, the package's trusted publisher names the organization `mempipe`, the repository `docxify` and the workflow `publish-editor.yml`. npm does not check these when they are saved, and they are case-sensitive. A newly added publisher must publish within about two days, or it expires. A run without a working publisher fails with `ENEEDAUTH`, as if no one had logged in. When that happens, check the publisher's status on npmjs.com. The package's `repository` field must match the repository. npm advises disallowing token publishing once the workflow has published, so a leaked token cannot publish.
 
 The npm account and the `@mempipe` organization are the operator's. On 2026-12-05 neither the package nor any other `@mempipe` package was on npm.
 
 ### D3 — A host names the address its fonts are served under
-
-Proposed: awaiting operator approval.
 
 - **`DocxEditor` takes `fonts`,** and `Surface.open` takes it as `options.fonts`. It is the address under which the five Fontsource packages are served, such as `/fonts/` or `https://static.example/fontsource/`. A face's stylesheet is then at `<fonts><package>/<face>.css`, as in the packages themselves, so a host copies or serves each package's directory as it is.
 - **Without it nothing changes.** The address is `./node_modules/@fontsource/`, under the page's address, as [00005 D5](../00005-editor-package/spec.md) left it.
