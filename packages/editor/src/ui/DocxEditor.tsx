@@ -2,7 +2,7 @@
 // the popups an edit asks for, a toast for what the editor refuses, and a
 // status bar. Controls are Base UI's, and carry no look of their own beyond
 // styles.css: a host styles them through the `docxify-*` class names and the
-// `--docxify-*` custom properties. Each control also carries a `data-docxify`
+// `--docxify-*` custom properties. Many controls also carry a `data-docxify`
 // name, such as `bold` or `linkurl`, for a host's styles and tests.
 
 import { Button } from "@base-ui/react/button";
@@ -673,7 +673,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
         <ZoomButton label="Zoom out" reason={unavailable} onClick={() => step(-1)}>
           <Minus aria-hidden />
         </ZoomButton>
-        <span aria-label="Zoom">{surface ? `${Math.round(zoom * 100)}%` : "—"}</span>
+        <span className="docxify-zoom" aria-label="Zoom">{surface ? `${Math.round(zoom * 100)}%` : ""}</span>
         <ZoomButton label="Zoom in" reason={unavailable} onClick={() => step(1)}>
           <Plus aria-hidden />
         </ZoomButton>

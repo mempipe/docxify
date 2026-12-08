@@ -8,6 +8,7 @@
 import { fileURLToPath } from "node:url";
 import { check } from "./harness.mjs";
 
+export const windowSize = "1100,1400";
 export const fixture = "generated/simple-paragraphs.docx";
 
 export const helpers = `(() => {
@@ -21,6 +22,7 @@ export const helpers = `(() => {
     status: document.querySelector(".docxify-status").textContent,
     style: $id("style").textContent.trim(),
     zoom: document.querySelector('.docxify-status [aria-label="Zoom"]')?.textContent.trim(),
+    zoomWidth: document.querySelector('.docxify-status [aria-label="Zoom"]')?.getBoundingClientRect().width,
     actualZoom: docxDemo.surface?.zoom ?? null,
     zoomTools: zoomButtons().map(e => ({
       off: e.disabled || e.getAttribute("aria-disabled") === "true",
@@ -41,7 +43,7 @@ export async function run(mode, a) {
   const restored = state => ["undo", "redo", "style", "bullet", "number", "link", "comment", "picture", "fields"].every(name => state.tools[name] && !state.tools[name].off)
     && !!state.style && state.status.includes("Double-click a header or footer");
   const noDocument = state => !state.style && !state.status.includes("Double-click a header or footer");
-  const zoomUnavailable = (state, reason) => state.zoomTools.length === 3 && state.zoomTools.every(tool => tool.off && tool.dimmed && tool.reason === reason) && state.zoom === "—";
+  const zoomUnavailable = (state, reason) => state.zoomTools.length === 3 && state.zoomTools.every(tool => tool.off && tool.dimmed && tool.reason === reason) && state.zoom === "";
   const zoomRestored = state => state.zoomTools.length === 3 && state.zoomTools.every(tool => !tool.off && !tool.reason)
     && state.actualZoom !== null && state.zoom === Math.round(state.actualZoom * 100) + "%";
   const before = await a.ev(`shown()`);
@@ -50,7 +52,7 @@ export async function run(mode, a) {
   await a.ev(`zoomButtons()[2].click()`);
   await a.paint();
   const magnified = await a.ev(`shown()`);
-  check("zoom in changes the original document's zoom and its label", magnified.actualZoom > before.actualZoom && zoomRestored(magnified), magnified);
+  check("zoom in changes the original document's zoom and its label", before.actualZoom === 1 && magnified.actualZoom === 1.25 && zoomRestored(magnified), magnified);
 
   // python-docx.docx sets text in Courier, a family the first document does not load.
   const file = fileURLToPath(new URL("../../fixtures/real-world/python-docx.docx", import.meta.url));
@@ -71,7 +73,7 @@ export async function run(mode, a) {
   check("while fonts load, the status bar gives no page count", !waiting.status.includes("Page"), waiting);
   check("while fonts load, the whole toolbar is unavailable and says why", unavailable(waiting, "The document is loading."), waiting.tools);
   check("while fonts load, no style or edit hint is shown", noDocument(waiting), waiting);
-  check("while fonts load, zoom is unavailable and no percentage is shown", zoomUnavailable(waiting, "The document is loading."), waiting);
+  check("while fonts load, zoom is unavailable and no percentage is shown", zoomUnavailable(waiting, "The document is loading.") && Math.abs(waiting.zoomWidth - magnified.zoomWidth) < 1, { waiting, previousWidth: magnified.zoomWidth });
   await a.ev(`["style", "table"].forEach(name => $id(name).click())`);
   await a.paint();
   check("while fonts load, unavailable menus stay closed", await a.ev(`["style", "table", "fields"].every(name => $id(name).getAttribute("aria-expanded") !== "true")`));
@@ -82,12 +84,12 @@ export async function run(mode, a) {
   const after = await a.ev(`shown()`);
   check("once the pages appear, the loading message is gone and the page count is back", after.loading === null && /Page 1 of \d/.test(after.status), after);
   check("once the pages appear, controls return to their normal states", restored(after), after);
-  check("the replacement document shows its own zoom, not the previous zoom", zoomRestored(after) && after.actualZoom !== magnified.actualZoom, after);
+  check("the replacement document shows its own zoom, not the previous zoom", zoomRestored(after) && after.actualZoom === 1, after);
   check("the previous document’s Fields menu stays closed", await a.ev(`$id("fields").getAttribute("aria-expanded") !== "true"`));
   await a.ev(`zoomButtons()[2].click()`);
   await a.paint();
   const newZoom = await a.ev(`shown()`);
-  check("Zoom in steps from the replacement document's zoom", zoomRestored(newZoom) && newZoom.actualZoom === magnified.actualZoom, newZoom);
+  check("Zoom in steps from the replacement document's zoom", zoomRestored(newZoom) && newZoom.actualZoom === 1.25, newZoom);
 
   // A surface open can reject after the demo has accepted a valid DOCX.
   await a.ev(`(() => { const Surface = docxDemo.surface.constructor, open = Surface.open;
@@ -99,7 +101,7 @@ export async function run(mode, a) {
   const failed = await a.ev(`shown()`);
   check("after a failed open, the whole toolbar is unavailable and says why", unavailable(failed, "The document could not be opened."), failed.tools);
   check("after a failed open, no style, page count or edit hint is shown", noDocument(failed) && !failed.status.includes("Page") && !failed.pages, failed);
-  check("after a failed open, zoom is unavailable and no percentage is shown", zoomUnavailable(failed, "The document could not be opened."), failed);
+  check("after a failed open, zoom is unavailable and no percentage is shown", zoomUnavailable(failed, "The document could not be opened.") && Math.abs(failed.zoomWidth - newZoom.zoomWidth) < 1, { failed, previousWidth: newZoom.zoomWidth });
   check("unavailable zoom controls can still take focus to explain why", await a.ev(`zoomButtons().every(e => { e.focus(); return document.activeElement === e; })`));
 
   await a.ev(`$id("fields").click()`);
