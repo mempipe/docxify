@@ -36,8 +36,6 @@ The same change was also packed with `yjs` `^13.6.8` and `y-protocols` `^1.0.6` 
 
 ### D1 — Yjs and `y-protocols` are peer dependencies
 
-Proposed: awaiting operator approval.
-
 The package names `yjs` `^13.6.8` and `y-protocols` `^1.0.6` as peer dependencies, as it names React. Its own checks and the demo use 13.6.33 and 1.0.7, now as development dependencies.
 
 - **Peers, not caret dependencies.** Both give one copy to a host whose Yjs is in range. They differ for a host whose Yjs is not, as the second table shows. A caret range then installs a second copy without a word, and under npm that copy stops a shared room from sharing. A peer dependency makes npm refuse the install, and pnpm warn, so the host hears of it when it installs.
