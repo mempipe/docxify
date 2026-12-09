@@ -135,7 +135,44 @@ test("symbol-font list markers are measured and drawn as glyphs without changing
   }
 });
 
-test("only private-use characters in symbol-font bullet markers are mapped", () => {
+test("legacy symbol-font list markers use Word's byte glyphs without changing their stored definitions", () => {
+  const source = DocxDocument.open(readFileSync(new URL("../../../fixtures/generated/legacy-symbol-bullets.docx", import.meta.url)));
+  const inspection = JSON.parse(source.inspect()) as Inspection;
+  source.free();
+  const doc = buildDoc(inspection.stories[0]);
+  const stored = ["\u00b7", "\u00a8", "a", "\u00f0", "\u00a0", "•", "α", "\u00a7", "\u00fc", "J", "\u009f", "\u00ff", "\u00a0", "✓", "▪"];
+  const families = [...Array(7).fill("Symbol"), ...Array(8).fill("Wingdings")];
+  for (const installed of [true, false]) {
+    const fonts = new FontResolver(() => installed);
+    const paragraphs = new Blocks(family => fonts.resolve(family)).fromDoc(doc) as Paragraph[];
+    const expected = [
+      "•", "♦", "α", "ð", " ", "•", "α",
+      ...(installed ? ["\uF0A7", "\uF0FC", "\uF04A", "\uF09F", "\uF0FF"] : ["▪", "✓", "☺", "•", "•"]),
+      " ", "✓", "▪",
+    ];
+    assert.deepEqual(paragraphs.map(p => p.marker?.text), expected);
+    for (const [i, p] of paragraphs.entries()) {
+      const piece = lines(p, 300)[0].pieces[0];
+      assert.equal(piece.text, expected[i]);
+      assert.equal(piece.width, measurer.width(expected[i], p.marker!.style.font));
+      assert.equal(piece.style.font.family, installed ? families[i] : "Arimo");
+    }
+    const markers: string[] = [];
+    const markerFonts: string[] = [];
+    doc.forEach(p => {
+      if (p.attrs.marker == null) return;
+      markers.push(p.attrs.marker);
+      markerFonts.push(p.attrs.info.list.definition.run.font);
+    });
+    assert.deepEqual(markers, stored);
+    assert.deepEqual(markerFonts, families);
+    const definitions = inspection.stories[0].children?.flatMap(p => p.type === "paragraph" && p.list ? [p.list.definition] : []);
+    assert.deepEqual(definitions?.map(d => d.text), stored);
+    assert.deepEqual(definitions?.map(d => d.run.font), families);
+  }
+});
+
+test("symbol-font translation is limited to encoded bullet markers", () => {
   const mark = { font: "Arial", size_half_points: 22 };
   const fonts = new FontResolver();
   const builder = new Blocks(family => fonts.resolve(family));
@@ -153,6 +190,16 @@ test("only private-use characters in symbol-font bullet markers are mapped", () 
   assert.equal(marker("\uF0A8", "sYmBoL"), "♦");
   assert.equal(marker("\uF0D2", "Symbol"), "®");
   assert.equal(marker("\uF021", "Wingdings"), "\u{1F589}");
+  assert.equal(marker("\u00b7", "Arial"), "\u00b7");
+  assert.equal(marker("\u00b7", "Symbol", "decimal"), "\u00b7");
+  assert.equal(marker("o", "Courier New"), "o");
+  assert.equal(marker("a", "sYmBoL"), "α");
+  assert.equal(marker("\u00ff", "Symbol"), "ÿ");
+  assert.equal(marker("\u0060", "Symbol"), "•");
+  assert.equal(marker("\u007f", "Wingdings"), " ");
+  assert.equal(marker("\u007f\u0080\u009f", "Symbol"), "   ");
+  assert.equal(marker("\u00a0", "Symbol"), " ");
+  assert.equal(marker("\u00a0", "Wingdings"), " ");
 });
 
 test("justified lines stretch their spaces to the edge, except the last", () => {
