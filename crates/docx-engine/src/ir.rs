@@ -138,8 +138,8 @@ pub struct RunProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
     /// The family in the high-ANSI slot alone, which Word uses for a bullet
-    /// marker's characters above U+007F. A resolved run leaves it out when it
-    /// matches `font`.
+    /// marker's Latin characters above U+007F. A resolved run leaves it out
+    /// when it matches `font`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub high_ansi_font: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

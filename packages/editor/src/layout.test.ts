@@ -181,7 +181,7 @@ test("a bullet marker uses the font slot Word chooses for its characters", () =>
   for (const installed of [true, false]) {
     const fonts = new FontResolver(() => installed);
     const paragraphs = new Blocks(family => fonts.resolve(family)).fromDoc(doc) as Paragraph[];
-    const expected = ["·", "•", "·", "•", "§", installed ? "" : "▪", "α", "a"];
+    const expected = ["·", "•", "·", "•", "§", installed ? "\uF0A7" : "▪", "α", "a"];
     assert.deepEqual(paragraphs.map(p => p.marker?.text), expected);
     for (const [i, p] of paragraphs.entries()) {
       const piece = lines(p, 300)[0].pieces[0];

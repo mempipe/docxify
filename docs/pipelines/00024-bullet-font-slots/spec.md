@@ -4,7 +4,9 @@
 
 Proposed: awaiting operator approval.
 
-Word draws a bullet marker's characters up to U+007F in the ASCII slot's font, and characters above U+007F in the high-ANSI slot's font. Each slot inherits on its own: a level that leaves a slot out takes that slot from the paragraph mark. The measurements below establish this.
+Word draws a bullet marker's characters up to U+007F in the ASCII slot's font, and the Latin-1, private-use and U+2022 markers measured below in the high-ANSI slot's font. Each slot inherits on its own: a level that leaves a slot out takes that slot from the paragraph mark. The measurements below establish this.
+
+This resolves the split-slot limitation recorded at the end of 00023 D1.
 
 - The engine keeps the high-ANSI slot as its own run property, `high_ansi_font`, with theme fonts resolved at import. Each layer overrides it separately from `font`.
 - `font` keeps its meaning: the ASCII slot, or the high-ANSI slot when a layer names only that. Ordinary text still uses it.
@@ -15,7 +17,8 @@ Tolerated cases:
 - A level that names only the high-ANSI slot still draws an ASCII-range marker in that slot's font. Word uses the inherited ASCII slot. The engine cannot tell this level from one that names both slots, and fixing it needs a third font field. Word writes both slots on the levels it creates, so this needs a hand-made level. It was wrong before this change too.
 - A marker that mixes ASCII-range and higher characters draws in the high-ANSI slot. Bullet markers are a single character in practice.
 - When no layer names a high-ANSI slot, the marker falls back to `font`. Word's choice here was not measured.
-- A private-use marker whose high-ANSI slot is not a symbol font is drawn as stored, as 00019 D1 does for other fonts. Word draws it blank. Before this change, such a marker was translated when its ASCII slot named a symbol font.
+- A private-use marker whose high-ANSI slot is not a symbol font is drawn as stored, as 00019 D1 does for other fonts. Chrome shows it as a missing-glyph box, and Word draws it blank. In 0.2.0, a level whose ASCII slot named Symbol drew such a marker as a round bullet. No document in the fixture corpus has such a level.
+- The East Asian and complex-script slots and `w:hint` are not modelled. A marker that Word draws from one of those slots uses the high-ANSI slot, as it used the ASCII slot before.
 
 ### D2 — A resolved run leaves out a high-ANSI slot that matches its font
 

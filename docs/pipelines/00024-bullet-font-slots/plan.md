@@ -18,4 +18,4 @@
 - Word exported `fixtures/generated/bullet-font-slots.docx` to PDF. Rasterized at 200 dpi with `pdftoppm`, its eight markers matched their labels: middle dot, round bullet, middle dot, round bullet, section sign, square, alpha and letter a.
 - The inspection size was measured as D2 describes.
 
-Not checked: Chrome's drawing of a private-use marker in a non-symbol high-ANSI slot, and Windows or Linux fonts.
+A headless Chrome probe drew U+F0B7 and U+F0A7 as missing-glyph boxes in Arial, Calibri and their metric-compatible substitutes; D1 records the case. Not checked: Windows or Linux fonts.
