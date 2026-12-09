@@ -4,7 +4,9 @@
 
 Proposed: awaiting operator approval.
 
-Word 16.115.3 for Mac treats byte-valued markers in Symbol and Wingdings as legacy font codes when the font assigns them a glyph. This extends 00019 D1 at the same rendering boundary. It does not change how private-use markers, other fonts or numbered lists are treated.
+Overturns: 00019 D1
+
+Word 16.115.3 for Mac treats byte-valued markers in Symbol and Wingdings as legacy font codes when the font assigns them a glyph. This supersedes only 00019 D1’s exclusion of non-private-use symbol-font bullet markers, at the same rendering boundary. It does not change how private-use markers, other fonts or numbered lists are treated.
 
 - Symbol uses the existing Unicode mapping for assigned byte positions. When a legacy glyph has no equivalent in that table, such as byte 60, use the same plain-bullet fallback as for private-use markers.
 - Wingdings uses the corresponding private-use code when the face is installed. Otherwise use the existing Unicode mapping. Byte FF is a Windows logo with no Unicode equivalent; use the existing plain-bullet fallback when the font is absent.
@@ -13,7 +15,9 @@ Word 16.115.3 for Mac treats byte-valued markers in Symbol and Wingdings as lega
 - Leave other unmapped raw values unchanged. Word draws U+00F0 and U+00FF in Symbol as Latin letters.
 - Leave non-private-use markers beyond U+00FF untouched. Word draws genuine Unicode characters such as Greek alpha and the check mark using an appropriate font.
 
-The mapping is a legible fallback, not exact font metrics. The private-use policy from 00019 remains unchanged.
+The mapping is a legible fallback, not exact font metrics. The private-use policy from 00019 remains unchanged. In particular, the unmapped private-use counterparts of the raw blank control bytes still use the existing plain-bullet fallback when translated, although Word draws them blank.
+
+The engine resolves one Latin font per marker, preferring the ASCII slot to the high-ANSI slot. This works when both slots name the same symbol font, as in the corpus's Symbol and Wingdings levels. A split-slot level can still draw the wrong glyph, and this change can make a previously correct marker wrong. Word 16.115.3 for Mac draws U+00B7 as a middle dot when only the ASCII slot names Symbol and the high-ANSI slot resolves to Calibri or Arial. Similarly, Word draws U+00A7 as a section sign when only the ASCII slot names Wingdings. docxify instead translates those as a bullet and a square. The stored definitions remain correct. Handling this requires choosing the effective font slot for the marker character rather than guessing from the engine's single-font result. It is a separate follow-up.
 
 ## Word measurements
 
