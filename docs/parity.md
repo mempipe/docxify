@@ -50,7 +50,7 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Thin double borders | ✓ | ✓ | ? | 00012 |
 | Nested tables | ✓ | ✓ | ? | 00015 |
 | Table columns sized to their content | ✓ | ✗ stored widths | ? | #55 |
-| Cell margins when no table style sets them | ✓ none | ✗ 5.4pt | ? | #56 |
+| Cell margins when no table style sets them | ✓ none; Normal Table supplies 5.4pt | ✓ named and default style margins | ? | 00024 (#56) |
 | Pictures, inline and anchored with wrapping | ✓ | ✓ | ✓ | |
 | EMF and WMF pictures | ✓ | ✗ labelled box | ◐ most draw | #23 |
 | Text boxes | ✓ | ✗ empty box | ✓ | #24 |

@@ -436,6 +436,101 @@ fn tables_resolve_borders_by_position_with_fills_margins_and_alignment() {
     );
 }
 
+/// Word 16.115.3 measures these fixed-width cells in pipeline 00024.
+#[test]
+fn table_cell_margins_follow_the_named_or_default_style_and_direct_overrides() {
+    let doc = Document::open(&generated("table-cell-margins")).unwrap();
+    for (table, (label, left, right)) in [
+        ("implicit custom default", 160, 240),
+        ("named bare", 0, 0),
+        ("based on custom", 160, 240),
+        ("only one side stated", 180, 0),
+        ("one side inherited", 180, 240),
+        ("missing style", 160, 240),
+        ("table and cell overrides", 80, 120),
+        ("explicit zero", 0, 60),
+        ("renamed Normal Table", 108, 108),
+        ("Normal Table child", 180, 108),
+        ("missing parent", 0, 0),
+        ("style ID alone is not Normal Table", 0, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(
+            view(&doc, cell_at(&doc, table, 1, 1))["margins_twips"],
+            json!({ "top": 0, "left": left, "bottom": 0, "right": right }),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn table_cell_margins_without_an_explicit_style_follow_only_the_default_table_style() {
+    let bytes = generated("table-cell-margins");
+    let styles = part(&bytes, "word/styles.xml");
+    let no_default = styles.replace(
+        r#"w:default="1" w:styleId="Custom""#,
+        r#"w:styleId="Custom""#,
+    );
+    let custom_empty = styles.replace(
+        r#"<w:tblCellMar><w:left w:w="160" w:type="dxa"/><w:right w:w="240" w:type="dxa"/></w:tblCellMar>"#,
+        "",
+    );
+    let custom_partial = styles.replace(r#"<w:right w:w="240" w:type="dxa"/>"#, "");
+    let normal_default = no_default.replace(
+        r#"w:styleId="RenamedNormal""#,
+        r#"w:default="1" w:styleId="RenamedNormal""#,
+    );
+    let normal_empty = normal_default.replace(
+        r#"<w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>"#,
+        "",
+    );
+    for (name, xml, left, right) in [
+        ("no default", no_default, 0, 0),
+        ("custom default without margins", custom_empty, 0, 0),
+        ("custom default with only left", custom_partial, 160, 0),
+        (
+            "Normal Table default with stated zero",
+            normal_default,
+            108,
+            108,
+        ),
+        (
+            "Normal Table default without margins",
+            normal_empty,
+            108,
+            108,
+        ),
+    ] {
+        let doc =
+            Document::open(&rewrite(&bytes, "word/styles.xml", Some(xml.as_bytes()))).unwrap();
+        for table in [0, 5] {
+            assert_eq!(
+                view(&doc, cell_at(&doc, table, 1, 1))["margins_twips"],
+                json!({ "top": 0, "left": left, "bottom": 0, "right": right }),
+                "{name}, table {table}"
+            );
+        }
+        assert_eq!(
+            view(&doc, cell_at(&doc, 1, 1, 1))["margins_twips"],
+            json!({ "top": 0, "left": 0, "bottom": 0, "right": 0 }),
+            "a bare named style never inherits the default: {name}"
+        );
+    }
+}
+
+#[test]
+fn table_cell_margins_are_zero_in_unmarked_tables_without_a_default_style() {
+    let doc = Document::open(&generated("table")).unwrap();
+    for cell in every(&doc, "cell") {
+        assert_eq!(
+            cell["margins_twips"],
+            json!({ "top": 0, "left": 0, "bottom": 0, "right": 0 })
+        );
+    }
+}
+
 /// Each expectation is what Word for Mac 16.109.1 drew for the fixture's
 /// tables, lettered as the fixture labels them.
 #[test]

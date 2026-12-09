@@ -1393,6 +1393,12 @@ impl Styles {
             .values()
             .find(|s| s.kind == "paragraph" && s.is_default)
     }
+
+    pub fn default_table_style(&self) -> Option<&Style> {
+        self.styles
+            .values()
+            .find(|s| s.kind == "table" && s.is_default)
+    }
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

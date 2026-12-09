@@ -1264,9 +1264,41 @@ impl Document {
     fn table_props(&self, table: NodeId) -> TableProps {
         let mut props = TableProps::default();
         if let NodeKind::Table(info) = &self.nodes[table.index()].kind {
-            if let Some(style) = &info.style {
-                for s in self.styles.chain(style) {
-                    props.overlay(&s.table);
+            let mut chain = info
+                .style
+                .as_deref()
+                .map(|style| self.styles.chain(style))
+                .unwrap_or_default();
+            for s in &chain {
+                props.overlay(&s.table);
+            }
+            // Only margins take the implicit default table style here. The other properties
+            // still use the explicit style chain.
+            if chain.last().is_none_or(|s| s.kind != "table") {
+                chain = self
+                    .styles
+                    .default_table_style()
+                    .map(|style| self.styles.chain(&style.id))
+                    .unwrap_or_default();
+            }
+            props.cell_margins = Edges::default();
+            for s in chain {
+                if s.kind != "table" {
+                    continue;
+                }
+                if s.name
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("Normal Table"))
+                {
+                    // Word uses the built-in margins even if its saved style definition differs.
+                    props.cell_margins = Edges {
+                        top: Some(0),
+                        left: Some(108),
+                        bottom: Some(0),
+                        right: Some(108),
+                    };
+                } else {
+                    props.cell_margins.overlay(&s.table.cell_margins);
                 }
             }
             props.overlay(&info.props);
@@ -1416,12 +1448,11 @@ impl Document {
         if info.props.shading.is_some() {
             shading.clone_from(&info.props.shading);
         }
-        // Word's default cell margins: 0.075 inch on each side, none above or below.
         let mut margins = Edges {
             top: Some(0),
-            left: Some(108),
+            left: Some(0),
             bottom: Some(0),
-            right: Some(108),
+            right: Some(0),
         };
         margins.overlay(&grid.props.cell_margins);
         margins.overlay(&info.props.margins);

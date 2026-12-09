@@ -1163,6 +1163,85 @@ fn double_borders() -> Fixture {
     ))
 }
 
+/// Fixed-width cells with both text edges visible, so the padding can be measured in Word.
+fn table_cell_margins() -> Fixture {
+    let styles = format!(
+        concat!(
+            r#"{DECL}<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>"#,
+            r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>"#,
+            r#"<w:style w:type="table" w:default="1" w:styleId="Custom"><w:name w:val="Custom"/><w:tblPr><w:tblCellMar><w:left w:w="160" w:type="dxa"/><w:right w:w="240" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="Bare"><w:name w:val="Bare"/></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="Based"><w:name w:val="Based"/><w:basedOn w:val="Custom"/></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="Part"><w:name w:val="Part"/><w:tblPr><w:tblCellMar><w:left w:w="180" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="PartBased"><w:name w:val="PartBased"/><w:basedOn w:val="Custom"/><w:tblPr><w:tblCellMar><w:left w:w="180" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="RenamedNormal"><w:name w:val="normal table"/><w:tblPr><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="NormalChild"><w:name w:val="NormalChild"/><w:basedOn w:val="RenamedNormal"/><w:tblPr><w:tblCellMar><w:left w:w="180" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="Broken"><w:name w:val="Broken"/><w:basedOn w:val="Nonexistent"/></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="TableNormal"><w:name w:val="OddName"/></w:style></w:styles>"#
+        ),
+        DECL = DECL,
+        NS = NS,
+    );
+    let settings = format!(
+        r#"{DECL}<w:settings {NS}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+    );
+    let table = |label: &str, style: Option<&str>, table_mar: &str, cell_mar: &str| {
+        let reference =
+            style.map_or_else(String::new, |id| format!(r#"<w:tblStyle w:val="{id}"/>"#));
+        let paragraph = |side: &str, alignment: &str| {
+            format!(
+                r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="{alignment}"/></w:pPr><w:r><w:t>{label}{side}</w:t></w:r></w:p>"#
+            )
+        };
+        format!(
+            concat!(
+                r#"<w:tbl><w:tblPr>{reference}<w:tblW w:w="3000" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>"#,
+                r#"<w:tblBorders><w:top w:val="single" w:sz="4" w:color="000000"/><w:left w:val="single" w:sz="4" w:color="000000"/><w:bottom w:val="single" w:sz="4" w:color="000000"/><w:right w:val="single" w:sz="4" w:color="000000"/></w:tblBorders>"#,
+                r#"<w:tblLayout w:type="fixed"/>{table_mar}</w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>"#,
+                r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/>{cell_mar}</w:tcPr>{left}{right}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>"#
+            ),
+            reference = reference,
+            table_mar = table_mar,
+            cell_mar = cell_mar,
+            left = paragraph("L", "left"),
+            right = paragraph("R", "right"),
+        )
+    };
+    let body = [
+        table("Implicit", None, "", ""),
+        table("Bare", Some("Bare"), "", ""),
+        table("Based", Some("Based"), "", ""),
+        table("Part", Some("Part"), "", ""),
+        table("PartBased", Some("PartBased"), "", ""),
+        table("Missing", Some("Missing"), "", ""),
+        table(
+            "Direct",
+            None,
+            r#"<w:tblCellMar><w:left w:w="80" w:type="dxa"/></w:tblCellMar>"#,
+            r#"<w:tcMar><w:right w:w="120" w:type="dxa"/></w:tcMar>"#,
+        ),
+        table(
+            "Zero",
+            Some("Based"),
+            r#"<w:tblCellMar><w:right w:w="60" w:type="dxa"/></w:tblCellMar>"#,
+            r#"<w:tcMar><w:left w:w="0" w:type="dxa"/></w:tcMar>"#,
+        ),
+        table("Builtin", Some("RenamedNormal"), "", ""),
+        table("BuiltinChild", Some("NormalChild"), "", ""),
+        table("Broken", Some("Broken"), "", ""),
+        table("IdOnly", Some("TableNormal"), "", ""),
+    ]
+    .concat();
+    Fixture::new(format!("{body}{SECT}"))
+        .with_styles(styles)
+        .rel("rIdSettings", "settings", "settings.xml")
+        .part(
+            "word/settings.xml",
+            Some("application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"),
+            settings,
+        )
+}
+
 fn table_layout() -> Fixture {
     let styles = format!(
         concat!(
@@ -1485,6 +1564,7 @@ fn main() {
         ("sections", sections()),
         ("paragraph-layout", paragraph_layout()),
         ("table-layout", table_layout()),
+        ("table-cell-margins", table_cell_margins()),
         ("anchored-image", anchored_image()),
         ("commented-pictures", commented_pictures()),
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),
