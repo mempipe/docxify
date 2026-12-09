@@ -1,5 +1,5 @@
-// Word encodes a legacy symbol-font byte as U+F0xx. Unicode fonts need the
-// character it represents, not that private-use value.
+// Word stores legacy symbol-font bytes either as U+F0xx or as byte-valued
+// characters. Unicode fonts need the glyph each byte represents.
 
 // Symbol: https://www.unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt
 // Modern equivalents for former corporate-use glyphs: Apple SYMBOL.TXT.
@@ -60,9 +60,20 @@ export function symbolBullet(text: string, requested: string, resolved: string):
   const family = requested.toLowerCase();
   let mapping: number[];
   if (family === "symbol") mapping = SYMBOL;
-  else if (family === "wingdings" && resolved.toLowerCase() !== family) mapping = WINGDINGS;
+  else if (family === "wingdings") mapping = WINGDINGS;
   else return text;
-  return text.replace(/\p{Co}/gu, character =>
-    String.fromCodePoint(mapping[character.codePointAt(0)! - 0xf020] || 0x2022),
-  );
+  const installedWingdings = family === "wingdings" && resolved.toLowerCase() === family;
+  return text.replace(/[\u0020-\u00ff]|\p{Co}/gu, character => {
+    const code = character.codePointAt(0)!;
+    if (code > 0xff) {
+      return installedWingdings ? character : String.fromCodePoint(mapping[code - 0xf020] || 0x2022);
+    }
+    // Word draws raw A0 and unassigned control-byte positions blank, even where a browser draws a glyph.
+    if (code === 0xa0 || code === 0x7f || (family === "symbol" && code >= 0x80 && code <= 0x9f)) return " ";
+    const mapped = mapping[code - 0x20];
+    // These two assigned legacy glyphs have no Unicode mapping in the tables.
+    const unmappedGlyph = family === "symbol" ? code === 0x60 : code === 0xff;
+    if (!mapped && !unmappedGlyph) return character;
+    return String.fromCodePoint(installedWingdings ? code + 0xf000 : mapped || 0x2022);
+  });
 }

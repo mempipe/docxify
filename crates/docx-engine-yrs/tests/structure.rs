@@ -87,7 +87,7 @@ fn every_fixture_opens_preserves_bytes_and_can_edit_its_supported_regions() {
         }
         count += 1;
     }
-    assert_eq!(count, 38);
+    assert_eq!(count, 39);
 }
 #[test]
 fn a_range_cannot_delete_across_table_cells_or_stories() {

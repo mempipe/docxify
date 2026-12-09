@@ -229,6 +229,42 @@ fn symbol_bullets() -> Fixture {
     ))
 }
 
+fn legacy_symbol_bullets() -> Fixture {
+    let bullets = [
+        ("Symbol", "&#x00B7;", "Symbol byte B7: round bullet"),
+        ("Symbol", "&#x00A8;", "Symbol byte A8: diamond"),
+        ("Symbol", "a", "Symbol byte 61: alpha"),
+        ("Symbol", "&#x00F0;", "Symbol Unicode eth"),
+        ("Symbol", "&#x00A0;", "Symbol non-breaking space"),
+        ("Symbol", "&#x2022;", "Symbol Unicode bullet"),
+        ("Symbol", "&#x03B1;", "Symbol Unicode alpha"),
+        ("Wingdings", "&#x00A7;", "Wingdings byte A7: square"),
+        ("Wingdings", "&#x00FC;", "Wingdings byte FC: check"),
+        ("Wingdings", "J", "Wingdings byte 4A: smiley"),
+        ("Wingdings", "&#x009F;", "Wingdings byte 9F: round bullet"),
+        ("Wingdings", "&#x00FF;", "Wingdings byte FF: logo"),
+        ("Wingdings", "&#x00A0;", "Wingdings non-breaking space"),
+        ("Wingdings", "&#x2713;", "Wingdings Unicode check"),
+        ("Wingdings", "&#x25AA;", "Wingdings Unicode square"),
+    ];
+    let mut body = String::new();
+    let mut abstracts = String::new();
+    let mut nums = String::new();
+    for (i, (font, text, label)) in bullets.iter().enumerate() {
+        let id = i + 1;
+        body.push_str(&list(id as u32, 0, label));
+        abstracts.push_str(&format!(
+            r#"<w:abstractNum w:abstractNumId="{id}"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="{text}"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:hint="default"/></w:rPr></w:lvl></w:abstractNum>"#
+        ));
+        nums.push_str(&format!(
+            r#"<w:num w:numId="{id}"><w:abstractNumId w:val="{id}"/></w:num>"#
+        ));
+    }
+    Fixture::new(format!("{body}{SECT}")).with_numbering_xml(format!(
+        r#"{DECL}<w:numbering {NS}>{abstracts}{nums}</w:numbering>"#
+    ))
+}
+
 fn p(text: &str) -> String {
     format!(r#"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"#)
 }
@@ -1305,6 +1341,7 @@ fn main() {
             .with_numbering(),
         ),
         ("symbol-bullets", symbol_bullets()),
+        ("legacy-symbol-bullets", legacy_symbol_bullets()),
         ("table", Fixture::new(format!("{}{}{}{SECT}", p("Before the table."), table(), p("After the table.")))),
         (
             "image",
