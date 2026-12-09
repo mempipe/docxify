@@ -160,6 +160,52 @@ fn lists_resolve_numbering_from_paragraphs_and_styles() {
 }
 
 #[test]
+fn run_formatting_keeps_the_high_ansi_font_slot() {
+    let bytes = generated("bullet-font-slots");
+    let json = Document::open(&bytes).unwrap().inspect_json();
+    let blocks = json["stories"][0]["children"].as_array().unwrap();
+    let slots = |i: usize| {
+        let run = &blocks[i]["list"]["definition"]["run"];
+        (run["font"].as_str(), run["high_ansi_font"].as_str())
+    };
+    assert_eq!(slots(0), (Some("Symbol"), Some("Arial")));
+    assert_eq!(slots(1), (Some("Arial"), Some("Symbol")));
+    assert_eq!(slots(2), (Some("Symbol"), None));
+    assert_eq!(slots(3), (Some("Symbol"), Some("Symbol")));
+    let mark = &blocks[0]["mark"];
+    assert_eq!(mark["font"], "Calibri");
+    assert!(mark.get("high_ansi_font").is_none(), "{mark}");
+
+    let mark = |name: &str, paragraph: usize, from: &str, to: &str| {
+        let bytes = generated(name);
+        let styles = part(&bytes, "word/styles.xml").replace(from, to);
+        let doc =
+            Document::open(&rewrite(&bytes, "word/styles.xml", Some(styles.as_bytes()))).unwrap();
+        doc.inspect_json()["stories"][0]["children"][paragraph]["mark"].clone()
+    };
+    let named = mark(
+        "bullet-font-slots",
+        0,
+        r#"w:hAnsi="Calibri""#,
+        r#"w:hAnsi="Cambria""#,
+    );
+    assert_eq!(
+        (named["font"].as_str(), named["high_ansi_font"].as_str()),
+        (Some("Calibri"), Some("Cambria"))
+    );
+    let themed = mark(
+        "paragraph-layout",
+        1,
+        r#"w:hAnsiTheme="minorHAnsi""#,
+        r#"w:hAnsiTheme="majorHAnsi""#,
+    );
+    assert_eq!(
+        (themed["font"].as_str(), themed["high_ansi_font"].as_str()),
+        (Some("Verdana"), Some("Georgia"))
+    );
+}
+
+#[test]
 fn tables_have_rows_cells_spans_merges_and_nesting() {
     let doc = Document::open(&generated("table")).unwrap();
     let table = doc.blocks()[1];
