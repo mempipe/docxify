@@ -2,6 +2,8 @@
 
 ### D1 — A nil edge is zero in every `w:tblCellMar`, and unstated in `w:tcMar`
 
+Proposed: awaiting operator approval.
+
 The issue measured a nil edge in a table's own properties. Word treats one in a table style's `w:tblCellMar` the same way, so the rule covers both. Only `w:tcMar` on a cell leaves a nil edge to inherit.
 
 The zero is an ordinary stated margin. A later layer can override it, and it overrides the layers below. The exception for the built-in Normal Table in 00025 D1 still applies, because Word ignores the margins saved in that style.
