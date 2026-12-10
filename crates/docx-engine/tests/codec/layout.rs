@@ -521,6 +521,20 @@ fn table_cell_margins_without_an_explicit_style_follow_only_the_default_table_st
 }
 
 #[test]
+fn table_cell_margins_fall_back_when_a_table_names_a_paragraph_style() {
+    let bytes = generated("table-cell-margins");
+    let xml = part(&bytes, "word/document.xml").replace(
+        r#"<w:tblStyle w:val="Missing"/>"#,
+        r#"<w:tblStyle w:val="Normal"/>"#,
+    );
+    let doc = Document::open(&rewrite(&bytes, "word/document.xml", Some(xml.as_bytes()))).unwrap();
+    assert_eq!(
+        view(&doc, cell_at(&doc, 5, 1, 1))["margins_twips"],
+        json!({ "top": 0, "left": 160, "bottom": 0, "right": 240 })
+    );
+}
+
+#[test]
 fn table_cell_margins_are_zero_in_unmarked_tables_without_a_default_style() {
     let doc = Document::open(&generated("table")).unwrap();
     for cell in every(&doc, "cell") {
