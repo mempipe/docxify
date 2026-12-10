@@ -19,7 +19,7 @@ The existing margin parser ignores `w:type="nil"`. Word treats it as zero for a 
 
 ## Word measurements
 
-Word 16.115.3 for Mac on 2026-12-10. Each probe used a copy of `fixtures/generated/table.docx` with the body replaced by one-cell tables of width 3000 twips, fixed layout, 4-eighth-point black borders, no indent, and two short paragraphs in each cell: one left-aligned and one right-aligned, each with zero before/after spacing. Each table was labeled A through J in its text. The page margins are 72pt. Only table style definitions, references, direct margins and the compatibility flag varied.
+Word 16.115.3 for Mac on 2026-12-10. The initial 23 probes used copies of `fixtures/generated/table.docx` with the body replaced by one-cell tables of width 3000 twips, fixed layout, 4-eighth-point black borders, no indent, and two short paragraphs in each cell: one left-aligned and one right-aligned, each with zero before/after spacing. Each table was labeled A through J in its text. The page margins are 72pt. Only table style definitions, references, direct margins and the compatibility flag varied.
 
 The Word PDF was read with `pdftotext -bbox` for the left text start and right text end, and rasterized with `pdftoppm -r 144 -gray`. The outside border pixels at each text row gave the cell's left and right edges. The intervals to the text differ from the stated margin by at most about 0.8pt due to the half-border and glyph bounds. These are the inferred margins in twips:
 
@@ -39,8 +39,11 @@ Additional mode-15 probes:
 - Normal Table with no default flag still gives 108/108 when explicitly selected or inherited. A different style ID with name Normal Table, including a case variation, also gave 108/108. The ID TableNormal with name OddName gave 0/0 when no margins were stated.
 - Normal Table's saved definition with left 160, right 240, both zero, or only one side stated still rendered 108/108. A child style with left 180 inherited right 108. These tests concern margins only, not other built-in style properties.
 - Direct table left 80 and direct cell right 120 produced 80/120 over every default configuration (G). Direct table right 60 and explicit cell left zero produced 0/60 over every base (H).
-- An additional probe with Custom as the default (160/240) and a table referencing the paragraph style Normal gave 160/240 in Word.
+
+Three independent review probes used copies of `fixtures/generated/table-cell-margins.docx` (the same fixed-width tables in mode 15). The PDF measurement method was the same except that the raster was at 288 dpi and the border centers were measured using the opposite-aligned text rows to avoid glyph interference. The original DOCX, PDF and measurement script are in the local ignored `target/word-compare` directory with the prefix `review-81-claude-`.
+
+- The paragraph-style reference (ParaRef in `extra.docx`) gave 160/240 in Word, matching the Custom default.
 - Two malformed-style probes added a second default table style after Custom, with margins 300/300 and IDs ADefault and ZDefault respectively. Word drew 300/300 in both cases. The engine resolved 300/300 for ADefault and 160/240 for ZDefault.
-- On a table inheriting 160/240, a left margin of `w:w="0" w:type="nil"` in `w:tblCellMar` gave 0/240 in Word. The same edge in `w:tcMar` gave 160/240.
+- On a table inheriting 160/240, a left margin of `w:w="0" w:type="nil"` in `w:tblCellMar` gave 0/240 in Word (NilTbl in `extra.docx`). The same edge in `w:tcMar` gave 160/240 (NilCell).
 
 For example, the mode-15 custom default's table edges were 72pt and 222pt. A's text started at 80.16pt and ended at 210.18pt; B's started at 72.48pt and ended at 222.00pt. With the Normal Table default, A started at 77.76pt and ended at 216.98pt. The unmarked versions moved the border left while preserving the padding.

@@ -8,7 +8,7 @@
 
 ## Verification
 
-- Word 16.115.3 for Mac exported 23 controlled probe documents. D1 records the inputs, measurement method and results. Both marked mode 15 and unmarked files had the same effective margins. Other compatibility variants were not measured.
+- Word 16.115.3 for Mac exported 23 controlled probe documents plus three independent review probes. D1 records the inputs, measurement method and results. Both marked mode 15 and unmarked files had the same effective margins. Other compatibility variants were not measured.
 - `PATH="$HOME/.cargo/bin:$PATH" cargo run -q -p docx-engine --example make_fixtures` generated `table-cell-margins.docx` without changing other fixtures. The replica corpus contains 41 fixtures.
 - `PATH="$HOME/.cargo/bin:$PATH" cargo test -p docx-engine --test codec table_cell_margins`: four tests passed. They cover the twelve cells in the generated fixture, absent or partial defaults, a non-table style reference, and the existing unmarked table fixture. The original three tests failed before the fix. The non-table reference test fails if the fallback is restricted to missing references.
 - `PATH="$HOME/.cargo/bin:$PATH" moon check --all`: 21 tasks passed, including the engine's 240 codec tests, the editor's 75 tests, and the engine/replica corpus checks. No-op export checks remain unchanged.
