@@ -2,8 +2,6 @@
 
 ### D1 — Resolve each margin from the applicable style and direct formatting
 
-Proposed: awaiting operator approval.
-
 Word has no universal 108-twip side margin. Start with zero on each edge, then resolve the applicable table style chain:
 
 - A valid named table style takes its stated properties and its `basedOn` ancestors. A named style without a parent does not inherit the document's default style implicitly.
@@ -15,7 +13,7 @@ Resolve the effective margins once with the grid's table properties. Apply the e
 
 If multiple table styles are marked default, the engine chooses the first by style ID. Word chose the last declared default in two probes with different IDs. We tolerate this ambiguous input to avoid retaining style declaration order solely for this case.
 
-The existing margin parser ignores `w:type="nil"`. Word treats it as zero for a table-level edge but leaves inherited margins in place for a cell-level edge. That parsing difference remains outside this fix.
+The existing margin parser ignores `w:type="nil"`. Word treats it as zero for a table-level edge but leaves inherited margins in place for a cell-level edge. That parsing difference remains outside this fix and is tracked in [#83](https://github.com/mempipe/docxify/issues/83).
 
 ## Word measurements
 
