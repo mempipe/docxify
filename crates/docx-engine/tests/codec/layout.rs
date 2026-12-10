@@ -436,7 +436,7 @@ fn tables_resolve_borders_by_position_with_fills_margins_and_alignment() {
     );
 }
 
-/// Word 16.115.3 measures these fixed-width cells in pipeline 00024.
+/// Word 16.115.3 measures these fixed-width cells in pipeline 00025.
 #[test]
 fn table_cell_margins_follow_the_named_or_default_style_and_direct_overrides() {
     let doc = Document::open(&generated("table-cell-margins")).unwrap();
