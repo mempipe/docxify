@@ -265,6 +265,80 @@ fn legacy_symbol_bullets() -> Fixture {
     ))
 }
 
+fn bullet_font_slots() -> Fixture {
+    let bullets = [
+        (
+            "&#x00B7;",
+            Some("Symbol"),
+            Some("Arial"),
+            "B7 with ASCII Symbol and high-ANSI Arial: middle dot",
+        ),
+        (
+            "&#x00B7;",
+            Some("Arial"),
+            Some("Symbol"),
+            "B7 with ASCII Arial and high-ANSI Symbol: round bullet",
+        ),
+        (
+            "&#x00B7;",
+            Some("Symbol"),
+            None,
+            "B7 with ASCII Symbol only: middle dot",
+        ),
+        (
+            "&#x00B7;",
+            None,
+            Some("Symbol"),
+            "B7 with high-ANSI Symbol only: round bullet",
+        ),
+        (
+            "&#x00A7;",
+            Some("Wingdings"),
+            Some("Arial"),
+            "A7 with ASCII Wingdings and high-ANSI Arial: section sign",
+        ),
+        (
+            "&#x00A7;",
+            Some("Arial"),
+            Some("Wingdings"),
+            "A7 with ASCII Arial and high-ANSI Wingdings: square",
+        ),
+        (
+            "a",
+            Some("Symbol"),
+            Some("Arial"),
+            "61 with ASCII Symbol and high-ANSI Arial: alpha",
+        ),
+        (
+            "a",
+            Some("Arial"),
+            Some("Symbol"),
+            "61 with ASCII Arial and high-ANSI Symbol: letter a",
+        ),
+    ];
+    let mut body = String::new();
+    let mut abstracts = String::new();
+    let mut nums = String::new();
+    for (i, (text, ascii, high_ansi, label)) in bullets.iter().enumerate() {
+        let id = i + 1;
+        let slot = |name, font: &Option<&str>| {
+            font.map(|f| format!(r#" w:{name}="{f}""#))
+                .unwrap_or_default()
+        };
+        let fonts = format!("{}{}", slot("ascii", ascii), slot("hAnsi", high_ansi));
+        body.push_str(&list(id as u32, 0, label));
+        abstracts.push_str(&format!(
+            r#"<w:abstractNum w:abstractNumId="{id}"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="{text}"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:rPr><w:rFonts{fonts}/></w:rPr></w:lvl></w:abstractNum>"#
+        ));
+        nums.push_str(&format!(
+            r#"<w:num w:numId="{id}"><w:abstractNumId w:val="{id}"/></w:num>"#
+        ));
+    }
+    Fixture::new(format!("{body}{SECT}")).with_numbering_xml(format!(
+        r#"{DECL}<w:numbering {NS}>{abstracts}{nums}</w:numbering>"#
+    ))
+}
+
 fn p(text: &str) -> String {
     format!(r#"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"#)
 }
@@ -1342,6 +1416,7 @@ fn main() {
         ),
         ("symbol-bullets", symbol_bullets()),
         ("legacy-symbol-bullets", legacy_symbol_bullets()),
+        ("bullet-font-slots", bullet_font_slots()),
         ("table", Fixture::new(format!("{}{}{}{SECT}", p("Before the table."), table(), p("After the table.")))),
         (
             "image",

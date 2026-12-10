@@ -1091,6 +1091,7 @@ pub(crate) fn run_props(rpr: X, theme: &Theme) -> RunProps {
         color: w_val(rpr, "color").map(str::to_string),
         highlight: w_val(rpr, "highlight").map(str::to_string),
         font: child(rpr, W, "rFonts").and_then(|f| font(f, theme)),
+        high_ansi_font: child(rpr, W, "rFonts").and_then(|f| slot(f, theme, "hAnsi")),
         vert_align: w_val(rpr, "vertAlign").map(str::to_string),
     }
 }
@@ -1098,12 +1099,13 @@ pub(crate) fn run_props(rpr: X, theme: &Theme) -> RunProps {
 /// The font Latin text asks for. A theme font wins over a named one in the
 /// same slot, and the ASCII slot over the high-ANSI one.
 fn font(fonts: X, theme: &Theme) -> Option<String> {
-    let themed = |attr| w_attr(fonts, attr).and_then(|role| theme.font(role));
-    let named = |attr| w_attr(fonts, attr).map(str::to_string);
-    themed("asciiTheme")
-        .or_else(|| named("ascii"))
-        .or_else(|| themed("hAnsiTheme"))
-        .or_else(|| named("hAnsi"))
+    slot(fonts, theme, "ascii").or_else(|| slot(fonts, theme, "hAnsi"))
+}
+
+fn slot(fonts: X, theme: &Theme, slot: &str) -> Option<String> {
+    w_attr(fonts, &format!("{slot}Theme"))
+        .and_then(|role| theme.font(role))
+        .or_else(|| w_attr(fonts, slot).map(str::to_string))
 }
 
 pub(crate) fn para_props(ppr: X) -> ParaProps {

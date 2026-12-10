@@ -172,12 +172,31 @@ test("legacy symbol-font list markers use Word's byte glyphs without changing th
   }
 });
 
+test("a bullet marker uses the font slot Word chooses for its characters", () => {
+  const source = DocxDocument.open(readFileSync(new URL("../../../fixtures/generated/bullet-font-slots.docx", import.meta.url)));
+  const inspection = JSON.parse(source.inspect()) as Inspection;
+  source.free();
+  const doc = buildDoc(inspection.stories[0]);
+  const slots = ["Arial", "Symbol", "Calibri", "Symbol", "Arial", "Wingdings", "Symbol", "Arial"];
+  for (const installed of [true, false]) {
+    const fonts = new FontResolver(() => installed);
+    const paragraphs = new Blocks(family => fonts.resolve(family)).fromDoc(doc) as Paragraph[];
+    const expected = ["·", "•", "·", "•", "§", installed ? "\uF0A7" : "▪", "α", "a"];
+    assert.deepEqual(paragraphs.map(p => p.marker?.text), expected);
+    for (const [i, p] of paragraphs.entries()) {
+      const piece = lines(p, 300)[0].pieces[0];
+      assert.equal(piece.width, measurer.width(expected[i], p.marker!.style.font));
+      assert.equal(piece.style.font.family, fonts.resolve(slots[i]));
+    }
+  }
+});
+
 test("symbol-font translation is limited to encoded bullet markers", () => {
   const mark = { font: "Arial", size_half_points: 22 };
   const fonts = new FontResolver();
   const builder = new Blocks(family => fonts.resolve(family));
   const marker = (text: string, font: string, format = "bullet") => {
-    const definition: Level = { format, text, start: 1, suffix: "tab", justification: "left", run: { font } };
+    const definition: Level = { format, text, start: 1, suffix: "tab", justification: "left", run: { font, high_ansi_font: font } };
     const info = { effective: PROPS, mark, list: { definition, marker: text, num_id: "1", level: 0 } };
     const doc = schema.nodes.doc.create(null, [schema.nodes.paragraph.create({ id: "n1", info, marker: text })]);
     return (builder.fromDoc(doc)[0] as Paragraph).marker?.text;

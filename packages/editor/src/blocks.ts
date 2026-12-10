@@ -456,7 +456,13 @@ export class Blocks {
     const mark = this.style(info.mark);
     let label: Paragraph["marker"];
     if (marker && level) {
-      const style = this.style({ ...info.mark, ...level.run });
+      const run = { ...info.mark, ...level.run };
+      // Word draws a bullet's characters above U+007F in the high-ANSI slot,
+      // which a level can set apart from the ASCII slot or leave to inherit.
+      if (level.format === "bullet" && /[^\0-\x7f]/.test(marker)) {
+        run.font = level.run?.high_ansi_font ?? info.mark.high_ansi_font ?? info.mark.font;
+      }
+      const style = this.style(run);
       const text = level.format === "bullet" ? symbolBullet(marker, style.run.font, style.font.family) : marker;
       label = { text, style, level };
     }

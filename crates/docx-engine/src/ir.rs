@@ -137,6 +137,11 @@ pub struct RunProps {
     /// The family Word asks for, with theme fonts resolved at import.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// The family in the high-ANSI slot alone, which Word uses for a bullet
+    /// marker's Latin characters above U+007F. A resolved run leaves it out
+    /// when it matches `font`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub high_ansi_font: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vert_align: Option<String>,
 }
@@ -161,6 +166,7 @@ impl RunProps {
             color,
             highlight,
             font,
+            high_ansi_font,
             vert_align
         );
     }

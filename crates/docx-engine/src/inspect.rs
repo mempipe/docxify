@@ -1252,6 +1252,11 @@ impl Document {
             .font
             .get_or_insert_with(|| "Times New Roman".to_string());
         props.size_half_points.get_or_insert(20);
+        // Nearly every resolved run has the same family in both slots, and
+        // repeating it on each run grows the inspection by about 5%.
+        if props.high_ansi_font == props.font {
+            props.high_ansi_font = None;
+        }
         props
     }
 

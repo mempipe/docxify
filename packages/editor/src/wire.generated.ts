@@ -574,6 +574,12 @@ export interface RunProps {
    */
   font?: string | null;
   hidden?: boolean | null;
+  /**
+   * The family in the high-ANSI slot alone, which Word uses for a bullet
+   * marker's Latin characters above U+007F. A resolved run leaves it out
+   * when it matches `font`.
+   */
+  high_ansi_font?: string | null;
   highlight?: string | null;
   italic?: boolean | null;
   size_half_points?: number | null;

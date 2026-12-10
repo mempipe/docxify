@@ -1,6 +1,10 @@
 import { check, same } from "./harness.mjs";
 
-export const fixtures = ["generated/symbol-bullets.docx", "generated/legacy-symbol-bullets.docx"];
+export const fixtures = [
+  "generated/symbol-bullets.docx",
+  "generated/legacy-symbol-bullets.docx",
+  "generated/bullet-font-slots.docx",
+];
 
 export const helpers = `(() => {
   window.bullets = () => [...document.querySelectorAll(".pages .page .line")]
@@ -13,7 +17,9 @@ export async function run(mode, a, _b, fixture) {
   const bullets = await a.ev("bullets()");
   const drawn = bullets.map(b => b.text);
   const wingdings = b => b?.font.replaceAll('"', "").toLowerCase() === "wingdings";
-  const expected = fixture.endsWith("/legacy-symbol-bullets.docx")
+  const expected = fixture.endsWith("/bullet-font-slots.docx")
+    ? ["·", "•", "·", "•", "§", wingdings(bullets[5]) ? "\uF0A7" : "▪", "α", "a"]
+    : fixture.endsWith("/legacy-symbol-bullets.docx")
     ? [
         "•", "♦", "α", "ð", " ", "•", "α",
         ...(wingdings(bullets[7]) ? ["\uF0A7", "\uF0FC", "\uF04A", "\uF09F", "\uF0FF"] : ["▪", "✓", "☺", "•", "•"]),
