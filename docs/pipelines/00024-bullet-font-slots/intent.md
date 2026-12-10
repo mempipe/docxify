@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Choose a bullet marker's font slot as Word does

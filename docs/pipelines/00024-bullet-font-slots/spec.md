@@ -2,8 +2,6 @@
 
 ### D1 — Choose a bullet marker's font slot by its characters
 
-Proposed: awaiting operator approval.
-
 Word draws a bullet marker's characters up to U+007F in the ASCII slot's font, and the Latin-1, private-use and U+2022 markers measured below in the high-ANSI slot's font. Each slot inherits on its own: a level that leaves a slot out takes that slot from the paragraph mark. The measurements below establish this.
 
 This resolves the split-slot limitation recorded at the end of 00023 D1.
@@ -21,8 +19,6 @@ Tolerated cases:
 - The East Asian and complex-script slots and `w:hint` are not modelled. A marker that Word draws from one of those slots uses the high-ANSI slot, as it used the ASCII slot before.
 
 ### D2 — A resolved run leaves out a high-ANSI slot that matches its font
-
-Proposed: awaiting operator approval.
 
 Nearly every resolved run has the same family in both slots. Repeating it on every run grew the inspection JSON of the fixture corpus by 5.0%, from 1,224,633 to 1,286,339 bytes. Leaving it out when it equals `font` brings the growth to 2,694 bytes, or 0.22%. A reader of a resolved run uses `font` when `high_ansi_font` is absent. Layers such as a level's run keep the field whenever the XML names the slot, because a layer's absence means "inherit".
 
