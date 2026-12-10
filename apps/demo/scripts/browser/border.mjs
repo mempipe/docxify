@@ -8,7 +8,7 @@ import { check, same } from "./harness.mjs";
 
 export const fixtures = ["generated/table-styles.docx", "generated/table-layout.docx", "generated/double-borders.docx"];
 
-// Each fixture's double borders: the edge crossed by a line down, just left
+// Each fixture's double borders: the edge crossed by a line down, just right
 // of the words, from a word above it to a word below it. Each word is its
 // text and which match of it on the first page to use. A border's width is
 // in eighths of a point.
@@ -61,7 +61,7 @@ async function measure(tab, { above, below }) {
     scrollBy(0, textRect(${JSON.stringify(above)}).top - innerHeight / 2);
     const t = textRect(${JSON.stringify(above)}), u = textRect(${JSON.stringify(below)});
     const y = t.top + t.height / 2;
-    return { x: Math.round(t.left) - 2 + scrollX, y: y + scrollY, height: u.top + u.height / 2 - y, dpr: devicePixelRatio };
+    return { x: Math.ceil(Math.max(t.right, u.right)) + 2 + scrollX, y: y + scrollY, height: u.top + u.height / 2 - y, dpr: devicePixelRatio };
   })()`);
   await tab.paint();
   const shot = await tab.send("Page.captureScreenshot", { format: "png", clip: { x: r.x, y: r.y, width: 1, height: r.height, scale: 1 } });
