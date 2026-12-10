@@ -23,6 +23,7 @@ export async function run(mode, a, b) {
     Implicit: [8, 12], Bare: [0, 0], Based: [8, 12], Part: [9, 0], PartBased: [9, 12],
     Missing: [8, 12], Direct: [4, 6], Zero: [0, 3], Builtin: [5.4, 5.4],
     BuiltinChild: [9, 5.4], Broken: [0, 0], IdOnly: [0, 0],
+    NilTable: [0, 12], NilCell: [8, 12], NilStyle: [0, 12],
   };
   for (const [label, margins] of Object.entries(expected)) {
     const drawn = await a.ev(`cellMargins(${JSON.stringify(label)})`);

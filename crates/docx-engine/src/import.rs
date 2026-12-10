@@ -1172,7 +1172,7 @@ pub(crate) fn table_props(tbl_pr: X) -> TableProps {
             inside_v: inside("insideV"),
         },
         cell_margins: child(tbl_pr, W, "tblCellMar")
-            .map(|m| edges(m, twips))
+            .map(|m| edges(m, table_margin))
             .unwrap_or_default(),
         indent: child(tbl_pr, W, "tblInd").and_then(twips),
         alignment: w_val(tbl_pr, "jc").map(str::to_string),
@@ -1262,6 +1262,14 @@ fn twips(el: X) -> Option<i32> {
     match w_attr(el, "type") {
         None | Some("dxa") => w_attr(el, "w")?.parse().ok(),
         _ => None,
+    }
+}
+
+/// Word reads a `nil` edge as zero here, but as unstated in a cell's own `w:tcMar`.
+fn table_margin(el: X) -> Option<i32> {
+    match w_attr(el, "type") {
+        Some("nil") => Some(0),
+        _ => twips(el),
     }
 }
 
