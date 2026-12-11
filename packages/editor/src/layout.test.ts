@@ -796,6 +796,29 @@ test("a header row of a table in a cell goes to the next page with the first row
   assert.deepEqual(pages(table([["Head"], [cell(many(3, "t"))]], 1), 2, 15), [["p0", "p1", "c0", "Head", "t0"], ["t1", "t2"]]);
 });
 
+test("a row splits only where each of its cells has a line above the break and its minimum height fits, as in Word", () => {
+  const pages = (rows: Table, compatibility_mode = 15) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    return layout([...many(3), rows], { settings }).map((page) => texts(page).filter(Boolean));
+  };
+  const before = ["p0", "p1", "p2"];
+  const least = (value: number): Table => {
+    const rows = table([[cell(many(4, "t"))]], 0, [40]);
+    rows.rows[0].height = { rule: "at_least", value };
+    return rows;
+  };
+  const nested = (inner: Table) => table([[cell([inner, para("")])]]);
+  // A page holds 60, and 24 of it is left.
+  assert.deepEqual(pages(least(24)), [[...before, "t0", "t1"], ["t2", "t3"]]);
+  assert.deepEqual(pages(least(25)), [before, ["t0", "t1", "t2", "t3"]]);
+  assert.deepEqual(pages(nested(least(25))), [before, ["t0", "t1", "t2", "t3"]]);
+  assert.deepEqual(pages(least(25), 14), [before, ["t0", "t1", "t2", "t3"]]);
+  assert.deepEqual(pages(nested(least(25)), 14), [[...before, "t0", "t1"], ["t2", "t3"]]);
+  // The first cell's first row is taller than the room left.
+  const tall = table([[cell([least(48), para("")]), cell(many(3, "b"), 1, 1)]], 0, [40, 20]);
+  assert.deepEqual(pages(tall)[0], before);
+});
+
 test("a row that cannot split and is taller than a page splits in a document for the current Word, and goes in whole in older ones", { timeout: 2000 }, () => {
   const tall = (compatibility_mode: number, block: Block) => {
     const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };

@@ -114,6 +114,8 @@ interface Group {
   /** It is one row whose cells can be cut. Its document may still ask not to, by `cantSplit`. */
   splittable: boolean;
   cantSplit: boolean;
+  /** The minimum height that has to fit on a page before the row is split across two. */
+  least: number;
   notes: string[];
 }
 
@@ -1067,6 +1069,8 @@ export class Paginator {
         header: held[0].header,
         splittable: held.length === 1 && held[0].height?.rule !== "exact",
         cantSplit: held[0].cantSplit,
+        // Before Word 2013, Word passed over this in a table in a cell.
+        least: held[0].height?.rule === "at_least" && (this.modern() || !nested) ? held[0].height.value : 0,
       }));
       r = end + 1;
     }
@@ -1080,18 +1084,21 @@ export class Paginator {
 
   /**
    * Divides a row so its first part fits in `room`, cutting each cell below a
-   * line. `fresh` says nothing is above the row but header rows, so a row set
-   * not to split can only be divided or run off the page. Word 2013 and later
-   * divide it.
+   * line. Word does it only where the row's minimum height fits and each cell
+   * has something above the break. `fresh` says nothing is above the row but
+   * header rows, so it can only be divided or run off the page. Word 2013 and
+   * later then divide even a row set not to split.
    */
   private split(group: Group, room: number, fresh = false): [Group, Group] | null {
     if (!group.splittable || (group.cantSplit && !(fresh && this.modern()))) return null;
-    const part = { ...group, rules: [undefined] };
+    const part = { ...group, rules: [undefined], least: 0 };
     const upper = atBreak(part, "bottom");
     const lower = atBreak(part, "top");
     const fit = room - upper.bands[1] - upper.pads[0].above - upper.pads[0].below;
+    if (!fresh && group.least > fit + SLACK) return null;
     const cut = group.cells.map((c) => this.cut(c.stack, fit, fresh));
-    if (!cut.some(([head]) => head.items.length) || !cut.some(([, tail]) => tail.items.length)) return null;
+    const begun = cut.filter(([head]) => head.items.length).length;
+    if (!begun || (!fresh && begun < cut.length) || !cut.some(([, tail]) => tail.items.length)) return null;
     return [
       measured({ ...upper, cells: upper.cells.map((c, i) => ({ ...c, stack: cut[i][0] })) }),
       measured({ ...lower, cells: lower.cells.map((c, i) => ({ ...c, stack: cut[i][1] })) }),
