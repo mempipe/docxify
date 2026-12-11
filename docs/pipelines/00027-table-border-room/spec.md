@@ -8,14 +8,14 @@ A cell's text can only clear a horizontal border if the row makes room for it. S
 
 The layout follows Word:
 
-- **Between rows.** Each boundary between rows, and the table's top and bottom, takes room as thick as its widest border. A thinner border on the same boundary is drawn at the top of that room, and the cell below fills the rest.
+- **Between rows.** Each boundary between rows, and the table's top and bottom, takes room as thick as the widest border any cell there states, even if another is drawn. A thinner border on the same boundary is drawn at the top of that room, and the cell below fills the rest.
 - **Top of a row.** The text of every cell starts at the same height: the most that any one cell's top border and top margin take together.
 - **Bottom of a row.** The most that any one cell's bottom border and bottom margin take together is left below the row's tallest text. The border is the last thing in it.
 - **Vertical alignment.** Centred and bottom cells are placed in the room between those two, whatever their own margins.
 - **Row heights.** An exact height includes the border above the row and its top margin, but not its bottom margin. A minimum height applies to the text's room alone.
 - **Page breaks.** Each part of a table has a whole border above and below it, as D4 describes. The one below must fit on the page too.
 - **Merged cells.** A cell merged down has its margins in every row it covers. Word writes them on each of its parts.
-- **Whose border counts.** Where two cells meet, Word draws the stronger border, and the room between the rows is that border's. The top and bottom of a row count only the border each cell states itself. So a margin below a border that only the cell above states overlaps that border instead of adding to it.
+- **Whose border counts.** Where two cells meet, Word draws the stronger border. Strength depends on the style as well as the width, so a 0.75 point triple border is drawn over a 6 point single one. The top and bottom of a row count only the border each cell states itself. So a margin below a border that only the cell above states overlaps that border instead of adding to it.
 
 The engine settled each shared border and reported only the result. It now also reports the borders a cell states itself, as `own_borders`.
 
@@ -47,7 +47,7 @@ Word draws many styles as several lines. The stated width `w` is the width of on
 | `doubleWave` | 5.25 in all, whatever `w` is |
 | `threeDEmboss`, `threeDEngrave` | `w` + 1.5 in all, or `w` + 3 from 3 points |
 
-The other styles are one line `w` wide. The layout and the page read the same table. The page rounds each part to whole pixels, as it already did for double borders.
+The other styles are one line `w` wide. The layout and the page read the same table. The page rounds each part to whole pixels, and draws none thinner than one, as 00012 D1 decided for double borders. So a compound border whose parts are under 0.75 points is drawn wider than its room, and can touch the text beside it.
 
 ### D4 — A page break gives each part of a table its outside border
 
@@ -57,13 +57,18 @@ That border's width counts toward what fits on the page. So a row can move to th
 
 A repeated header and the row below it are not neighbours in the table:
 
-- Both borders are drawn where they meet: the header's own bottom border and the row's own top border.
+- The stronger of the header's bottom border and the row's top border is drawn where they meet. The header's wins a tie.
 - The row keeps the room it has below the row it follows in the table. A thick border of the header therefore covers the top of that row, as in Word.
 - The rest of a split row has the room of the outside border instead.
 
 An exact row height does not change at a break. It still counts the border the row has inside the table.
 
-The engine reports these borders as `break_borders`. The layout holds back each row until it knows whether the next one follows on the same page.
+The engine reports these borders as `break_borders`, and the one below a repeated header as `header_border`. The layout holds back each row until it knows whether the next one follows on the same page.
+
+Two of Word's rules decide where the break falls:
+
+- **Rows of a table in a cell.** Word splits them across pages as it splits any row, however deep the table is. A row set not to split moves whole.
+- **Header rows.** In a document marked 15, the header rows go to the next page unless the first row below them, or one line of it if it can split, fits with them. An older document leaves them behind.
 
 ### D5 — A table sits where Word puts it, by the document's compatibility mode
 
@@ -75,14 +80,16 @@ ECMA-376 says that a table's indent goes before its leading edge. It does not sa
 | --- | --- | --- |
 | Left | Right by half the first row's left border, from the indent | The first row's text starts at the indent. The table moves left by its first cell's left margin, or half its left border if that is larger |
 | Left, with no indent stated | The same, from the column's edge | Not moved |
-| Centre | Not moved | Not moved |
+| Centre | Right by a quarter of the first row's left border, and left by a quarter of its right border | Not moved |
 | Right | Left by half the first row's right border | Each row moves right by its own first cell's left margin |
 
 Word ignores the indent of a centred or right-aligned table.
 
+A table that states no indent takes one from its style, or from the document's default table style, as 00025 D1 decided for cell margins. The style named Normal Table counts as an indent of zero, whatever its saved definition says. Word writes that style into its own files, so most tables have an indent of zero. "No indent stated" applies only where none of these gives one.
+
 A table inside a cell moves as in a document marked 15 when it is left-aligned, whatever the mode. When it is right-aligned in an older document, it is not moved.
 
-The engine now reports the document's `compatibility_mode`, with 12 for none. It reports a table's indent only when the table or its style states one.
+The engine now reports the document's `compatibility_mode`, with 12 for none. A setting without Word's own `w:uri` does not count, and the last of several does, as in Word. The engine reports a table's indent only when the table or a style gives one.
 
 ### D6 — What stays different from Word
 
@@ -105,11 +112,16 @@ The probes varied:
 - exact and minimum row heights, with text at the top, centre and bottom;
 - merged cells, nested tables, a repeated header row, and a row split across pages;
 - the place across the page of 77 tables, inside cells and not, with different indents, alignments, margins and borders. 22 of them were measured with no mark and with modes 11, 12, 14 and 15, 35 with no mark, 14 and 15, and 20 with no mark and 15;
-- page breaks in 38 tables whose outside, inside, style and own borders differ, with and without a repeated header.
+- page breaks in 38 tables whose outside, inside, style and own borders differ, with and without a repeated header;
+- 14 pairs of cells where the wider border is not the one drawn, and six tables where a repeated header and the row below it state different borders;
+- the indent of eight tables that state one, or take one from a style, under seven default table styles;
+- seven centred tables whose side borders differ;
+- header rows at the foot of a page, above a first row that fits, splits or does neither;
+- rows of a nested table at a page's foot, up to three tables deep, set to split and not to, with and without borders.
 
-The even-margin and uneven-row probes were repeated in a document not marked for the current Word, and the first also in mode 14. The room was the same. The uneven sides, page breaks and nested tables were measured in mode 15 only.
+The even-margin and uneven-row probes were repeated in a document not marked for the current Word, and the first also in mode 14. The room was the same. The last four probes in the list were measured both marked 15 and not. The uneven sides and the other page breaks were measured in mode 15 only.
 
-`fixtures/generated/table-border-room.docx` holds the representative cases. The `table_border_room` browser check compares each line with Word's print of it, to within half a point, and checks the lines of two border styles and the borders at each page break.
+`fixtures/generated/table-border-room.docx` holds the representative cases. The `table_border_room` browser check compares each line with Word's print of it, to within half a point. It also checks the lines of two border styles, where each table breaks, and the borders above and below two of the broken tables on each page.
 
 `table-position.docx` and `table-position-unmarked.docx` hold the same tables, marked 15 and not marked. The `table_position` check compares where each cell's text starts with Word's print, to within half a point.
 

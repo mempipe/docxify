@@ -622,8 +622,16 @@ fn a_document_reports_its_compatibility_mode_and_a_table_only_an_indent_it_state
     for (mark, mode) in [
         ("<w:compat/>", 12),
         (
-            r#"<w:compat><w:compatSetting w:name="other" w:val="1"/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>"#,
+            r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="urn:other" w:val="11"/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>"#,
             15,
+        ),
+        (
+            r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="urn:other" w:val="15"/></w:compat>"#,
+            12,
+        ),
+        (
+            r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:val="15"/></w:compat>"#,
+            12,
         ),
     ] {
         let bytes = generated("table-border-room");
@@ -644,6 +652,91 @@ fn a_document_reports_its_compatibility_mode_and_a_table_only_an_indent_it_state
     assert_eq!(indent(""), Value::Null);
     assert_eq!(indent(r#"<w:tblInd w:w="0" w:type="dxa"/>"#), 0);
     assert_eq!(indent(r#"<w:tblInd w:w="0" w:type="auto"/>"#), Value::Null);
+}
+
+/// Word 16.115.3 placed these tables in pipeline 00027. Normal Table counts as
+/// an indent of zero, whatever its saved definition says.
+#[test]
+fn a_table_takes_its_indent_from_the_same_default_style_as_its_margins() {
+    let indent = |name: &str, default: bool, saved: &str, table: &str| {
+        let default = if default { r#" w:default="1""# } else { "" };
+        let styles = format!(
+            r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="table"{default} w:styleId="Base"><w:name w:val="{name}"/><w:tblPr>{saved}</w:tblPr></w:style><w:style w:type="table" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Base"/></w:style><w:style w:type="table" w:styleId="Own"><w:name w:val="Own"/><w:basedOn w:val="Base"/><w:tblPr><w:tblInd w:w="300" w:type="dxa"/></w:tblPr></w:style><w:style w:type="table" w:styleId="Lone"><w:name w:val="Lone"/></w:style></w:styles>"#
+        );
+        let bytes = rewrite(
+            &generated("table-cell-margins"),
+            "word/styles.xml",
+            Some(styles.as_bytes()),
+        );
+        let body = format!(
+            r#"<w:tbl><w:tblPr>{table}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        );
+        let xml = part(&bytes, "word/document.xml");
+        let (start, end) = (
+            xml.find("<w:body>").unwrap() + 8,
+            xml.rfind("<w:sectPr").unwrap(),
+        );
+        let xml = format!("{}{body}{}", &xml[..start], &xml[end..]);
+        let doc =
+            Document::open(&rewrite(&bytes, "word/document.xml", Some(xml.as_bytes()))).unwrap();
+        view(&doc, around(&doc, "Cell", "table"))["indent_twips"].clone()
+    };
+    let styled = |id: &str| format!(r#"<w:tblStyle w:val="{id}"/>"#);
+    let far = r#"<w:tblInd w:w="500" w:type="dxa"/>"#;
+    for saved in ["", far] {
+        assert_eq!(indent("Normal Table", true, saved, ""), 0);
+        assert_eq!(indent("Normal Table", true, saved, &styled("Missing")), 0);
+        assert_eq!(indent("Normal Table", true, saved, &styled("Child")), 0);
+        assert_eq!(indent("Normal Table", true, saved, &styled("Own")), 300);
+        assert_eq!(
+            indent("Normal Table", true, saved, &styled("Lone")),
+            Value::Null
+        );
+        assert_eq!(indent("Normal Table", false, saved, ""), Value::Null);
+    }
+    assert_eq!(indent("Mine", true, far, ""), 500);
+    assert_eq!(indent("Mine", true, far, &styled("Missing")), 500);
+    assert_eq!(indent("Mine", true, "", ""), Value::Null);
+    assert_eq!(
+        indent("Mine", true, far, r#"<w:tblInd w:w="200" w:type="dxa"/>"#),
+        200
+    );
+}
+
+/// A page that starts with repeated header rows shows the stronger of the
+/// header's border and the next row's between them, as Word does.
+#[test]
+fn a_row_reports_the_border_it_has_below_a_repeated_header() {
+    let row = |text: &str, header: bool, side: &str, style: &str, size: u32| {
+        let header = if header {
+            "<w:trPr><w:tblHeader/></w:trPr>"
+        } else {
+            ""
+        };
+        format!(
+            r#"<w:tr>{header}<w:tc><w:tcPr><w:tcBorders><w:{side} w:val="{style}" w:sz="{size}"/></w:tcBorders></w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc></w:tr>"#
+        )
+    };
+    let table = |rows: String| {
+        Document::open(&with_body(&format!(
+            r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>{rows}</w:tbl><w:p/>"#
+        )))
+        .unwrap()
+    };
+    let below = |doc: &Document, text: &str| {
+        view(doc, around(doc, text, "cell"))["header_border"]["size_eighths"].clone()
+    };
+    let doc = table(
+        row("Head", true, "bottom", "dashed", 48)
+            + &row("One", false, "top", "single", 8)
+            + &row("Two", false, "bottom", "single", 8),
+    );
+    assert_eq!(below(&doc, "Head"), Value::Null);
+    assert_eq!(below(&doc, "One"), 8, "a dashed border loses to any other");
+    assert_eq!(below(&doc, "Two"), 48);
+    let doc =
+        table(row("Head", false, "bottom", "single", 48) + &row("One", false, "top", "single", 8));
+    assert_eq!(below(&doc, "One"), Value::Null, "no header row is repeated");
 }
 
 /// Where a page break cuts a table, Word gives a row the border it would have

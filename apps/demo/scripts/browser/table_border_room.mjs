@@ -51,6 +51,7 @@ const WORD = {
   "Level a1L": [0.0, 24.0], "Level a1R": [0.0, 38.2], "Level a2L": [0.1, 24.0], "Level a2R": [0.1, 38.2], "Level b1L": [0.0, 62.2], "Level b1R": [0.0, 76.1], "Level b2L": [0.1, 62.2], "Level b2R": [0.1, 76.1], "Level c1L": [0.0, 110.2], "Level c1R": [0.0, 124.1], "Level c2L": [0.1, 110.2], "Level c2R": [0.1, 124.1], "Level below": [null, 138.0],
   "Triple a1L": [2.5, 19.0], "Triple a1R": [2.5, 32.9], "Triple a2L": [2.6, 19.0], "Triple a2R": [2.4, 32.9], "Triple b1L": [2.5, 51.8], "Triple b1R": [2.5, 66.0], "Triple b2L": [2.6, 51.8], "Triple b2R": [2.4, 66.0], "Triple below": [null, 85.0],
   "Lines a1L": [6.0, 26.2], "Lines a1R": [3.0, 40.1], "Lines a2L": [3.0, 26.2], "Lines a2R": [6.0, 40.1], "Lines b1L": [6.0, 60.0], "Lines b1R": [3.0, 74.2], "Lines b2L": [3.0, 60.0], "Lines b2R": [6.0, 74.2], "Lines below": [null, 100.1],
+  "Rank a1L": [0.0, 13.9], "Rank a1R": [0.0, 28.1], "Rank a2L": [0.1, 13.9], "Rank a2R": [0.1, 28.1], "Rank b1L": [0.0, 48.0], "Rank b1R": [0.0, 61.9], "Rank b2L": [0.1, 48.0], "Rank b2R": [0.1, 61.9], "Rank below": [null, 76.1],
 };
 
 const close = (a, b) => Math.abs(a - b) <= 0.5;
@@ -63,7 +64,7 @@ export async function run(mode, a) {
     const line = lines.find((l) => l.text === text);
     const above = lines.find((l) => l.text === `${text.split(/ |[LR]$/)[0]} above`);
     const laid = line && above && [line.gap, line.baseline - above.baseline];
-    check(`${mode} "${text}" is where Word puts it`, !!laid && (gap === null || close(laid[0], gap)) && close(laid[1], below), { laid, word: [gap, below] });
+    check(`${mode} "${text}" is where Word puts it`, !!laid && (gap === null ? laid[0] === null : laid[0] !== null && close(laid[0], gap)) && close(laid[1], below), { laid, word: [gap, below] });
   }
 
   // Word fits 32 rows on the table's first page, with a whole border above the first and below the last, and repeats the header on the next.
@@ -73,11 +74,16 @@ export async function run(mode, a) {
   check(`${mode} a table with wide borders breaks where Word breaks it`, same(broken, [upTo(0, 32), [0, ...upTo(32, 40)]]), broken);
   const held = rows("Held", 5, 6);
   check(`${mode} a nested table with wide borders breaks where Word breaks it`, same(held, [upTo(0, 31), upTo(31, 40)]), held);
+  // Five of this row's eight lines fit on the first page.
+  const deep = rows("Deep", 11, 12);
+  check(`${mode} a row two tables deep splits where Word splits it`, same(deep, [upTo(0, 37), upTo(37, 64)]), deep);
+  const kept = rows("Kept", 13, 14);
+  check(`${mode} a header row goes to the next page with the first row below it, as in Word`, same(kept, [[], upTo(0, 4)]), kept);
 
   // Where a page cuts a table, Word draws the table's outside border, 6 points here, in place of the thin one between
   // rows. Below a repeated header it draws the header's own, 3 points, in the thin one's room. Each entry is a page's
   // rows, how far its second and last baselines are below its first, and its table's first and last borders.
-  const cut = await a.ev(`docxDemo.surface.pages.slice(7).map((page) => {
+  const cut = await a.ev(`docxDemo.surface.pages.slice(7, 11).map((page) => {
     const cells = page.fragments.filter((f) => f.kind === "cell").sort((a, b) => a.y - b.y);
     return [cells[0].borders.top, cells.at(-1).borders.bottom].map((b) => b.size_eighths / 8);
   })`);

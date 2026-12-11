@@ -303,16 +303,21 @@ function atBreak(group: Group, side: "top" | "bottom"): Group {
 
 /**
  * A repeated header and the group below it, which are not neighbours in the
- * table. Word draws both borders where they meet, in the room the group has
- * below the row it follows in the table.
+ * table. Word draws the stronger border where they meet, in the room the group
+ * has below the row it follows in the table.
  */
 function underHeader(header: Group, group: Group): [Group, Group] {
-  const meeting = (g: Group, side: "top" | "bottom", edge: number) =>
-    g.cells.map((c) => ((side === "top" ? c.row : c.row + c.rows) === edge ? { ...c, borders: { ...c.borders, [side]: c.cell.ownBorders[side] } } : c));
   const end = header.bands.length - 1;
+  const below = group.cells.filter((c) => c.row === 0);
+  const cells = header.cells.map((c) => {
+    if (c.row + c.rows !== end) return c;
+    // The cells below settle the border with this one, but for a cell that reaches past it.
+    const past = below.some((b) => b.x < c.x + c.width && c.x < b.x + b.width && (b.x < c.x || b.x + b.width > c.x + c.width));
+    return { ...c, borders: { ...c.borders, bottom: past ? c.cell.ownBorders.bottom : undefined } };
+  });
   return [
-    measured({ ...header, cells: meeting(header, "bottom", end), bands: header.bands.with(end, group.bands[0]) }),
-    { ...group, cells: meeting(group, "top", 0) },
+    measured({ ...header, cells, bands: header.bands.with(end, group.bands[0]) }),
+    { ...group, cells: group.cells.map((c) => (c.row === 0 ? { ...c, borders: { ...c.borders, top: c.cell.headerBorder } } : c)) },
   ];
 }
 
@@ -945,8 +950,13 @@ export class Paginator {
         const used = (first ? (above ?? group).bands[0] : 0) + (above?.height ?? 0);
         const room = this.bottom() - this.y - used - this.noteGrowth([...(above?.notes ?? []), ...group.notes]);
         // A break may follow, so the border the rows would have there has to fit.
-        const fits = (g < groups.length - 1 ? atBreak(group, "bottom") : group).height <= room + SLACK;
-        const parts = !fits && group.splittable ? this.split(group, room) : null;
+        const closed = (g: number, group: Group) => (g < groups.length - 1 ? atBreak(group, "bottom") : group).height;
+        // Word 2013 and later keep the header rows with the first line below them.
+        const body = g === 0 && !fresh && this.input.settings.compatibility_mode >= 15 ? groups[headers.length] : undefined;
+        const spare = room - sum(headers.map((h) => h.height)) - (body ? this.noteGrowth([...headers, body].flatMap((h) => h.notes)) - this.noteGrowth(group.notes) : 0);
+        const alone = !!headers.length && !!body && closed(headers.length, body) > spare + SLACK && !(body.splittable && this.split(body, spare));
+        const fits = !alone && closed(g, group) <= room + SLACK;
+        const parts = !alone && !fits && group.splittable ? this.split(group, room) : null;
         if (fits || (fresh && !parts)) {
           hold(group);
           fresh = false;
@@ -989,16 +999,16 @@ export class Paginator {
     const first = table.rows[0]?.cells ?? [];
     const older = this.input.settings.compatibility_mode < 15;
     const every = (left: number) => table.rows.map(() => left);
-    if (table.alignment === "center") return every(spare / 2);
+    const half = (side: "left" | "right") => borderWidth((side === "left" ? first[0] : first.at(-1))?.borders[side]) / 2;
+    if (table.alignment === "center") return every((older ? spare : spare + half("left") - half("right")) / 2);
     if (table.alignment === "right") {
-      if (!older) return every(spare - borderWidth(first.at(-1)?.borders.right) / 2);
+      if (!older) return every(spare - half("right"));
       return nested ? every(spare) : table.rows.map((row) => spare + (row.cells[0]?.margins.left ?? 0));
     }
-    const border = borderWidth(first[0]?.borders.left) / 2;
-    if (nested || !older) return every((table.indent ?? 0) + border);
+    if (nested || !older) return every((table.indent ?? 0) + half("left"));
     // Without an indent to line up with, the table is not moved.
     if (table.indent === undefined) return every(0);
-    return every(table.indent - Math.max(first[0]?.margins.left ?? 0, border));
+    return every(table.indent - Math.max(first[0]?.margins.left ?? 0, half("left")));
   }
 
   /** A table's rows, with every cell laid out at its width from the table grid. */
@@ -1025,11 +1035,11 @@ export class Paginator {
         return { cell, row: r, rows: spanned, x, width: cellWidth, stack, borders: cell.borders, clear: cell.ownBorders };
       });
     });
-    // The border between two rows takes room of its own, as wide as the widest there.
+    // The border between two rows takes room of its own, as wide as the widest either states, whichever is drawn.
     const bands = Array.from({ length: rows.length + 1 }, () => 0);
     for (const c of rows.flat()) {
-      bands[c.row] = Math.max(bands[c.row], borderWidth(c.borders.top));
-      bands[c.row + c.rows] = Math.max(bands[c.row + c.rows], borderWidth(c.borders.bottom));
+      bands[c.row] = Math.max(bands[c.row], borderWidth(c.clear.top));
+      bands[c.row + c.rows] = Math.max(bands[c.row + c.rows], borderWidth(c.clear.bottom));
     }
     const groups: Group[] = [];
     for (let r = 0; r < rows.length; ) {
@@ -1144,18 +1154,28 @@ export class Paginator {
     return out;
   }
 
-  /** Stacked content cut below the last item that ends within `height`. */
+  /** Stacked content cut where `height` ends: below its last line or row that fits, or inside the row after that. */
   private cut(stack: Stacked, height: number): [Stacked, Stacked] {
     const { items, feet, width, after } = stack;
-    for (let i = items.length; i > 0; i--) {
+    for (let i = items.length; i >= 0; i--) {
       const last = items[i - 1];
       const next = items.at(i);
+      const foot = i ? feet[i - 1] : 0;
       // A line that takes no room hangs from its baseline at a table's foot, so it goes with that table's last row.
       if (next?.kind === "line" && next.fragment.roomless) continue;
+      if (next?.kind === "rows" && next.group.splittable) {
+        const room = height - foot - next.gap - (next.first ? next.group.bands[0] : 0);
+        const parts = room > 0 && this.split(next.group, room);
+        if (parts) {
+          const above = [...items.slice(0, i), { ...next, group: parts[0] }];
+          const below = [{ ...next, gap: 0, group: parts[1], first: true }, ...items.slice(i + 1)];
+          return [this.stacked(above, width, 0), this.stacked(below, width, after)];
+        }
+      }
+      if (!i) break;
       const inTable = last.kind === "rows" && next?.kind === "rows" && !next.first;
       const ending = inTable ? { ...last, group: atBreak(last.group, "bottom") } : last;
-      const foot = inTable ? feet[i - 1] - last.group.height + atBreak(last.group, "bottom").height : feet[i - 1];
-      if (foot > height + SLACK) continue;
+      if (foot + (inTable ? atBreak(last.group, "bottom").height - last.group.height : 0) > height + SLACK) continue;
       const rest = items.slice(i);
       if (inTable) rest[0] = { ...next, group: atBreak(next.group, "top"), first: true };
       return [this.stacked([...items.slice(0, i - 1), ending], width, 0), this.stacked(rest, width, after)];

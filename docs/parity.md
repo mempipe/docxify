@@ -50,7 +50,7 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Thin double borders | ✓ | ✓ | ? | 00012 |
 | Nested tables | ✓ | ✓ | ? | 00015 |
 | Room for table borders, and one top margin for a row's cells | ✓ | ✓ | ? | 00027 (#85, #49, #86) |
-| Triple, thin-thick and other border styles | ✓ | ◐ waves straight, bevels flat | ? | #90 |
+| Triple, thin-thick and other border styles | ✓ | ◐ waves straight, bevels flat, dash patterns approximate | ? | #90 |
 | Table borders joined at corners | ✓ | ✗ lines cross | ? | #91 |
 | Merged cells whose parts state different margins or borders | ✓ | ✗ the first part's margins | ? | #92 |
 | A table's outside border around each part at a page break | ✓ | ✓ | ? | 00027 |

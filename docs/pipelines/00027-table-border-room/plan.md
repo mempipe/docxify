@@ -12,10 +12,10 @@
 
 ## Verification
 
-- `moon check --all`: 21 tasks passed, including the editor's 96 layout and session tests and the no-op export checks over 44 fixtures.
-- The 21 new layout tests and the engine's tests of `own_borders` and `break_borders` failed before the changes they cover.
+- `moon check --all`: 21 tasks passed, including the editor's 101 layout and session tests and the no-op export checks over 44 fixtures.
+- The 26 new layout tests and the engine's tests of `own_borders`, `break_borders`, `header_border`, the compatibility mode and a table's indent failed before the changes they cover.
 - `node apps/demo/scripts/check-browser.mjs`: every check passed, in 31 features. With the old layout, 114 of the first 124 `table_border_room` checks failed. With one line drawn for each border, its four checks of the lines failed. With page breaks ignored, its checks of the rows, places and borders on the last four pages failed. With the old placement, 148 of the 192 `table_position` checks failed.
-- The nineteen Word probes were opened in the editor. What differs is listed in D6, except that a style's row bands start one row later in five tables. That is not about borders, so it was left. Positions down the page are within 0.2 points of Word's elsewhere, once Word's own 1 point shift after a page break is taken out. That shift moves one row to the next page in two probes that fill a page exactly. The rows drawn on each page, and the borders at each break, match in the rest.
+- Every document probed in Word was opened in the editor. What differs is listed in D6, except that a style's row bands start one row later in five tables. That is not about borders, so it was left. Positions down the page are within 0.2 points of Word's elsewhere, once Word's own 1 point shift after a page break is taken out. That shift moves one row to the next page in four tables that fill a page exactly. The rows drawn on each page, and the borders at each break, match in the rest.
 - Across the page, text in those probes is within 0.6 points of Word's in modes 14, 15 and unmarked, except in one table. Its indent names no width, which Word reads as zero. Real files are not expected to hold one, so it was left.
 - `main` was built beside the branch to compare four fixtures that still differ from Word's print: `complex-mixed`, `table-cell-margins`, `python-docx` and `opc-RP009`. Their remaining differences are on `main` too, within half a point or larger there. The text in the table of `python-docx.docx`, which is marked 14, was 5.4 points right of Word's and now matches.
 - The spec's table of fixtures was measured again on the final layout.

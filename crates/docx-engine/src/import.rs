@@ -1632,10 +1632,11 @@ impl Settings {
         settings.even_and_odd_headers = on_off(root, "evenAndOddHeaders").unwrap_or(false);
         settings.update_fields = on_off(root, "updateFields").unwrap_or(false);
         let mode = child(root, W, "compat").and_then(|compat| {
-            compat
-                .children()
-                .filter(|c| c.has_tag_name((W, "compatSetting")))
-                .find(|c| w_attr(*c, "name") == Some("compatibilityMode"))
+            compat.children().rfind(|c| {
+                c.has_tag_name((W, "compatSetting"))
+                    && w_attr(*c, "name") == Some("compatibilityMode")
+                    && w_attr(*c, "uri") == Some("http://schemas.microsoft.com/office/word")
+            })
         });
         if let Some(mode) = mode
             .and_then(|m| w_attr(m, "val"))

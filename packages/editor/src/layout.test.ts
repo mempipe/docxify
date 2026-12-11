@@ -644,14 +644,15 @@ test("both parts of a split row and of a nested table have the outside border at
   assert.deepEqual(nested.map((page) => boxes(page)[0][3]), [6 + 3 * 12 + 2 + 6, 6 + 2 * 12 + 1 + 6]);
 });
 
-test("a row below a repeated header keeps its room, and the header draws its own border over it, as in Word", () => {
+test("a row below a repeated header keeps its room, and the border it settles with the header is drawn there, as in Word", () => {
   const held = framed(["Head", ...numbered(6)], 0, 1);
   // The first row's own top border is wider than the header's bottom one, so it is drawn only between those two.
   held[0][0].borders.bottom = held[1][0].borders.top = single(4);
   held[0][0].ownBorders = { bottom: single(2) };
+  for (const [row] of held.slice(1)) row.headerBorder = single(2);
   const pages = layout([table(held, 1)]);
   assert.deepEqual(pages.map(texts), [["Head", "r0", "r1", "r2"], ["Head", "r3", "r4", "r5"]]);
-  assert.deepEqual(pages.map((page) => rules(page)[0]), [[0, 4], [0, 2]]);
+  assert.deepEqual(pages.map((page) => rules(page).slice(0, 2)), [[[0, 4], [4, 1]], [[0, 0], [2, 1]]]);
   assert.deepEqual(pages.map((page) => lineAt(page, page === pages[0] ? "r0" : "r3")!.y), [16, 13]);
 });
 
@@ -674,7 +675,7 @@ test("a table sits where Word puts it, by its alignment, its first row and the d
     [{}, [0, 0], [3, 3]],
     [{ indent: 0 }, [-3, -3], [3, 3]],
     [{ indent: 10 }, [7, 7], [13, 13]],
-    [{ indent: 10, alignment: "center" }, [18, 18], [18, 18]],
+    [{ indent: 10, alignment: "center" }, [18, 18], [17.5, 17.5]],
     [{ indent: 10, alignment: "right" }, [38, 40], [32, 32]],
   ] as const) {
     assert.deepEqual([edges(over, 12), edges(over, 14), edges(over, 15)], [older, older, current], JSON.stringify(over));
@@ -685,6 +686,66 @@ test("a table sits where Word puts it, by its alignment, its first row and the d
   };
   assert.deepEqual([inside({}, 12), inside({ indent: 10 }, 12), inside({ indent: 10 }, 15)], [3, 13, 13]);
   assert.deepEqual([inside({ alignment: "right" }, 12), inside({ alignment: "right" }, 15)], [36, 32]);
+});
+
+test("two rows are as far apart as the wider of their borders, even where the narrower one is drawn, as in Word", () => {
+  const wide = single(6);
+  const drawn = { style: "triple", size_eighths: 6 };
+  for (const [above, below] of [[wide, drawn], [drawn, wide]]) {
+    const margins = { top: 0, left: 0, bottom: 10, right: 0 };
+    const [page] = layout([table([
+      [{ ...cell("a"), margins, borders: { bottom: drawn }, ownBorders: { bottom: above } }],
+      [{ ...cell("b"), borders: { top: drawn }, ownBorders: { top: below } }],
+    ])]);
+    assert.equal(lineAt(page, "b")!.y, 12 + 10 + 6);
+  }
+});
+
+test("a centred table's side borders count in what is centred, in a document for the current Word", () => {
+  const boxed = (compatibility_mode: number) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    return boxes(layout([{ ...table([[{ ...cell("a"), borders: { left: single(12), right: single(4) } }]], 0, [20]), alignment: "center" }], { settings })[0])[0][0];
+  };
+  assert.deepEqual([boxed(14), boxed(15)], [20, 22]);
+});
+
+test("a header row goes to the next page with the first row below it, in a document for the current Word", () => {
+  const pages = (body: string | Cell, before: number, compatibility_mode: number) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    const rows = table([["Head"], [body], ["last"]], 1);
+    rows.rows[1].cantSplit = true;
+    return layout([...many(before), rows], { settings }).map(texts);
+  };
+  // A page holds five lines.
+  const four = ["p0", "p1", "p2", "p3"];
+  assert.deepEqual(pages("a", 4, 15), [four, ["Head", "a", "last"]]);
+  assert.deepEqual(pages("a", 4, 14), [[...four, "Head"], ["Head", "a", "last"]]);
+  assert.deepEqual(pages("a", 3, 15), [["p0", "p1", "p2", "Head", "a"], ["Head", "last"]]);
+  // A row that can be split needs room for a line.
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
+  assert.deepEqual(layout([...many(3), table([["Head"], [cell(many(3, "t"))]], 1)], { settings }).map(texts), [["p0", "p1", "p2", "Head", "t0"], ["Head", "t1", "t2"]]);
+});
+
+test("a row of a nested table splits across pages at any depth, unless it is set not to, as in Word", () => {
+  const held = (block: Block): Table => table([[cell([block, para("")])]]);
+  for (const cantSplit of [false, true]) {
+    const inner = table([[cell(many(3, "a"))], [cell(many(4, "b"))]]);
+    inner.rows[1].cantSplit = cantSplit;
+    for (const [nested, after] of [[held(inner), [""]], [held(held(inner)), ["", ""]]] as const) {
+      const pages = cantSplit ? [["a0", "a1", "a2"], ["b0", "b1", "b2", "b3", ...after]] : [["a0", "a1", "a2", "b0", "b1"], ["b2", "b3", ...after]];
+      assert.deepEqual(layout([nested]).map(texts), pages);
+    }
+  }
+});
+
+test("a repeated header and the row below it draw the stronger border between them, as in Word", () => {
+  const strong = { style: "single", size_eighths: 24, color: "FF0000" };
+  const held = framed(["Head", ...numbered(6)], 0, 1);
+  held[0][0].ownBorders = { bottom: strong };
+  for (const [row] of held.slice(1)) row.headerBorder = strong;
+  const pages = layout([table(held, 1)]);
+  const drawn = pages[1].fragments.flatMap((f) => (f.kind === "cell" ? [f.borders] : []));
+  assert.deepEqual([drawn[0].bottom, drawn[1].top], [undefined, strong]);
 });
 
 test("a row that cannot split goes in whole below repeated headers, even when too tall", { timeout: 2000 }, () => {

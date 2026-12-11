@@ -403,6 +403,12 @@ export type NodeFormatting =
        */
       break_borders: Edges2;
       /**
+       * The border on the cell's top where its table continues on a new page
+       * with its header rows repeated above the cell: the stronger of the
+       * header's and its own.
+       */
+      header_border?: Border | null;
+      /**
        * All four sides.
        */
       margins_twips: Edges3;

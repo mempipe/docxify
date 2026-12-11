@@ -1658,6 +1658,42 @@ fn table_border_room() -> Fixture {
             &rows,
         )
     };
+    // Word draws the thin triple border between these rows, in the room the thick single one states.
+    let rank = cells(
+        "Rank",
+        &none,
+        &[
+            [line("bottom", 48), blank()],
+            [borders("tcBorders", "triple", &[("top", 6)]), blank()],
+        ],
+    );
+    let numbered = |name: &str, from: usize, count: usize| -> String {
+        (from..from + count)
+            .map(|i| paragraph(&format!("{name} {i}"), "left"))
+            .collect()
+    };
+    // Rows two tables deep, one of which Word splits across pages.
+    let deep = {
+        let rows: String = (0..8)
+            .map(|i| {
+                let content = cell(1600, "", &numbered("Deep", i * 8, 8));
+                format!("<w:tr>{content}</w:tr>")
+            })
+            .collect();
+        let around = |inner: String, width: u32| {
+            let content = cell(width, "", &(inner + &paragraph("", "left")));
+            table(&thick, &none, &[width], &format!("<w:tr>{content}</w:tr>"))
+        };
+        around(around(table(&thick, &none, &[1600], &rows), 2300), 3000)
+    };
+    // A header row with room at the foot of the page, and a first row below it without.
+    let kept = {
+        let rows = row(
+            "<w:tblHeader/>",
+            &cell(3000, "", &paragraph("Kept 0", "left")),
+        ) + &row("", &cell(3000, "", &numbered("Kept", 1, 3)));
+        numbered("Fill", 0, 44) + &table("", &none, &[3000], &rows)
+    };
     let body = [
         boxed("Zero", 0),
         boxed("Two", 40),
@@ -1687,6 +1723,11 @@ fn table_border_room() -> Fixture {
         framed,
         page_break.to_string(),
         parted,
+        page_break.to_string(),
+        rank,
+        deep,
+        page_break.to_string(),
+        kept,
         paragraph("End", "left"),
     ]
     .concat();

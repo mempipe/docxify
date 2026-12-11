@@ -56,7 +56,7 @@ const HIGHLIGHT: Record<string, string> = {
   black: "#000000",
 };
 const UNDERLINE: Record<string, string> = { double: "double", dotted: "dotted", dash: "dashed", wave: "wavy" };
-const BORDER: Record<string, string> = { dotted: "dotted", dashed: "dashed", dotDash: "dashed", inset: "inset", outset: "outset" };
+const BORDER: Record<string, string> = { dotted: "dotted", dashed: "dashed", dashSmallGap: "dashed", dotDash: "dashed", dotDotDash: "dashed", inset: "inset", outset: "outset" };
 const ARROW = `<svg viewBox="0 0 10 9" width="10pt" height="9pt"><path d="M0 4.5H9M5 .8l3.7 3.7L5 8.2" fill="none" stroke="#4870b2" stroke-width="1.3"/></svg>`;
 
 const el = (className: string, css = "") => {

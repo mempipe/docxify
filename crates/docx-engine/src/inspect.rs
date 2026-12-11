@@ -129,6 +129,11 @@ pub enum Resolved {
         /// The top and bottom borders the cell has where a page break cuts its
         /// table there: the ones it would state in the table's first or last row.
         break_borders: Box<Edges<Border>>,
+        /// The border on the cell's top where its table continues on a new page
+        /// with its header rows repeated above the cell: the stronger of the
+        /// header's and its own.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        header_border: Option<Box<Border>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         shading: Option<String>,
         /// All four sides.
@@ -300,6 +305,8 @@ struct TableStyle<'a> {
     rows: usize,
     /// The header rows at the top, at least one.
     header: usize,
+    /// The rows at the top that repeat on each page, if any.
+    repeated: usize,
     row_band: usize,
     column_band: usize,
 }
@@ -1295,8 +1302,8 @@ impl Document {
             for s in &chain {
                 props.overlay(&s.table);
             }
-            // Only margins take the implicit default table style here. The other properties
-            // still use the explicit style chain.
+            // Only the indent and margins take the implicit default table style here. The other
+            // properties still use the explicit style chain.
             if chain.last().is_none_or(|s| s.kind != "table") {
                 chain = self
                     .styles
@@ -1304,6 +1311,7 @@ impl Document {
                     .map(|style| self.styles.chain(&style.id))
                     .unwrap_or_default();
             }
+            props.indent = None;
             props.cell_margins = Edges::default();
             for s in chain {
                 if s.kind != "table" {
@@ -1313,7 +1321,9 @@ impl Document {
                     .as_deref()
                     .is_some_and(|name| name.eq_ignore_ascii_case("Normal Table"))
                 {
-                    // Word uses the built-in margins even if its saved style definition differs.
+                    // Word uses the built-in indent and margins even if its saved style
+                    // definition differs.
+                    props.indent = Some(0);
                     props.cell_margins = Edges {
                         top: Some(0),
                         left: Some(108),
@@ -1321,6 +1331,7 @@ impl Document {
                         right: Some(108),
                     };
                 } else {
+                    props.indent = s.table.indent.or(props.indent);
                     props.cell_margins.overlay(&s.table.cell_margins);
                 }
             }
@@ -1350,6 +1361,7 @@ impl Document {
             look: info.look,
             rows: self.rows(table).count(),
             header: header.max(1),
+            repeated: header,
             row_band: band(|s| s.row_band),
             column_band: band(|s| s.column_band),
             chain,
@@ -1446,6 +1458,13 @@ impl Document {
             left: None,
             right: None,
         };
+        let repeated = grid.style.repeated;
+        let header_border = (repeated > 0 && top >= repeated).then(|| {
+            let header = neighbour(repeated - 1, Side::Bottom, &|s| {
+                s.start <= start && end <= s.start + s.span
+            });
+            settle(header, own_borders.top.clone())
+        });
         // A side across several cells keeps the cell's own border, and each of
         // those cells settles its part of the edge with it.
         let spans = |s: &CellSlot| s.start <= start && end <= s.start + s.span;
@@ -1497,6 +1516,7 @@ impl Document {
             borders,
             own_borders: Box::new(own_borders),
             break_borders: Box::new(break_borders),
+            header_border: header_border.flatten().map(Box::new),
             shading: shading.filter(|fill| fill != "auto"),
             margins_twips: margins,
             vertical_align: match info.props.vertical_align.as_deref() {
