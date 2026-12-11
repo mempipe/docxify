@@ -57,18 +57,19 @@ That border's width counts toward what fits on the page. So a row can move to th
 
 A repeated header and the row below it are not neighbours in the table:
 
-- The stronger of the header's bottom border and the row's top border is drawn where they meet. The header's wins a tie.
+- The stronger of the header's bottom border and the row's top border is drawn where they meet. The header's wins a tie. Where the row has no cell, the header keeps its own.
 - The row keeps the room it has below the row it follows in the table. A thick border of the header therefore covers the top of that row, as in Word.
-- The rest of a split row has the room of the outside border instead.
+- The rest of a split row has the room of the outside border instead, in a document marked 15. In an older one it has the room of the wider border the header and the row state where they meet.
 
 An exact row height does not change at a break. It still counts the border the row has inside the table.
 
 The engine reports these borders as `break_borders`, and the one below a repeated header as `header_border`. The layout holds back each row until it knows whether the next one follows on the same page.
 
-Two of Word's rules decide where the break falls:
+Three of Word's rules decide where the break falls:
 
 - **Rows of a table in a cell.** Word splits them across pages as it splits any row, however deep the table is. A row set not to split moves whole.
-- **Header rows.** In a document marked 15, the header rows go to the next page unless the first row below them, or one line of it if it can split, fits with them. An older document leaves them behind.
+- **Header rows.** In a document marked 15, the header rows go to the next page unless the first row below them, or one line of it if it can split, fits with them. This holds for a table in a cell too. An older document leaves them behind.
+- **A row set not to split that is taller than a page.** Word splits it in a document marked 15, and lets it run off the page in an older one. Below a repeated header, Word first leaves the header alone on a page. The editor starts the row below the header instead, so its text is one page earlier.
 
 ### D5 — A table sits where Word puts it, by the document's compatibility mode
 
@@ -95,7 +96,7 @@ The engine now reports the document's `compatibility_mode`, with 12 for none. A 
 
 The operator moved these to their own issues on 2026-12-11.
 
-- **How waves and bevels look.** Waves and slanted strokes are drawn straight, and bevels are drawn flat. They take Word's room. [#90](https://github.com/mempipe/docxify/issues/90)
+- **How waves, bevels and some dashes look.** Waves and slanted strokes are drawn straight, bevels are drawn flat, and every dash pattern as plain dashes. They take Word's room. [#90](https://github.com/mempipe/docxify/issues/90)
 - **Corners.** Word joins the lines of two borders at a corner. The editor lets them cross, as it already did for double borders. [#91](https://github.com/mempipe/docxify/issues/91)
 - **A merged cell whose parts state different margins or borders.** The editor knows only the first part's margins and top border, and the last part's bottom border. Word does not write such files itself. [#92](https://github.com/mempipe/docxify/issues/92)
 
