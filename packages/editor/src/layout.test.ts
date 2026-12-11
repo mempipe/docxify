@@ -370,6 +370,7 @@ const cell = (content: string | Block[], rowspan = 1, column = 0): Cell => ({
   rowspan,
   borders: {},
   ownBorders: {},
+  breakBorders: {},
   margins: { top: 0, left: 0, bottom: 0, right: 0 },
   valign: "top",
   blocks: typeof content === "string" ? [para(content)] : content,
@@ -386,8 +387,8 @@ function table(rows: (string | Cell)[][], header = 0, grid = [60]): Table {
       header: i < header,
       cantSplit: false,
       gridBefore: 0,
-      // A cell states the borders it has, unless it says otherwise.
-      cells: cells.map((c, i) => (typeof c === "string" ? cell(c, 1, i) : { ...c, ownBorders: { ...c.borders, ...c.ownBorders } })),
+      // A cell states the borders it has, there and at a page break, unless it says otherwise.
+      cells: cells.map((c, i) => (typeof c === "string" ? cell(c, 1, i) : { ...c, ownBorders: { ...c.borders, ...c.ownBorders }, breakBorders: { top: c.borders.top, bottom: c.borders.bottom, ...c.breakBorders } })),
     })),
   };
 }
@@ -607,6 +608,52 @@ test("a nested table cut by a page break keeps a whole border below its first pa
   assert.deepEqual(tight.map(texts), [["n0", "n1", "n2"], ["n3", "n4", ""]]);
   const [[, top, , height]] = boxes(tight[0]);
   assert.equal(top + height, 3 + 2 + 3 * 14);
+});
+
+const edge = (points: number) => (points ? single(points) : undefined);
+/** Rows with `inside` points between them, in a table whose outside border is `outside`. */
+const framed = (content: (string | Block[])[], outside: number, inside: number): Cell[][] =>
+  content.map((c, i) => [{
+    ...cell(c),
+    borders: { top: edge(i ? inside : outside), bottom: edge(i < content.length - 1 ? inside : outside) },
+    breakBorders: { top: edge(outside), bottom: edge(outside) },
+  }]);
+const rules = (page: Page) => page.fragments.flatMap((f) => (f.kind === "cell" ? [[f.borders.top, f.borders.bottom].map((b) => (b ? b.size_eighths / 8 : 0))] : []));
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => `r${i}`);
+
+test("a page break gives each part of a table its outside border, which counts toward what fits, as in Word", () => {
+  // A page holds 60. Four rows take 6 + 4 * 12 + 3, and the outside border below them 6 more.
+  const thick = layout([table(framed(numbered(5), 6, 1))]);
+  assert.deepEqual(thick.map(texts), [["r0", "r1", "r2"], ["r3", "r4"]]);
+  assert.deepEqual(thick.map(rules), [[[6, 1], [1, 1], [1, 6]], [[6, 1], [1, 6]]]);
+  assert.deepEqual([lineAt(thick[1], "r3")!.y, lineAt(thick[1], "r4")!.y], [6, 19]);
+  // With no outside border, four rows fit although the border between two would not.
+  const thin = layout([table(framed(numbered(5), 0, 4))]);
+  assert.deepEqual(thin.map(texts), [["r0", "r1", "r2", "r3"], ["r4"]]);
+  assert.deepEqual(thin.map((page) => rules(page).at(-1)), [[4, 0], [0, 0]]);
+  assert.equal(lineAt(thin[1], "r4")!.y, 0);
+});
+
+test("both parts of a split row and of a nested table have the outside border at the break, as in Word", () => {
+  const split = layout([table(framed([many(6, "t"), "r1"], 6, 1))]);
+  assert.deepEqual(split.map(texts), [["t0", "t1", "t2", "t3"], ["t4", "t5", "r1"]]);
+  assert.deepEqual(split.map(rules), [[[6, 6]], [[6, 1], [1, 6]]]);
+  const nested = layout([table([[cell([table(framed(numbered(5), 6, 1)), para("")])]])]);
+  assert.deepEqual(nested.map(texts), [["r0", "r1", "r2"], ["r3", "r4", ""]]);
+  assert.deepEqual(nested.map(rules), [[[0, 0], [6, 1], [1, 1], [1, 6]], [[0, 0], [6, 1], [1, 6]]]);
+  assert.deepEqual([lineAt(nested[1], "r3")!.y, lineAt(nested[1], "r4")!.y], [6, 19]);
+  assert.deepEqual(nested.map((page) => boxes(page)[0][3]), [6 + 3 * 12 + 2 + 6, 6 + 2 * 12 + 1 + 6]);
+});
+
+test("a row below a repeated header keeps its room, and the header draws its own border over it, as in Word", () => {
+  const held = framed(["Head", ...numbered(6)], 0, 1);
+  // The first row's own top border is wider than the header's bottom one, so it is drawn only between those two.
+  held[0][0].borders.bottom = held[1][0].borders.top = single(4);
+  held[0][0].ownBorders = { bottom: single(2) };
+  const pages = layout([table(held, 1)]);
+  assert.deepEqual(pages.map(texts), [["Head", "r0", "r1", "r2"], ["Head", "r3", "r4", "r5"]]);
+  assert.deepEqual(pages.map((page) => rules(page)[0]), [[0, 4], [0, 2]]);
+  assert.deepEqual(pages.map((page) => lineAt(page, page === pages[0] ? "r0" : "r3")!.y), [16, 13]);
 });
 
 test("a row that cannot split goes in whole below repeated headers, even when too tall", { timeout: 2000 }, () => {

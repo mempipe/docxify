@@ -150,6 +150,8 @@ export interface Cell {
   borders: Edges<Border>;
   /** The borders it states itself. */
   ownBorders: Edges<Border>;
+  /** Its top and bottom borders where a page break cuts its table there. */
+  breakBorders: Edges<Border>;
   shading?: string;
   margins: Required<Edges<number>>;
   valign: "top" | "center" | "bottom";
@@ -570,6 +572,7 @@ export class Blocks {
       rowspan,
       borders: info.borders,
       ownBorders: info.own_borders,
+      breakBorders: info.break_borders,
       shading: info.shading,
       margins: { top: m.top * TWIP, left: m.left * TWIP, bottom: m.bottom * TWIP, right: m.right * TWIP },
       valign: info.vertical_align,

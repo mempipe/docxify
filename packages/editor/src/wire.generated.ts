@@ -394,6 +394,11 @@ export type NodeFormatting =
        */
       borders: Edges2;
       /**
+       * The top and bottom borders the cell has where a page break cuts its
+       * table there: the ones it would state in the table's first or last row.
+       */
+      break_borders: Edges2;
+      /**
        * All four sides.
        */
       margins_twips: Edges3;

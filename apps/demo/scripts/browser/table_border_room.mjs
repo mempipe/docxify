@@ -1,6 +1,6 @@
 // The room a table's borders take: where the text of cells with wide borders
 // starts and ends, how far apart their rows are, and where a table with wide
-// borders, and one inside a cell, breaks across pages.
+// borders, and one inside a cell, breaks across pages, and the borders there.
 import { check, same } from "./harness.mjs";
 
 export const fixture = "generated/table-border-room.docx";
@@ -73,6 +73,27 @@ export async function run(mode, a) {
   check(`${mode} a table with wide borders breaks where Word breaks it`, same(broken, [upTo(0, 32), [0, ...upTo(32, 40)]]), broken);
   const held = rows("Held", 5, 6);
   check(`${mode} a nested table with wide borders breaks where Word breaks it`, same(held, [upTo(0, 31), upTo(31, 40)]), held);
+
+  // Where a page cuts a table, Word draws the table's outside border, 6 points here, in place of the thin one between
+  // rows. Below a repeated header it draws the header's own, 3 points, in the thin one's room. Each entry is a page's
+  // rows, how far its second and last baselines are below its first, and its table's first and last borders.
+  const cut = await a.ev(`docxDemo.surface.pages.slice(7).map((page) => {
+    const cells = page.fragments.filter((f) => f.kind === "cell").sort((a, b) => a.y - b.y);
+    return [cells[0].borders.top, cells.at(-1).borders.bottom].map((b) => b.size_eighths / 8);
+  })`);
+  for (const [i, [name, rows, second, last]] of [
+    ["Frame", upTo(0, 43), 17.0, 611.5],
+    ["Frame", [0, ...upTo(43, 50)], 14.4, 101.5],
+    ["Part", upTo(0, 45), 13.9, 619.0],
+    ["Part", upTo(45, 56), 13.9, 140.4],
+  ].entries()) {
+    const on = pages[7 + i].filter((l) => l.text.startsWith(`${name} `));
+    const laid = [1, on.length - 1].map((k) => on[k].baseline - on[0].baseline);
+    const drawn = on.map((l) => Number(l.text.split(" ")[1]));
+    check(`${mode} page ${8 + i} holds the rows Word puts on it`, same(drawn, rows), drawn);
+    check(`${mode} page ${8 + i} has its rows where Word puts them`, close(laid[0], second) && close(laid[1], last), { laid, word: [second, last] });
+    check(`${mode} page ${8 + i} has the table's outside border above and below its rows`, same(cut[i], [6, 6]), cut[i]);
+  }
 
   // Word draws a triple border as five equal parts, and this style as a line, then a gap and a line half as wide. The page rounds each to whole pixels.
   await a.ev(`document.querySelectorAll(".pages .page")[4].scrollIntoView()`);

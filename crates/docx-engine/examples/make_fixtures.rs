@@ -1544,6 +1544,44 @@ fn table_border_room() -> Fixture {
         let row = format!("<w:tr>{}</w:tr>", cell(3000, "", &(inner + last)));
         table(&thick, &none, &[3000], &row)
     };
+    // Tables that cross a page, with a thicker border outside than inside.
+    let frame = [around(48).as_slice(), &[("insideH", 4)]].concat();
+    let framed = {
+        let rows: String = (0..50)
+            .map(|i| {
+                let (header, own) = match i {
+                    0 => ("<w:tblHeader/>", line("bottom", 24)),
+                    _ => ("", blank()),
+                };
+                row(
+                    header,
+                    &cell(3000, &own, &paragraph(&format!("Frame {i}"), "left")),
+                )
+            })
+            .collect();
+        table(
+            &borders("tblBorders", "single", &frame),
+            &none,
+            &[3000],
+            &rows,
+        )
+    };
+    let parted = {
+        let rows: String = (0..8)
+            .map(|i| {
+                let lines: String = (0..7)
+                    .map(|k| paragraph(&format!("Part {}", i * 7 + k), "left"))
+                    .collect();
+                format!("<w:tr>{}</w:tr>", cell(3000, "", &lines))
+            })
+            .collect();
+        table(
+            &borders("tblBorders", "single", &frame),
+            &none,
+            &[3000],
+            &rows,
+        )
+    };
     let body = [
         boxed("Zero", 0),
         boxed("Two", 40),
@@ -1569,6 +1607,10 @@ fn table_border_room() -> Fixture {
         grid("Lines", "thinThickMediumGap", 48, 24, 0, ""),
         page_break.to_string(),
         held,
+        page_break.to_string(),
+        framed,
+        page_break.to_string(),
+        parted,
         paragraph("End", "left"),
     ]
     .concat();

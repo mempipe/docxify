@@ -615,6 +615,40 @@ fn a_cell_reports_its_own_borders_beside_the_ones_drawn() {
     );
 }
 
+/// Where a page break cuts a table, Word gives a row the border it would have
+/// as the table's first or last, and takes nothing from the row it is cut from.
+#[test]
+fn a_cell_reports_its_borders_at_a_page_break() {
+    let row = |text: &str, borders: &str| {
+        format!(
+            "<w:tr><w:tc><w:tcPr><w:tcBorders>{borders}</w:tcBorders></w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc></w:tr>"
+        )
+    };
+    let edge = |side: &str, size: u32| format!(r#"<w:{side} w:val="single" w:sz="{size}"/>"#);
+    let doc = Document::open(&with_body(&format!(
+        "<w:tbl><w:tblPr><w:tblBorders>{}{}{}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid>{}{}{}{}</w:tbl><w:p/>",
+        edge("top", 48),
+        edge("bottom", 24),
+        edge("insideH", 4),
+        row("First", &edge("bottom", 32)),
+        row("Plain", ""),
+        row("Own", &(edge("top", 16) + r#"<w:bottom w:val="nil"/>"#)),
+        row("Last", "")
+    )))
+    .unwrap();
+    let at_break = |text: &str| view(&doc, around(&doc, text, "cell"))["break_borders"].clone();
+    let line = |size: u32| json!({ "style": "single", "size_eighths": size });
+    assert_eq!(
+        at_break("Plain"),
+        json!({ "top": line(48), "bottom": line(24) })
+    );
+    let own = at_break("Own");
+    assert_eq!(
+        (&own["top"], &own["bottom"]["style"]),
+        (&line(16), &json!("nil"))
+    );
+}
+
 /// Each expectation is what Word for Mac 16.109.1 drew for the fixture's
 /// tables, lettered as the fixture labels them.
 #[test]

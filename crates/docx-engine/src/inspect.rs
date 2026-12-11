@@ -123,6 +123,9 @@ pub enum Resolved {
         borders: Edges<Border>,
         /// The borders the cell itself states, whatever its neighbours state.
         own_borders: Box<Edges<Border>>,
+        /// The top and bottom borders the cell has where a page break cuts its
+        /// table there: the ones it would state in the table's first or last row.
+        break_borders: Box<Edges<Border>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         shading: Option<String>,
         /// All four sides.
@@ -431,6 +434,19 @@ impl<'a> Grid<'a> {
         end: usize,
         side: Side,
     ) -> Option<Border> {
+        self.stated_within(own, 0..self.style.rows, row, start, end, side)
+    }
+
+    /// The border a cell states on `side`, as if the table were only `rows`.
+    fn stated_within(
+        &self,
+        own: &Edges<Border>,
+        rows: std::ops::Range<usize>,
+        row: usize,
+        start: usize,
+        end: usize,
+        side: Side,
+    ) -> Option<Border> {
         let columns = self.rows[row].columns;
         let pick = |borders: &TableBorders, area: Area| match side {
             Side::Top if row == area.top => borders.outer.top.clone(),
@@ -441,8 +457,8 @@ impl<'a> Grid<'a> {
             Side::Left | Side::Right => borders.inside_v.clone(),
         };
         let whole = Area {
-            top: 0,
-            bottom: self.style.rows,
+            top: rows.start,
+            bottom: rows.end,
             start: 0,
             end: columns,
         };
@@ -1419,6 +1435,14 @@ impl Document {
             bottom: mine(bottom, Side::Bottom),
             right: mine(top, Side::Right),
         };
+        let at_break =
+            |row: usize, side: Side| grid.stated_within(&own, row..row + 1, row, start, end, side);
+        let break_borders = Edges {
+            top: at_break(top, Side::Top),
+            bottom: at_break(bottom, Side::Bottom),
+            left: None,
+            right: None,
+        };
         // A side across several cells keeps the cell's own border, and each of
         // those cells settles its part of the edge with it.
         let spans = |s: &CellSlot| s.start <= start && end <= s.start + s.span;
@@ -1469,6 +1493,7 @@ impl Document {
         Resolved::Cell {
             borders,
             own_borders: Box::new(own_borders),
+            break_borders: Box::new(break_borders),
             shading: shading.filter(|fill| fill != "auto"),
             margins_twips: margins,
             vertical_align: match info.props.vertical_align.as_deref() {

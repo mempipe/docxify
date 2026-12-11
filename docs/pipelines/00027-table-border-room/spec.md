@@ -13,7 +13,7 @@ The layout follows Word:
 - **Bottom of a row.** The most that any one cell's bottom border and bottom margin take together is left below the row's tallest text. The border is the last thing in it.
 - **Vertical alignment.** Centred and bottom cells are placed in the room between those two, whatever their own margins.
 - **Row heights.** An exact height includes the border above the row and its top margin, but not its bottom margin. A minimum height applies to the text's room alone.
-- **Page breaks.** Each part of a table has a whole border above and below it. The one below must fit on the page too.
+- **Page breaks.** Each part of a table has a whole border above and below it, as D4 describes. The one below must fit on the page too.
 - **Merged cells.** A cell merged down has its margins in every row it covers. Word writes them on each of its parts.
 - **Whose border counts.** Where two cells meet, Word draws the stronger border, and the room between the rows is that border's. The top and bottom of a row count only the border each cell states itself. So a margin below a border that only the cell above states overlaps that border instead of adding to it.
 
@@ -49,12 +49,27 @@ Word draws many styles as several lines. The stated width `w` is the width of on
 
 The other styles are one line `w` wide. The layout and the page read the same table. The page rounds each part to whole pixels, as it already did for double borders.
 
-### D4 — What stays different from Word
+### D4 — A page break gives each part of a table its outside border
+
+Where a page break cuts a table, the row above it has the bottom border it would have as the table's last row. The row below has the top border it would have as the first. That is the cell's own border if it states one, then the table style's for that part, then the table's outside border. The row on the other side of the break adds nothing. The same holds for the two parts of a split row, and for a table inside a cell.
+
+That border's width counts toward what fits on the page. So a row can move to the next page where a thick outside border does not fit, or stay where there is none.
+
+A repeated header and the row below it are not neighbours in the table:
+
+- Both borders are drawn where they meet: the header's own bottom border and the row's own top border.
+- The row keeps the room it has below the row it follows in the table. A thick border of the header therefore covers the top of that row, as in Word.
+- The rest of a split row has the room of the outside border instead.
+
+An exact row height does not change at a break. It still counts the border the row has inside the table.
+
+The engine reports these borders as `break_borders`. The layout holds back each row until it knows whether the next one follows on the same page.
+
+### D5 — What stays different from Word
 
 Proposed: awaiting operator approval.
 
 - **Where the table sits.** In a document marked for the current Word, Word moves the table right by half of its first row's left border. In others it moves the table left until the text meets the margin. Both depend on the compatibility mode, which is #54's subject. A nested table's thick left border therefore still overlaps the outer cell's.
-- **Which border a page break shows.** Word draws the table's outer border above and below each part of a table. The editor draws the border between the rows. They differ when a table's outer and inside borders differ, and a page can then hold one row more or less than Word's.
 - **How waves and bevels look.** Waves and slanted strokes are drawn straight, and bevels are drawn flat. They take Word's room.
 - **Corners.** Word joins the lines of two borders at a corner. The editor lets them cross, as it already did for double borders.
 - **A merged cell whose parts state different margins or borders.** The editor knows only the first part's margins and top border, and the last part's bottom border. Word does not write such files itself.
@@ -70,11 +85,12 @@ The probes varied:
 - all 25 of Word's line styles for tables, at five widths, and six of them at eight more;
 - borders that only one of two cells states, or that each states differently, on each side;
 - exact and minimum row heights, with text at the top, centre and bottom;
-- merged cells, nested tables, a repeated header row, and a row split across pages.
+- merged cells, nested tables, a repeated header row, and a row split across pages;
+- page breaks in 38 tables whose outside, inside, style and own borders differ, with and without a repeated header.
 
 The even-margin and uneven-row probes were repeated in a document not marked for the current Word, and the first also in mode 14. The room was the same. The uneven sides, page breaks and nested tables were measured in mode 15 only.
 
-`fixtures/generated/table-border-room.docx` holds the representative cases. The `table_border_room` browser check compares each line with Word's print of it, to within half a point, and checks the lines of two border styles.
+`fixtures/generated/table-border-room.docx` holds the representative cases. The `table_border_room` browser check compares each line with Word's print of it, to within half a point, and checks the lines of two border styles and the borders at each page break.
 
 | Fixture | Furthest line from Word's height on the page, before | After |
 | --- | --- | --- |

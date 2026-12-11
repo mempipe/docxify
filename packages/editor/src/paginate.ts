@@ -19,6 +19,7 @@ import {
   type Image,
   type LayoutInput,
   type Paragraph,
+  type Row,
   type Table,
   TWIP,
 } from "./blocks.ts";
@@ -58,14 +59,14 @@ export interface Page {
 
 /** Content laid out without page breaks: a cell's, a header's or a note's. */
 interface Stacked {
+  items: Item[];
+  /** Each item's foot. */
+  feet: number[];
+  width: number;
+  /** The room after the last item. */
+  after: number;
   fragments: Fragment[];
   height: number;
-  /**
-   * Where the content may be cut across pages: below each line and table row.
-   * A cut between two rows comes above the border there, and the part above
-   * keeps `border` points below the cut for its own.
-   */
-  breaks: { y: number; border: number }[];
   notes: string[];
   /** Floats anchored in the content, each with the area it is positioned in. */
   floats: Placed[];
@@ -78,14 +79,36 @@ interface Placed {
   width: number;
 }
 
+/** A line or a group of table rows in stacked content, `gap` below the one before it. The content may be cut across pages between two. */
+type Item = { gap: number } & (
+  | { kind: "line"; fragment: Extract<Fragment, { kind: "line" }>; floats: Float[] }
+  /** `first` in its table, or in the part of it here. */
+  | { kind: "rows"; group: Group; first: boolean }
+);
+
+interface GroupCell {
+  cell: Cell;
+  row: number;
+  rows: number;
+  x: number;
+  width: number;
+  stack: Stacked;
+  /** The borders drawn around it here. */
+  borders: Edges<Border>;
+  /** The top and bottom borders that keep its content clear here. */
+  clear: Edges<Border>;
+}
+
 /** Rows a page break cannot separate: one row, or rows joined by vertically merged cells. */
 interface Group {
+  /** Each row's stated height, but for a part of a split row. An exact one is less the border above the row. */
+  rules: Row["height"][];
   heights: number[];
   /** The room borders take above each row, then below the last. `height` leaves out the first, which the row before shares. */
   bands: number[];
   /** The room in each row's height above and below its cells' content. */
   pads: { above: number; below: number }[];
-  cells: { cell: Cell; row: number; rows: number; x: number; width: number; stack: Stacked }[];
+  cells: GroupCell[];
   height: number;
   header: boolean;
   splittable: boolean;
@@ -225,6 +248,73 @@ function insets({ margins, borders, ownBorders }: Cell) {
 }
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+/** A group with the room above and below its rows' content, and its heights, worked out from its cells and borders. */
+function measured(group: Omit<Group, "pads" | "heights" | "height" | "notes">): Group {
+  const { rules, bands, cells } = group;
+  // Word gives all of a row's cells one top and one bottom margin. The top is the most that any one cell's border and
+  // margin take together. The bottom is found the same way, less the row's widest border, which is in the band below.
+  // Both count the borders a cell states itself, not a neighbour's drawn there.
+  // A cell merged down has its margins in each row it covers.
+  const pads = rules.map(() => ({ above: 0, below: 0 }));
+  const feet = rules.map(() => 0);
+  for (const { cell, row, rows, clear } of cells) {
+    const last = row + rows - 1;
+    for (let r = row; r <= last; r++) {
+      const foot = r === last ? borderWidth(clear.bottom) : 0;
+      pads[r].above = Math.max(pads[r].above, (r === row ? borderWidth(clear.top) : 0) + cell.margins.top);
+      pads[r].below = Math.max(pads[r].below, foot + cell.margins.bottom);
+      feet[r] = Math.max(feet[r], foot);
+    }
+  }
+  for (const [r, pad] of pads.entries()) {
+    pad.above = Math.max(0, pad.above - bands[r]);
+    pad.below -= feet[r];
+  }
+  const heights = rules.map((rule, r) => {
+    const { above, below } = pads[r];
+    // An exact height holds the top margin but not the bottom one, and a minimum height neither.
+    if (rule?.rule === "exact") return Math.max(above, rule.value) + below;
+    const content = Math.max(0, ...cells.filter((c) => c.row === r && c.rows === 1).map((c) => c.stack.height));
+    return above + Math.max(content, rule?.value ?? 0) + below;
+  });
+  // A merged cell taller than the rows it spans makes the last of them taller.
+  for (const c of cells) {
+    if (c.rows === 1) continue;
+    const last = c.row + c.rows - 1;
+    const have = sum(heights.slice(c.row, last + 1)) + sum(bands.slice(c.row + 1, last + 1)) - pads[c.row].above - pads[last].below;
+    if (c.stack.height > have && rules[last]?.rule !== "exact") heights[last] += c.stack.height - have;
+  }
+  return { ...group, pads, heights, height: sum(heights) + sum(bands.slice(1)), notes: cells.flatMap((c) => c.stack.notes) };
+}
+
+/** A group as it is when a page break comes above or below it. */
+function atBreak(group: Group, side: "top" | "bottom"): Group {
+  const edge = side === "top" ? 0 : group.bands.length - 1;
+  let band = 0;
+  const cells = group.cells.map((c) => {
+    if ((side === "top" ? c.row : c.row + c.rows) !== edge) return c;
+    const border = { [side]: c.cell.breakBorders[side] };
+    band = Math.max(band, borderWidth(border[side]));
+    return { ...c, borders: { ...c.borders, ...border }, clear: { ...c.clear, ...border } };
+  });
+  return measured({ ...group, cells, bands: group.bands.with(edge, band) });
+}
+
+/**
+ * A repeated header and the group below it, which are not neighbours in the
+ * table. Word draws both borders where they meet, in the room the group has
+ * below the row it follows in the table.
+ */
+function underHeader(header: Group, group: Group): [Group, Group] {
+  const meeting = (g: Group, side: "top" | "bottom", edge: number) =>
+    g.cells.map((c) => ((side === "top" ? c.row : c.row + c.rows) === edge ? { ...c, borders: { ...c.borders, [side]: c.cell.ownBorders[side] } } : c));
+  const end = header.bands.length - 1;
+  return [
+    measured({ ...header, cells: meeting(header, "bottom", end), bands: header.bands.with(end, group.bands[0]) }),
+    { ...group, cells: meeting(group, "top", 0) },
+  ];
+}
 
 const shift = (fragment: Fragment, x: number, y: number): Fragment => ({ ...fragment, x: fragment.x + x, y: fragment.y + y });
 
@@ -825,37 +915,54 @@ export class Paginator {
     let fresh = this.top !== null;
     /** The next rows start the table or its part in a new column, so they need room for the border above them. */
     let first = true;
-    const put = (group: Group) => {
-      if (first) this.y += group.bands[0];
-      first = false;
-      this.putGroup(group);
+    /** The last rows that fit, not yet drawn: their bottom border depends on whether the next ones follow in this column. */
+    let held = null as Group | null;
+    const hold = (group: Group | null) => {
+      if (held) {
+        if (first) this.y += held.bands[0];
+        first = false;
+        this.putGroup(held);
+      }
+      held = group;
     };
-    const nextColumn = (g: number) => {
+    /** Moves to the next column, and returns the group as it is at its top. */
+    const nextColumn = (g: number, group: Group): Group => {
+      if (held) held = atBreak(held, "bottom");
+      hold(null);
       this.nextColumn("soft");
       first = true;
-      if (g >= headers.length) for (const header of headers) put(header);
       fresh = true;
+      if (!headers.length || g < headers.length) return atBreak(group, "top");
+      for (const header of headers.slice(0, -1)) hold(header);
+      const [header, below] = underHeader(headers.at(-1)!, group);
+      hold(header);
+      return below;
     };
     for (let g = 0; g < groups.length; g++) {
       let group = groups[g];
       for (;;) {
-        const room = this.bottom() - this.y - (first ? group.bands[0] : 0) - this.noteGrowth(group.notes);
-        const parts = group.height > room + SLACK && group.splittable ? this.split(group, room) : null;
-        if (group.height <= room + SLACK || (fresh && !parts)) {
-          put(group);
+        const above = held;
+        const used = (first ? (above ?? group).bands[0] : 0) + (above?.height ?? 0);
+        const room = this.bottom() - this.y - used - this.noteGrowth([...(above?.notes ?? []), ...group.notes]);
+        // A break may follow, so the border the rows would have there has to fit.
+        const fits = (g < groups.length - 1 ? atBreak(group, "bottom") : group).height <= room + SLACK;
+        const parts = !fits && group.splittable ? this.split(group, room) : null;
+        if (fits || (fresh && !parts)) {
+          hold(group);
           fresh = false;
           break;
         }
         if (parts) {
-          put(parts[0]);
+          hold(parts[0]);
           group = parts[1];
         } else if (g === 0) {
           const back = this.keepChain();
           if (back !== null) return back;
         }
-        nextColumn(g);
+        group = nextColumn(g, group);
       }
     }
+    hold(null);
     return null;
   }
 
@@ -888,72 +995,30 @@ export class Paginator {
         const column = cell.column;
         const x = left + at(column);
         const cellWidth = at(column + cell.span) - at(column);
-        const spanned = Math.max(1, cell.rowspan);
+        const spanned = Math.min(Math.max(1, cell.rowspan), table.rows.length - r);
         const stack = this.stack(cell.blocks, story, cellWidth - insets(cell).both, fields, true);
-        return { cell, row: r, rows: spanned, x, width: cellWidth, stack };
+        return { cell, row: r, rows: spanned, x, width: cellWidth, stack, borders: cell.borders, clear: cell.ownBorders };
       });
     });
     // The border between two rows takes room of its own, as wide as the widest there.
     const bands = Array.from({ length: rows.length + 1 }, () => 0);
     for (const c of rows.flat()) {
-      const end = Math.min(c.row + c.rows, rows.length);
-      bands[c.row] = Math.max(bands[c.row], borderWidth(c.cell.borders.top));
-      bands[end] = Math.max(bands[end], borderWidth(c.cell.borders.bottom));
+      bands[c.row] = Math.max(bands[c.row], borderWidth(c.borders.top));
+      bands[c.row + c.rows] = Math.max(bands[c.row + c.rows], borderWidth(c.borders.bottom));
     }
-    // Word gives all of a row's cells one top and one bottom margin. The top is the most that any one cell's border and
-    // margin take together. The bottom is found the same way, less the row's widest border, which is in the band below.
-    // Both count the borders a cell states itself, not a neighbour's drawn there.
-    // A cell merged down has its margins in each row it covers.
-    const pads = rows.map(() => ({ above: 0, below: 0 }));
-    const feet = rows.map(() => 0);
-    for (const { cell, row, rows: spanned } of rows.flat()) {
-      const last = Math.min(row + spanned, rows.length) - 1;
-      for (let r = row; r <= last; r++) {
-        const foot = r === last ? borderWidth(cell.ownBorders.bottom) : 0;
-        pads[r].above = Math.max(pads[r].above, (r === row ? borderWidth(cell.ownBorders.top) : 0) + cell.margins.top);
-        pads[r].below = Math.max(pads[r].below, foot + cell.margins.bottom);
-        feet[r] = Math.max(feet[r], foot);
-      }
-    }
-    for (const [r, pad] of pads.entries()) {
-      pad.above = Math.max(0, pad.above - bands[r]);
-      pad.below -= feet[r];
-    }
-    const heights = rows.map((cells, r) => {
-      const { above, below } = pads[r];
-      const rule = table.rows[r].height;
-      // Word counts the border above a row and its top margin in its exact height, but no border or margin in its minimum.
-      if (rule?.rule === "exact") return Math.max(above, rule.value - bands[r]) + below;
-      const content = Math.max(0, ...cells.filter((c) => c.rows === 1).map((c) => c.stack.height));
-      return above + Math.max(content, rule?.value ?? 0) + below;
-    });
-    // A merged cell taller than the rows it spans makes the last of them taller.
-    for (const cells of rows) {
-      for (const c of cells) {
-        if (c.rows === 1) continue;
-        const last = Math.min(c.row + c.rows, rows.length) - 1;
-        const have = sum(heights.slice(c.row, last + 1)) + sum(bands.slice(c.row + 1, last + 1)) - pads[c.row].above - pads[last].below;
-        if (c.stack.height > have && table.rows[last].height?.rule !== "exact") heights[last] += c.stack.height - have;
-      }
-    }
-
     const groups: Group[] = [];
     for (let r = 0; r < rows.length; ) {
       let end = r;
-      for (let k = r; k <= end; k++) for (const c of rows[k]) end = Math.min(rows.length - 1, Math.max(end, k + c.rows - 1));
-      const cells = rows.slice(r, end + 1).flat().map((c) => ({ ...c, row: c.row - r }));
-      const groupHeights = heights.slice(r, end + 1);
-      const groupBands = bands.slice(r, end + 2);
-      groups.push({
-        heights: groupHeights,
-        bands: groupBands,
-        pads: pads.slice(r, end + 1),
-        cells,
-        height: sum(groupHeights) + sum(groupBands.slice(1)),
-        header: table.rows[r].header,
-        splittable: end === r && !table.rows[r].cantSplit && table.rows[r].height?.rule !== "exact",
-        notes: cells.flatMap((c) => c.stack.notes),
-      });
+      for (let k = r; k <= end; k++) for (const c of rows[k]) end = Math.max(end, k + c.rows - 1);
+      const held = table.rows.slice(r, end + 1);
+      groups.push(measured({
+        // Word counts the border above a row in its exact height, even where a page break gives the row another.
+        rules: held.map(({ height }, k) => (height?.rule === "exact" ? { ...height, value: height.value - bands[r + k] } : height)),
+        bands: bands.slice(r, end + 2),
+        cells: rows.slice(r, end + 1).flat().map((c) => ({ ...c, row: c.row - r })),
+        header: held[0].header,
+        splittable: held.length === 1 && !held[0].cantSplit && held[0].height?.rule !== "exact",
+      }));
       r = end + 1;
     }
     return groups;
@@ -961,22 +1026,16 @@ export class Paginator {
 
   /** Divides a row so its first part fits in `room`, cutting each cell below a line. */
   private split(group: Group, room: number): [Group, Group] | null {
-    const { above, below } = group.pads[0];
-    const fit = room - group.bands[1] - above - below;
-    const heads: Group["cells"] = [];
-    const tails: Group["cells"] = [];
-    for (const c of group.cells) {
-      const cut = c.stack.breaks.findLast((b) => b.y + b.border <= fit + SLACK) ?? { y: 0, border: 0 };
-      const [head, tail] = cutStack(c.stack, cut);
-      heads.push({ ...c, stack: head });
-      tails.push({ ...c, stack: tail });
-    }
-    if (!heads.some((c) => c.stack.fragments.length) || !tails.some((c) => c.stack.fragments.length)) return null;
-    const part = (cells: Group["cells"]): Group => {
-      const height = above + Math.max(...cells.map((c) => c.stack.height)) + below;
-      return { ...group, cells, heights: [height], height: height + group.bands[1], notes: cells.flatMap((c) => c.stack.notes) };
-    };
-    return [part(heads), part(tails)];
+    const part = { ...group, rules: [undefined] };
+    const upper = atBreak(part, "bottom");
+    const lower = atBreak(part, "top");
+    const fit = room - upper.bands[1] - upper.pads[0].above - upper.pads[0].below;
+    const cut = group.cells.map((c) => this.cut(c.stack, fit));
+    if (!cut.some(([head]) => head.items.length) || !cut.some(([, tail]) => tail.items.length)) return null;
+    return [
+      measured({ ...upper, cells: upper.cells.map((c, i) => ({ ...c, stack: cut[i][0] })) }),
+      measured({ ...lower, cells: lower.cells.map((c, i) => ({ ...c, stack: cut[i][1] })) }),
+    ];
   }
 
   /** A group's cells, borders and content at `x`, its first row starting at `y` below the border above it, and the floats anchored in its cells. */
@@ -987,10 +1046,11 @@ export class Paginator {
     const tops = [y];
     for (const [i, h] of heights.entries()) tops.push(tops[i] + h + bands[i + 1]);
     for (const c of group.cells) {
-      const end = Math.min(c.row + c.rows, heights.length);
+      const end = c.row + c.rows;
       const top = tops[c.row];
       const height = tops[end] - bands[end] - top;
-      const { valign, borders, shading, readOnly } = c.cell;
+      const { borders } = c;
+      const { valign, shading, readOnly } = c.cell;
       const { above } = pads[c.row];
       const { below } = pads[end - 1];
       // A cell's edge is the middle of its own border. Word draws a border thinner than its band at the band's top.
@@ -1008,40 +1068,74 @@ export class Paginator {
 
   /** Lays blocks out at `width` without page breaks. `cell` says the blocks are a table cell's. */
   private stack(blocks: Block[], story: NodeId | null, width: number, fields: Fields | undefined, cell = false): Stacked {
-    const out: Stacked = { fragments: [], height: 0, breaks: [], notes: [], floats: [] };
-    let y = 0;
+    const items: Item[] = [];
     let previous: Block | null = null;
     for (const [i, block] of blocks.entries()) {
-      if (cell && i === blocks.length - 1 && previous?.kind === "table" && block.kind === "paragraph" && block.size === 0) {
-        // Word gives a cell's empty last paragraph no room when a table comes before it, whatever its spacing, mark or list number, and puts its baseline at the table's foot. Its line is still laid out there, over the table's last row, so the caret and any number have a place. Hidden text is content: a paragraph holding only that keeps its line.
-        for (const line of this.lines(block, width, fields)) out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y: y - line.ascent, roomless: true });
-        break;
-      }
-      y += spacing(previous, block);
+      // Word gives a cell's empty last paragraph no room when a table comes before it, whatever its spacing, mark or list number, and puts its baseline at the table's foot. Its line is still laid out there, over the table's last row, so the caret and any number have a place. Hidden text is content: a paragraph holding only that keeps its line.
+      const roomless = cell && i === blocks.length - 1 && previous?.kind === "table" && block.kind === "paragraph" && block.size === 0;
+      let gap = roomless ? 0 : spacing(previous, block);
       if (block.kind === "paragraph") {
-        for (const float of floatsOf(block)) out.floats.push({ float, x: 0, y, width });
+        let floats = roomless ? [] : floatsOf(block);
         for (const line of this.lines(block, width, fields)) {
-          out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y });
-          out.notes.push(...line.notes);
-          y += line.height;
-          out.breaks.push({ y, border: 0 });
+          items.push({ kind: "line", gap, floats, fragment: { kind: "line", story, paragraph: block, line, x: 0, y: 0, ...(roomless && { roomless }) } });
+          gap = 0;
+          floats = [];
         }
       } else {
         for (const [g, group] of this.groups(block, story, width, fields).entries()) {
-          if (g === 0) y += group.bands[0];
-          else out.breaks.push({ y: y - group.bands[0], border: group.bands[0] });
-          const { fragments, floats } = this.emit(group, 0, y);
-          out.fragments.push(...fragments);
-          out.floats.push(...floats);
-          out.notes.push(...group.notes);
-          y += group.height;
+          items.push({ kind: "rows", gap, group, first: g === 0 });
+          gap = 0;
         }
-        out.breaks.push({ y, border: 0 });
       }
+      if (roomless) return this.stacked(items, width, 0);
       previous = block;
     }
-    out.height = y + spacing(previous, null);
+    return this.stacked(items, width, spacing(previous, null));
+  }
+
+  /** Places items one below another, with `after` points below the last. */
+  private stacked(items: Item[], width: number, after: number): Stacked {
+    const out: Stacked = { items, feet: [], width, after, fragments: [], height: 0, notes: [], floats: [] };
+    let y = 0;
+    for (const item of items) {
+      y += item.gap;
+      if (item.kind === "line") {
+        const { line, roomless } = item.fragment;
+        for (const float of item.floats) out.floats.push({ float, x: 0, y, width });
+        out.fragments.push({ ...item.fragment, y: roomless ? y - line.ascent : y });
+        out.notes.push(...line.notes);
+        if (!roomless) y += line.height;
+      } else {
+        if (item.first) y += item.group.bands[0];
+        const { fragments, floats } = this.emit(item.group, 0, y);
+        out.fragments.push(...fragments);
+        out.floats.push(...floats);
+        out.notes.push(...item.group.notes);
+        y += item.group.height;
+      }
+      out.feet.push(y);
+    }
+    out.height = y + after;
     return out;
+  }
+
+  /** Stacked content cut below the last item that ends within `height`. */
+  private cut(stack: Stacked, height: number): [Stacked, Stacked] {
+    const { items, feet, width, after } = stack;
+    for (let i = items.length; i > 0; i--) {
+      const last = items[i - 1];
+      const next = items.at(i);
+      // A line that takes no room hangs from its baseline at a table's foot, so it goes with that table's last row.
+      if (next?.kind === "line" && next.fragment.roomless) continue;
+      const inTable = last.kind === "rows" && next?.kind === "rows" && !next.first;
+      const ending = inTable ? { ...last, group: atBreak(last.group, "bottom") } : last;
+      const foot = inTable ? feet[i - 1] - last.group.height + atBreak(last.group, "bottom").height : feet[i - 1];
+      if (foot > height + SLACK) continue;
+      const rest = items.slice(i);
+      if (inTable) rest[0] = { ...next, group: atBreak(next.group, "top"), first: true };
+      return [this.stacked([...items.slice(0, i - 1), ending], width, 0), this.stacked(rest, width, after)];
+    }
+    return [this.stacked([], width, 0), stack];
   }
 
   /** Draws stacked content on a page at `x` and `y`, with its floats. */
@@ -1142,23 +1236,4 @@ export class Paginator {
     const length = Math.min(SEPARATOR.width, width - margins.left - margins.right);
     sheet.page.fragments.push({ kind: "rule", x, y: y + SEPARATOR.height / 2, width: length });
   }
-}
-
-/** Stacked content cut at one of its breaks: what is above, and what is below moved up to start at zero. */
-function cutStack(stack: Stacked, { y, border }: Stacked["breaks"][number]): [Stacked, Stacked] {
-  const notesOf = (fragments: Fragment[]) => fragments.flatMap((f) => (f.kind === "line" ? f.line.notes : []));
-  // A line that takes no room hangs from its baseline at a table's foot, so it goes with that table's last row.
-  const isAbove = (f: Fragment) => (f.kind === "line" && f.roomless ? f.y + f.line.ascent <= y : f.y < y);
-  const above = stack.fragments.filter(isAbove);
-  const below = stack.fragments.filter((f) => !isAbove(f)).map((f) => shift(f, 0, -y));
-  return [
-    { fragments: above, height: y + border, breaks: stack.breaks.filter((b) => b.y <= y), notes: notesOf(above), floats: stack.floats.filter((f) => f.y < y) },
-    {
-      fragments: below,
-      height: stack.height - y,
-      breaks: stack.breaks.filter((b) => b.y > y).map((b) => ({ ...b, y: b.y - y })),
-      notes: notesOf(below),
-      floats: stack.floats.filter((f) => f.y >= y).map((f) => ({ ...f, y: f.y - y })),
-    },
-  ];
 }
