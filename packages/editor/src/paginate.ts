@@ -942,6 +942,8 @@ export class Paginator {
       }
       held = group;
     };
+    /** A group's height with a break below it, unless it ends the table. A break may follow any other, so the border the rows would have there has to fit. */
+    const closed = (g: number, group: Group) => (g < groups.length - 1 ? atBreak(group, "bottom") : group).height;
     /** Moves to the next column, and returns the group as it is at its top. */
     const nextColumn = (g: number, group: Group, rest: boolean): Group => {
       if (held) held = atBreak(held, "bottom");
@@ -950,10 +952,14 @@ export class Paginator {
       first = true;
       fresh = true;
       if (!headers.length || g < headers.length) return atBreak(group, "top");
-      for (const header of headers.slice(0, -1)) hold(header);
       const head = headers.at(-1)!;
       const [header, below] = underHeader(head, rest && !this.modern() ? restUnder(head, group) : group);
-      hold(header);
+      const above = [...headers.slice(0, -1), header];
+      // Word 2013 and later leave the header off where a row set not to split does not fit below it.
+      const height = above[0].bands[0] + sum(above.map((h) => h.height)) + closed(g, below);
+      const whole = group.splittable && group.cantSplit && !rest && this.modern();
+      if (whole && !this.fits(height, [...above, below].flatMap((h) => h.notes))) return atBreak(group, "top");
+      for (const header of above) hold(header);
       return below;
     };
     for (let g = 0; g < groups.length; g++) {
@@ -963,8 +969,6 @@ export class Paginator {
         const above = held;
         const used = (first ? (above ?? group).bands[0] : 0) + (above?.height ?? 0);
         const room = this.bottom() - this.y - used - this.noteGrowth([...(above?.notes ?? []), ...group.notes]);
-        // A break may follow, so the border the rows would have there has to fit.
-        const closed = (g: number, group: Group) => (g < groups.length - 1 ? atBreak(group, "bottom") : group).height;
         // Word 2013 and later keep the header rows with the first line below them.
         const body = g === 0 && !fresh && this.modern() ? groups[headers.length] : undefined;
         const spare = room - sum(headers.map((h) => h.height)) - (body ? this.noteGrowth([...headers, body].flatMap((h) => h.notes)) - this.noteGrowth(group.notes) : 0);
@@ -1069,8 +1073,7 @@ export class Paginator {
         header: held[0].header,
         splittable: held.length === 1 && held[0].height?.rule !== "exact",
         cantSplit: held[0].cantSplit,
-        // Before Word 2013, Word passed over this in a table in a cell.
-        least: held[0].height?.rule === "at_least" && (this.modern() || !nested) ? held[0].height.value : 0,
+        least: held[0].height?.rule === "at_least" ? held[0].height.value : 0,
       }));
       r = end + 1;
     }
@@ -1202,7 +1205,9 @@ export class Paginator {
       const topmost = fresh && i <= body;
       if (next?.kind === "rows" && (topmost || !next.keep)) {
         const room = height - foot - next.gap - (next.first ? next.group.bands[0] : 0);
-        const parts = room > 0 && this.split(next.group, room, topmost);
+        // Before Word 2013, the first row in a cell could split whatever its minimum height.
+        const group = i || this.modern() ? next.group : { ...next.group, least: 0 };
+        const parts = room > 0 && this.split(group, room, topmost);
         if (parts) {
           const above = [...items.slice(0, i), { ...next, group: parts[0] }];
           const below = [{ ...next, gap: 0, group: parts[1], first: true }, ...items.slice(i + 1)];

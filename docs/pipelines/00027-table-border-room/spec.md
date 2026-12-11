@@ -69,8 +69,8 @@ Four of Word's rules decide where the break falls:
 
 - **Rows of a table in a cell.** Word splits them across pages as it splits any row, however deep the table is. A row set not to split moves whole.
 - **Header rows.** In a document marked 15, the header rows go to the next page unless the first row below them, or one line of it if it can split, fits with them. This holds for a table in a cell too. An older document leaves them behind.
-- **Where a row can split.** Word splits a row only where its minimum height fits on the page and each of its cells has something above the break. Otherwise the row moves whole. In a document not marked 15, the minimum height does not count in a table in a cell.
-- **A row set not to split that is taller than a page.** Word splits it in a document marked 15, and lets it run off the page in an older one. Below a repeated header, Word first leaves the header alone on a page. The editor starts the row below the header instead, so its text is one page earlier.
+- **Where a row can split.** Word splits a row only where its minimum height fits on the page and each of its cells has something above the break. Otherwise the row moves whole. In a document not marked 15, the minimum height does not count for a row that is the first thing in its cell.
+- **A row set not to split that is taller than a page.** Word splits it in a document marked 15, and lets it run off the page in an older one. Where the row does not fit below a repeated header, a document marked 15 leaves the header off the page the row starts on.
 
 ### D5 — A table sits where Word puts it, by the document's compatibility mode
 

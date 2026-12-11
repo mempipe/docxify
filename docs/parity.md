@@ -42,7 +42,7 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Balanced columns | ✓ | ✗ | ? | #20 |
 | Headers and footers, first page and odd and even | ✓ | ✓ | ✓ | |
 | Footnotes and endnotes | ✓ | ✓ | ✓ | |
-| Keep rules, widows and orphans | ✓ | ✓ | ? | |
+| Keep rules, widows and orphans | ✓ | ◐ keep rules not inside table cells | ? | |
 | Tables: borders, fills, merged cells, repeated header rows | ✓ | ✓ | ✓ | |
 | Conditional table formatting | ✓ | ✓ | ? | 00008 |
 | Automatic-colour text on a dark fill | ✓ white | ✗ black | ? | #33 |

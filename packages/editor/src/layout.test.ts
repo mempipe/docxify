@@ -813,7 +813,11 @@ test("a row splits only where each of its cells has a line above the break and i
   assert.deepEqual(pages(least(25)), [before, ["t0", "t1", "t2", "t3"]]);
   assert.deepEqual(pages(nested(least(25))), [before, ["t0", "t1", "t2", "t3"]]);
   assert.deepEqual(pages(least(25), 14), [before, ["t0", "t1", "t2", "t3"]]);
+  // An older document's minimum height does not count for the first row in a cell.
   assert.deepEqual(pages(nested(least(25)), 14), [[...before, "t0", "t1"], ["t2", "t3"]]);
+  const second = least(13);
+  second.rows.unshift(table([["r0"]], 0, [40]).rows[0]);
+  for (const mode of [14, 15]) assert.deepEqual(pages(nested(second), mode), [[...before, "r0"], ["t0", "t1", "t2", "t3"]]);
   // The first cell's first row is taller than the room left.
   const tall = table([[cell([least(48), para("")]), cell(many(3, "b"), 1, 1)]], 0, [40, 20]);
   assert.deepEqual(pages(tall)[0], before);
@@ -827,7 +831,11 @@ test("a row that cannot split and is taller than a page splits in a document for
   const rows = table([["Head"], ["r0"], [cell(many(6, "t"))]], 1);
   rows.rows[2].cantSplit = true;
   assert.deepEqual(tall(14, rows), [["Head", "r0"], ["Head", "t0", "t1", "t2", "t3", "t4", "t5"]]);
-  assert.deepEqual(tall(15, rows), [["Head", "r0"], ["Head", "t0", "t1", "t2", "t3"], ["Head", "t4", "t5"]]);
+  // Word then leaves the header off the page the row starts on, as it does where the row fits only without it.
+  assert.deepEqual(tall(15, rows), [["Head", "r0"], ["t0", "t1", "t2", "t3", "t4"], ["Head", "t5"]]);
+  const full = table([["Head"], ["r0"], [cell(many(5, "t"))], ["r1"]], 1);
+  full.rows[2].cantSplit = true;
+  assert.deepEqual(tall(15, full), [["Head", "r0"], ["t0", "t1", "t2", "t3", "t4"], ["Head", "r1"]]);
   const inner = table([["r0"], [cell(many(6, "t"))]]);
   inner.rows[1].cantSplit = true;
   assert.deepEqual(tall(15, table([[cell([inner, para("")])]])), [["r0"], ["t0", "t1", "t2", "t3", "t4"], ["t5"]]);
