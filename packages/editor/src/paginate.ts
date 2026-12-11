@@ -1197,7 +1197,8 @@ export class Paginator {
       const { row, rows, stack } = group.cells[i];
       if (row + rows <= group.header) return c;
       const part = this.cut(stack, across(head, c), {})[0];
-      return { ...c, stack: part, valign: part === stack ? c.valign : ("top" as const) };
+      const whole = part.height - part.after >= stack.height - stack.after - SLACK;
+      return { ...c, stack: part, valign: whole ? c.valign : ("top" as const) };
     }) });
   }
 
@@ -1228,12 +1229,13 @@ export class Paginator {
     const most = this.split(group, high, how);
     if (!group.notes.length || (most && fits(most))) return most;
     // The more rows stay, the more room their notes take, so the break is where both just fit. Where
-    // nothing is divided, the group fits whole or nothing of it does.
+    // nothing is divided, the group fits whole with the border of a break below it, or nothing of it does.
+    const whole = atBreak(group, "bottom").height;
     let best: [Group, Group | null] | null = null;
     for (let low = 0; high - low > 0.5; ) {
       const middle = (low + high) / 2;
       const parts = this.split(group, middle, how);
-      if (parts ? !fits(parts) : group.height <= middle + SLACK) high = middle;
+      if (parts ? !fits(parts) : whole <= middle + SLACK) high = middle;
       else {
         low = middle;
         best = parts ?? best;
