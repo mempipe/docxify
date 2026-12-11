@@ -773,6 +773,40 @@ fn a_cell_reports_its_borders_at_a_page_break() {
     );
 }
 
+/// Word states a merged cell's top border on its first part and its bottom
+/// border on its last. A page break between them shows neither.
+#[test]
+fn a_merged_cell_reports_the_borders_of_its_middle_rows() {
+    let edge = |side: &str, size: u32| format!(r#"<w:{side} w:val="single" w:sz="{size}"/>"#);
+    let row = |text: &str, header: &str, part: &str| {
+        format!(
+            "<w:tr><w:trPr>{header}</w:trPr><w:tc><w:tcPr>{part}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc></w:tr>"
+        )
+    };
+    let doc = Document::open(&with_body(&format!(
+        "<w:tbl><w:tblPr><w:tblBorders>{}{}{}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid>{}{}{}{}</w:tbl><w:p/>",
+        edge("top", 16),
+        edge("bottom", 24),
+        edge("insideH", 4),
+        row("Head", "<w:tblHeader/>", &format!("<w:tcBorders>{}</w:tcBorders>", edge("bottom", 8))),
+        row("Merged", "", &format!(r#"<w:vMerge w:val="restart"/><w:tcBorders>{}</w:tcBorders>"#, edge("top", 48))),
+        row("", "", "<w:vMerge/>"),
+        row("", "", &format!("<w:vMerge/><w:tcBorders>{}</w:tcBorders>", edge("bottom", 48))),
+    )))
+    .unwrap();
+    let merged = view(&doc, around(&doc, "Merged", "cell"));
+    let line = |size: u32| json!({ "style": "single", "size_eighths": size });
+    assert_eq!(
+        merged["middle_borders"],
+        json!({ "top": line(16), "bottom": line(24), "header": line(8) })
+    );
+    assert_eq!(merged["break_borders"]["top"], line(48));
+    assert_eq!(
+        view(&doc, around(&doc, "Head", "cell")).get("middle_borders"),
+        None
+    );
+}
+
 /// Each expectation is what Word for Mac 16.109.1 drew for the fixture's
 /// tables, lettered as the fixture labels them.
 #[test]

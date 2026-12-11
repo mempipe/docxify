@@ -971,6 +971,51 @@ test("a header cell merged into the rows below repeats them only in a document f
   assert.deepEqual(pages(3, 3, 14), [["m0", "m1", "Head", "r1"], ["m2", "r2", "r3", "r4", "r5"]]);
 });
 
+test("in an older document, the top border of a merged header cell takes no room where the cell goes on below the repeated header", () => {
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 14 };
+  const thick: Border = { style: "single", size_eighths: 48 };
+  const second = (rowspan: number) => {
+    const merged: Cell = { ...cell("m", rowspan), ownBorders: { top: thick } };
+    const rows = [[merged, cell("Head", 1, 1)], ...["r1", "r2", "r3"].map((text, i) => (i + 1 < rowspan ? [cell(text, 1, 1)] : ["m", text]))];
+    const [, page] = layout([...many(3), table(rows, 1, [30, 30])], { settings });
+    return texts(page).filter((text) => text.startsWith("r")).map((text) => [text, lineAt(page, text)!.y]);
+  };
+  assert.deepEqual(second(4), second(1));
+});
+
+test("rows that a merged cell joins to the header split over pages where they are taller than one, as in Word", () => {
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
+  const joined = table([[cell("m", 8), cell("r0", 1, 1)], ...["r1", "r2", "r3", "r4", "r5", "r6", "r7"].map((text) => [cell(text, 1, 1)])], 1, [30, 30]);
+  const pages = (blocks: Block[]) => layout(blocks, { settings }).map((page) => texts(page).filter(Boolean));
+  assert.deepEqual(pages([joined]), [["m", "r0", "r1", "r2", "r3", "r4"], ["r5", "r6", "r7"]]);
+  // They start on a new page, also in a cell.
+  assert.deepEqual(pages([...many(2), joined]), [["p0", "p1"], ["m", "r0", "r1", "r2", "r3", "r4"], ["r5", "r6", "r7"]]);
+  assert.deepEqual(pages([...many(2), table([[cell([joined, para("")])]])]).map((page) => page.length), [2, 6, 3]);
+});
+
+test("a page break in rows joined by a merged cell leaves room only for the footnotes above it", () => {
+  const notes = new Map([["footnote:1", [para("note one"), para("note two")]]]);
+  const rows = (at: number) => numbered(8).map((text, i) => {
+    const own = i === at ? [para("", {}, { inlines: [{ kind: "text", text, style, source: { at: 0, atom: false }, note: "footnote:1" }] })] : text;
+    return i ? [cell(own, 1, 1)] : [cell("m", 8), cell(own, 1, 1)];
+  });
+  const pages = (at: number) => layout([table(rows(at), 0, [30, 30])], { notes }).map((page) => texts(page).filter((text) => text.startsWith("r")).length);
+  assert.deepEqual(pages(6), [5, 2, 1]);
+  assert.deepEqual(pages(0), pages(1));
+  assert.ok(pages(0)[0] < 5);
+});
+
+test("a page break inside a merged cell gives it the borders of its middle rows, not those it starts and ends with", () => {
+  const edge = (size_eighths: number): Border => ({ style: "single", size_eighths });
+  const merged: Cell = { ...cell("m", 8), breakBorders: { top: edge(48), bottom: edge(48) }, middleBorders: { top: edge(8), bottom: edge(8), header: edge(16) } };
+  const rows = [[merged, cell("r0", 1, 1)], ...["r1", "r2", "r3", "r4", "r5", "r6", "r7"].map((text) => [cell(text, 1, 1)])];
+  const parts = (pages: Page[]) => pages.map((page) => page.fragments.find((f) => f.kind === "cell" && f.x < 15 && f.height > 12) as Extract<Page["fragments"][number], { kind: "cell" }>);
+  const [first, second] = parts(layout([table(rows, 0, [30, 30])]));
+  assert.deepEqual([first.borders.bottom, second.borders.top], [edge(8), edge(8)]);
+  const [, below] = parts(layout([table([["Head", "Head"], ...rows], 1, [30, 30])]));
+  assert.deepEqual(below.borders.top, edge(16));
+});
+
 test("text that goes on from the page before starts at the top of its cell, however it is aligned, as in Word", () => {
   for (const rowspan of [1, 2]) {
     const aligned: Cell = { ...cell(many(6, "a"), rowspan), valign: "bottom" };

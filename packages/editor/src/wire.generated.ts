@@ -413,6 +413,10 @@ export type NodeFormatting =
        */
       margins_twips: Edges3;
       /**
+       * Only on a cell merged over several rows.
+       */
+      middle_borders?: MiddleBorders | null;
+      /**
        * The borders the cell itself states, whatever its neighbours state.
        */
       own_borders: Edges2;
@@ -965,4 +969,23 @@ export interface Edges3 {
   left?: number | null;
   right?: number | null;
   top?: number | null;
+}
+/**
+ * The borders a merged cell has where a page break cuts it between its own
+ * top and bottom. Word states a merged cell's top border on its first part
+ * and its bottom border on its last, so these take neither.
+ */
+export interface MiddleBorders {
+  /**
+   * Below the part that ends at the foot of a page.
+   */
+  bottom?: Border | null;
+  /**
+   * Above the part that goes on below repeated header rows.
+   */
+  header?: Border | null;
+  /**
+   * Above the part that goes on at the top of a page.
+   */
+  top?: Border | null;
 }

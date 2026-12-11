@@ -155,6 +155,8 @@ export interface Cell {
   breakBorders: Edges<Border>;
   /** Its top border below repeated header rows. */
   headerBorder?: Border;
+  /** A merged cell's borders where a page break cuts it between its top and bottom, and below repeated header rows there. */
+  middleBorders?: { top?: Border; bottom?: Border; header?: Border };
   shading?: string;
   margins: Required<Edges<number>>;
   valign: "top" | "center" | "bottom";
@@ -577,6 +579,7 @@ export class Blocks {
       ownBorders: info.own_borders,
       breakBorders: info.break_borders,
       headerBorder: info.header_border,
+      middleBorders: info.middle_borders,
       shading: info.shading,
       margins: { top: m.top * TWIP, left: m.left * TWIP, bottom: m.bottom * TWIP, right: m.right * TWIP },
       valign: info.vertical_align,

@@ -102,6 +102,8 @@ interface GroupCell {
   /** The top and bottom borders that keep its content clear here. */
   clear: Edges<Border>;
   valign: Cell["valign"];
+  /** The ends where a page break cut it between its rows. */
+  cut: { top?: boolean; bottom?: boolean };
 }
 
 /** One row, or rows joined by vertically merged cells. */
@@ -323,7 +325,7 @@ function atBreak(group: Group, side: "top" | "bottom"): Group {
   let band = 0;
   const cells = group.cells.map((c) => {
     if ((side === "top" ? c.row : c.row + c.rows) !== edge) return c;
-    const border = { [side]: c.cell.breakBorders[side] };
+    const border = { [side]: (c.cut[side] ? c.cell.middleBorders : c.cell.breakBorders)?.[side] };
     band = Math.max(band, borderWidth(border[side]));
     return { ...c, borders: { ...c.borders, ...border }, clear: { ...c.clear, ...border } };
   });
@@ -347,13 +349,17 @@ function underHeader(header: Group, group: Group): [Group, Group] {
   });
   return [
     measured({ ...header, cells, bands: header.bands.with(end, group.bands[0]) }),
-    { ...group, cells: group.cells.map((c) => (c.row === 0 ? { ...c, borders: { ...c.borders, top: c.cell.headerBorder } } : c)) },
+    { ...group, cells: group.cells.map((c) => (c.row === 0 ? { ...c, borders: { ...c.borders, top: c.cut.top ? c.cell.middleBorders?.header : c.cell.headerBorder } } : c)) },
   ];
 }
 
-/** A row with the room below a repeated header that Word gave it before Word 2013: the wider of the borders the two state. */
+/**
+ * A row with the room below a repeated header that Word gave it before Word
+ * 2013: the wider of the borders the two state. A merged cell that goes on
+ * from the page before states none there.
+ */
 function meeting(header: Group, group: Group): Group {
-  const cells = group.cells.map((c) => (c.row === 0 ? { ...c, clear: { ...c.clear, top: c.cell.ownBorders.top } } : c));
+  const cells = group.cells.map((c) => (c.row === 0 ? { ...c, clear: { ...c.clear, top: c.cut.top ? undefined : c.cell.ownBorders.top } } : c));
   const borders = [
     ...header.cells.filter((c) => c.row + c.rows === header.rules.length).map((c) => c.clear.bottom),
     ...cells.filter((c) => c.row === 0).map((c) => c.clear.top),
@@ -383,7 +389,7 @@ const EMPTY: Stacked = { items: [], feet: [], width: 0, after: 0, fragments: [],
 function clipped(group: Group, end: number, from: number): Group {
   const cells = group.cells
     .filter((c) => c.row < end)
-    .map((c) => (c.row + c.rows > from ? { ...c, rows: end - c.row, stack: EMPTY } : c));
+    .map((c) => (c.row + c.rows > from ? { ...c, rows: end - c.row, stack: EMPTY, cut: { ...c.cut, bottom: c.row + c.rows > end } } : c));
   return measured({ ...group, header: Math.min(group.header, end), rules: group.rules.slice(0, end), cantSplit: group.cantSplit.slice(0, end), bands: group.bands.slice(0, end + 1), cells });
 }
 
@@ -399,9 +405,8 @@ function lower(group: Group, row: number, left: Map<GroupCell, Stacked>): Group 
       // Text that goes on from the page before starts at the top.
       const part = { ...c, stack, valign: stack === c.stack ? c.valign : ("top" as const) };
       if (c.row >= row) return { ...part, row: c.row - row };
-      // An earlier page break may have given it another top border.
-      const { borders, ownBorders } = c.cell;
-      return { ...part, row: 0, rows: c.row + c.rows - row, borders: { ...c.borders, top: borders.top }, clear: { ...c.clear, top: ownBorders.top } };
+      // It states no border here, and an earlier page break may have given it one.
+      return { ...part, row: 0, rows: c.row + c.rows - row, cut: { ...c.cut, top: true }, borders: { ...c.borders, top: undefined }, clear: { ...c.clear, top: undefined } };
     });
   return measured({ ...group, header: Math.max(0, group.header - row), rules: group.rules.slice(row), cantSplit: group.cantSplit.slice(row), bands: group.bands.slice(row), cells });
 }
@@ -1010,6 +1015,8 @@ export class Paginator {
     // known, so page fields in a body table keep the result Word stored.
     const groups = this.groups(table, story, this.band.width, undefined);
     const headers = groups.slice(0, headersIn(groups)).map((group) => this.heading(group));
+    /** The cells of the last header rows, which can reach into the rows below them. */
+    const joined = new Set(headers.at(-1)?.cells.map((c) => c.cell));
     /** Nothing but repeated header rows is in the column yet, so a row too tall for it goes in anyway. */
     let fresh = this.top !== null;
     /** The next rows start the table or its part in a new column, so they need room for the border above them. */
@@ -1033,15 +1040,14 @@ export class Paginator {
       this.nextColumn("soft");
       first = true;
       fresh = true;
-      // A cell merged from the header into the rows below it goes on without the header.
-      const merged = (c: GroupCell) => groups[g].cells.some(({ cell, row }) => cell === c.cell && row < groups[g].header) && c.stack.items.length;
-      if (!headers.length || group.header || group.cells.some(merged)) return atBreak(group, "top");
+      // Text of a cell merged from the header into the rows below it goes on without the header.
+      if (!headers.length || group.header || group.cells.some((c) => joined.has(c.cell) && c.stack.items.length)) return atBreak(group, "top");
       const head = headers.at(-1)!;
       const [header, below] = underHeader(head, this.modern() ? group : meeting(head, group));
       const above = [...headers.slice(0, -1), header];
       const left = this.bottom() - this.y - above[0].bands[0] - sum(above.map((h) => h.height));
-      const room = left - this.noteGrowth([...above, below].flatMap((h) => h.notes));
-      const stuck = closed(g, below) > room + SLACK && !this.split(below, room);
+      const notes = above.flatMap((h) => h.notes);
+      const stuck = closed(g, below) > left - this.noteGrowth([...notes, ...below.notes]) + SLACK && !this.splitAboveNotes(below, left, notes);
       // Word 2013 and later leave the header off where the row can neither fit nor start below it. Before, Word left
       // off only a header taller than the page, and let such a row run off the page.
       if (this.modern() ? stuck : left < -SLACK) return atBreak(group, "top");
@@ -1053,14 +1059,18 @@ export class Paginator {
       for (;;) {
         const above = held;
         const used = (first ? (above ?? group).bands[0] : 0) + (above?.height ?? 0);
-        const room = this.bottom() - this.y - used - this.noteGrowth([...(above?.notes ?? []), ...group.notes]);
+        const room = this.bottom() - this.y - used;
+        const notes = above?.notes ?? [];
         // Word 2013 and later keep the header rows together, with the first line below them.
         const together = !!headers.length && g === 0 && !fresh && this.modern();
         const body = together ? groups.at(headers.length) : undefined;
-        const spare = room - sum(headers.map((h) => h.height)) - (body ? this.noteGrowth([...headers, body].flatMap((h) => h.notes)) - this.noteGrowth(group.notes) : 0);
-        const alone = together && (body ? closed(headers.length, body) > spare + SLACK && !this.split(body, spare) : spare < -SLACK);
-        const fits = !alone && closed(g, group) <= room + SLACK;
-        const parts = alone || fits ? null : (this.split(group, room, { fresh }) ?? (fresh ? this.split(group, room, { fresh, loose: true }) : null));
+        const spare = room - sum(headers.map((h) => h.height));
+        const heads = headers.flatMap((h) => h.notes);
+        const alone = together && (body
+          ? closed(headers.length, body) > spare - this.noteGrowth([...heads, ...body.notes]) + SLACK && !this.splitAboveNotes(body, spare, heads)
+          : spare - this.noteGrowth(heads) < -SLACK);
+        const fits = !alone && closed(g, group) <= room - this.noteGrowth([...notes, ...group.notes]) + SLACK;
+        const parts = alone || fits ? null : (this.splitAboveNotes(group, room, notes, { fresh }) ?? (fresh ? this.split(group, room - this.noteGrowth([...notes, ...group.notes]), { fresh, loose: true }) : null));
         if (fits || (fresh && !parts)) {
           hold(group);
           fresh = false;
@@ -1140,7 +1150,7 @@ export class Paginator {
         const cellWidth = at(column + cell.span) - at(column);
         const spanned = Math.min(Math.max(1, cell.rowspan), table.rows.length - r);
         const stack = this.stack(cell.blocks, story, cellWidth - insets(cell).both, fields, true);
-        return { cell, row: r, rows: spanned, x, width: cellWidth, stack, borders: cell.borders, clear: cell.ownBorders, valign: cell.valign };
+        return { cell, row: r, rows: spanned, x, width: cellWidth, stack, borders: cell.borders, clear: cell.ownBorders, valign: cell.valign, cut: {} };
       });
     });
     // The border between two rows takes room of its own, as wide as the widest either states, whichever is drawn.
@@ -1149,21 +1159,25 @@ export class Paginator {
       bands[c.row] = Math.max(bands[c.row], borderWidth(c.clear.top));
       bands[c.row + c.rows] = Math.max(bands[c.row + c.rows], borderWidth(c.clear.bottom));
     }
-    const headers = headersIn(table.rows);
     const groups: Group[] = [];
+    /** Every row so far is a header row. */
+    let heading = true;
     for (let r = 0; r < rows.length; ) {
       let end = r;
       for (let k = r; k <= end; k++) for (const c of rows[k]) end = Math.max(end, k + c.rows - 1);
       const held = table.rows.slice(r, end + 1);
+      // Before Word 2013, only the rows set as headers repeated, whatever a merged cell joined them to.
+      let header: number = heading ? headersIn(held) : 0;
+      if (header && this.modern()) header = held.length;
+      heading = header === held.length;
       groups.push(measured({
         // Word counts the border above a row in its exact height, even where a page break gives the row another.
         rules: held.map(({ height }, k) => (height?.rule === "exact" ? { ...height, value: height.value - bands[r + k] } : height)),
         bands: bands.slice(r, end + 2),
         cells: rows.slice(r, end + 1).flat().map((c) => ({ ...c, row: c.row - r })),
-        // Before Word 2013, only the rows set as headers repeated, whatever a merged cell joined them to.
-        header: held[0].header && this.modern() ? held.length : headersIn(held),
+        header,
         // Word divides a header row only where nothing else fits, as it does a row set not to split.
-        cantSplit: held.map((row, k) => row.cantSplit || r + k < headers),
+        cantSplit: held.map((row, k) => row.cantSplit || k < header),
       }));
       r = end + 1;
     }
@@ -1194,7 +1208,7 @@ export class Paginator {
   private split(group: Group, room: number, how: Break = {}): [Group, Group | null] | null {
     const { heights, bands, header } = group;
     const least = header === heights.length ? 0 : header;
-    if (header > 1 && !least) return null;
+    if (header > 1 && !least && !this.modern()) return null;
     let last = 0;
     for (let y = heights[0] + bands[1]; last < heights.length - 1 && y <= room + SLACK; y += heights[last] + bands[last + 1]) last++;
     for (let row = last; row >= least; row--) {
@@ -1202,6 +1216,27 @@ export class Paginator {
       if (parts) return parts;
     }
     return how.loose && heights.length > 1 ? this.splitAbove(group, Math.max(1, least), Infinity, how) : null;
+  }
+
+  /** Divides a group as `split` does, with room left for the footnotes of its first part and of `others`. */
+  private splitAboveNotes(group: Group, room: number, others: string[], how: Break = {}): [Group, Group | null] | null {
+    const spare = (notes: string[]) => room - this.noteGrowth([...others, ...notes]);
+    const fits = ([head]: [Group, Group | null]) => head.height <= spare(head.notes) + SLACK;
+    let high = spare([]);
+    const most = this.split(group, high, how);
+    if (!most || !group.notes.length || fits(most)) return most;
+    // The more rows stay, the more room their notes take, so the break is where both just fit.
+    let best: [Group, Group | null] | null = null;
+    for (let low = 0; high - low > 0.5; ) {
+      const middle = (low + high) / 2;
+      const parts = this.split(group, middle, how);
+      if (parts && !fits(parts)) high = middle;
+      else {
+        low = middle;
+        best = parts ?? best;
+      }
+    }
+    return best;
   }
 
   /**
@@ -1377,7 +1412,7 @@ export class Paginator {
       // A line that takes no room hangs from its baseline at a table's foot, so it goes with that table's last row.
       if (next?.kind === "line" && next.fragment.roomless) continue;
       const topmost = !!how.fresh && i <= body;
-      if (next?.kind === "rows" && (topmost || !next.keep)) {
+      if (next?.kind === "rows" && (topmost || !(next.keep || (this.modern() && next.group.header > 1)))) {
         const { group } = next;
         const room = height - foot - next.gap - (next.first ? group.bands[0] : 0);
         // Before Word 2013, the minimum height of the first row in a cell did not count.

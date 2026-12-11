@@ -134,12 +134,32 @@ pub enum Resolved {
         /// header's and its own.
         #[serde(skip_serializing_if = "Option::is_none")]
         header_border: Option<Box<Border>>,
+        /// Only on a cell merged over several rows.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        middle_borders: Option<Box<MiddleBorders>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         shading: Option<String>,
         /// All four sides.
         margins_twips: Edges<i32>,
         vertical_align: &'static str,
     },
+}
+
+/// The borders a merged cell has where a page break cuts it between its own
+/// top and bottom. Word states a merged cell's top border on its first part
+/// and its bottom border on its last, so these take neither.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Serialize)]
+pub struct MiddleBorders {
+    /// Above the part that goes on at the top of a page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top: Option<Border>,
+    /// Below the part that ends at the foot of a page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<Border>,
+    /// Above the part that goes on below repeated header rows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<Border>,
 }
 
 /// Position on the displayed grid. Zero rows means a continuation covered by a visible start.
@@ -1459,11 +1479,25 @@ impl Document {
             right: None,
         };
         let repeated = grid.style.repeated;
-        let header_border = (repeated > 0 && top >= repeated).then(|| {
-            let header = neighbour(repeated - 1, Side::Bottom, &|s| {
-                s.start <= start && end <= s.start + s.span
-            });
-            settle(header, own_borders.top.clone())
+        let below_header = |own: Option<Border>| {
+            (repeated > 0 && top >= repeated).then(|| {
+                let header = neighbour(repeated - 1, Side::Bottom, &|s| {
+                    s.start <= start && end <= s.start + s.span
+                });
+                settle(header, own)
+            })
+        };
+        let header_border = below_header(own_borders.top.clone());
+        let middle_borders = (bottom > top).then(|| {
+            let row = top + 1;
+            let none = Edges::default();
+            let at_break =
+                |side: Side| grid.stated_within(&none, row..row + 1, row, start, end, side);
+            Box::new(MiddleBorders {
+                top: at_break(Side::Top),
+                bottom: at_break(Side::Bottom),
+                header: below_header(grid.stated(&none, row, start, end, Side::Top)).flatten(),
+            })
         });
         // A side across several cells keeps the cell's own border, and each of
         // those cells settles its part of the edge with it.
@@ -1517,6 +1551,7 @@ impl Document {
             own_borders: Box::new(own_borders),
             break_borders: Box::new(break_borders),
             header_border: header_border.flatten().map(Box::new),
+            middle_borders,
             shading: shading.filter(|fill| fill != "auto"),
             margins_twips: margins,
             vertical_align: match info.props.vertical_align.as_deref() {
