@@ -1265,7 +1265,7 @@ fn twips(el: X) -> Option<i32> {
     }
 }
 
-/// A margin edge in `w:tblCellMar`. Word reads any type but twips as zero there.
+/// A margin edge in `w:tblCellMar`. Word reads a whole number in any type but twips as zero there.
 fn table_margin(el: X) -> Option<i32> {
     match w_attr(el, "type") {
         None | Some("dxa") => cell_margin(el),

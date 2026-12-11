@@ -17,7 +17,7 @@ The zero is an ordinary stated margin. A later layer can override it, and it ove
 Two related cases stay as they were:
 
 - Margins in a row's `w:tblPrEx` are not read. Word applies them.
-- A `w:w` that is not a whole number, such as `10pt` or `100.5`, is not read, so the edge inherits. Word reads it as a width. Reading it as zero would also be wrong.
+- A `w:w` that is not a whole number is not read as a width. The edge then follows its type: a twip or untyped edge inherits, and so does any such edge on a cell, while another type on a table or its style is zero. Word reads `10pt` as 10 points even on a nil edge, and a twip width of `100.5` as 100.
 
 ## Word measurements
 
@@ -26,16 +26,16 @@ Word 16.115.3 for Mac, compatibility mode 15, on 2026-12-11. The probes used the
 | Left edge | On the table | On its style | On the cell |
 | --- | --- | --- | --- |
 | nil, `w:w` of 0 | 0 | 0 | 160 |
-| nil, `w:w` of 300 | 0 | not measured | 160 |
+| nil, `w:w` of 300 | 0 | 0 | 160 |
 | nil, no `w:w` | 0 | 0 | 0 |
 | auto, `w:w` of 0 | 0 | 0 | 160 |
 | pct, `w:w` of 300 | 0 | 0 | 160 |
-| auto, no `w:w` | 0 | not measured | 0 |
-| pct, no `w:w` | 0 | not measured | 0 |
+| auto, no `w:w` | 0 | 0 | 0 |
+| pct, no `w:w` | 0 | 0 | 0 |
 | dxa, no `w:w` | 0 | 0 | 0 |
 | neither attribute | 0 | 0 | 0 |
 
-The right edge kept 240 in every row. Further cases:
+The style results for nil with a `w:w` of 300, and for auto and pct without one, come from independent review probes. The right edge kept 240 in every row. Further cases:
 
 - A right edge follows the same rule, and so does an edge written as `w:start`.
 - A nil edge on a table under a cell left of 100 gave 100. A nil style edge under a table left of 80 gave 80.
