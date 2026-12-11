@@ -436,7 +436,7 @@ fn tables_resolve_borders_by_position_with_fills_margins_and_alignment() {
     );
 }
 
-/// Word 16.115.3 measures these fixed-width cells in pipeline 00025.
+/// Word 16.115.3 measures these fixed-width cells in pipelines 00025 and 00026.
 #[test]
 fn table_cell_margins_follow_the_named_or_default_style_and_direct_overrides() {
     let doc = Document::open(&generated("table-cell-margins")).unwrap();
@@ -453,6 +453,11 @@ fn table_cell_margins_follow_the_named_or_default_style_and_direct_overrides() {
         ("Normal Table child", 180, 108),
         ("missing parent", 0, 0),
         ("style ID alone is not Normal Table", 0, 0),
+        ("nil edge on the table", 0, 240),
+        ("nil edge on the cell", 160, 240),
+        ("nil edge in the table style", 0, 240),
+        ("nil edge without a width on the cell", 0, 240),
+        ("auto edge on the table", 0, 240),
     ]
     .into_iter()
     .enumerate()
@@ -462,6 +467,45 @@ fn table_cell_margins_follow_the_named_or_default_style_and_direct_overrides() {
             json!({ "top": 0, "left": left, "bottom": 0, "right": right }),
             "{label}"
         );
+    }
+}
+
+/// Word 16.115.3 measures these edges in pipeline 00026, each over an inherited 160.
+#[test]
+fn table_cell_margin_edges_without_a_twip_width_follow_their_layer() {
+    let bytes = generated("table-cell-margins");
+    let document = part(&bytes, "word/document.xml");
+    let styles = part(&bytes, "word/styles.xml");
+    for (edge, table_level, cell_level) in [
+        (r#"<w:left w:w="300" w:type="dxa"/>"#, 300, 300),
+        (r#"<w:left w:w="300" w:type="nil"/>"#, 0, 160),
+        (r#"<w:left w:w="300" w:type="auto"/>"#, 0, 160),
+        (r#"<w:left w:w="300" w:type="pct"/>"#, 0, 160),
+        (r#"<w:left w:type="nil"/>"#, 0, 0),
+        (r#"<w:left w:type="auto"/>"#, 0, 0),
+        (r#"<w:left w:type="pct"/>"#, 0, 0),
+        (r#"<w:left w:type="dxa"/>"#, 0, 0),
+        (r#"<w:left/>"#, 0, 0),
+    ] {
+        let restate = |xml: &str| xml.replace(r#"<w:left w:w="0" w:type="nil"/>"#, edge);
+        let bytes = rewrite(
+            &bytes,
+            "word/document.xml",
+            Some(restate(&document).as_bytes()),
+        );
+        let bytes = rewrite(&bytes, "word/styles.xml", Some(restate(&styles).as_bytes()));
+        let doc = Document::open(&bytes).unwrap();
+        for (table, layer, left) in [
+            (12, "table", table_level),
+            (13, "cell", cell_level),
+            (14, "style", table_level),
+        ] {
+            assert_eq!(
+                view(&doc, cell_at(&doc, table, 1, 1))["margins_twips"],
+                json!({ "top": 0, "left": left, "bottom": 0, "right": 240 }),
+                "{edge} on the {layer}"
+            );
+        }
     }
 }
 

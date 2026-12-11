@@ -1172,7 +1172,7 @@ pub(crate) fn table_props(tbl_pr: X) -> TableProps {
             inside_v: inside("insideV"),
         },
         cell_margins: child(tbl_pr, W, "tblCellMar")
-            .map(|m| edges(m, twips))
+            .map(|m| edges(m, table_margin))
             .unwrap_or_default(),
         indent: child(tbl_pr, W, "tblInd").and_then(twips),
         alignment: w_val(tbl_pr, "jc").map(str::to_string),
@@ -1230,7 +1230,7 @@ fn cell_props(tc_pr: X) -> CellProps {
             .unwrap_or_default(),
         shading: shading(tc_pr),
         margins: child(tc_pr, W, "tcMar")
-            .map(|m| edges(m, twips))
+            .map(|m| edges(m, cell_margin))
             .unwrap_or_default(),
         vertical_align: w_val(tc_pr, "vAlign").map(str::to_string),
     }
@@ -1263,6 +1263,22 @@ fn twips(el: X) -> Option<i32> {
         None | Some("dxa") => w_attr(el, "w")?.parse().ok(),
         _ => None,
     }
+}
+
+/// A margin edge in `w:tblCellMar`. Word reads a whole number in any type but twips as zero there.
+fn table_margin(el: X) -> Option<i32> {
+    match w_attr(el, "type") {
+        None | Some("dxa") => cell_margin(el),
+        _ => Some(0),
+    }
+}
+
+/// A margin edge in `w:tcMar`. Word reads one that states no width as zero, whatever its type.
+fn cell_margin(el: X) -> Option<i32> {
+    if w_attr(el, "w").is_none() {
+        return Some(0);
+    }
+    twips(el)
 }
 
 /// A fill colour as stated, `auto` included, so a layer can clear one.

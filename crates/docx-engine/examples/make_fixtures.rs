@@ -1177,7 +1177,8 @@ fn table_cell_margins() -> Fixture {
             r#"<w:style w:type="table" w:styleId="RenamedNormal"><w:name w:val="normal table"/><w:tblPr><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#,
             r#"<w:style w:type="table" w:styleId="NormalChild"><w:name w:val="NormalChild"/><w:basedOn w:val="RenamedNormal"/><w:tblPr><w:tblCellMar><w:left w:w="180" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>"#,
             r#"<w:style w:type="table" w:styleId="Broken"><w:name w:val="Broken"/><w:basedOn w:val="Nonexistent"/></w:style>"#,
-            r#"<w:style w:type="table" w:styleId="TableNormal"><w:name w:val="OddName"/></w:style></w:styles>"#
+            r#"<w:style w:type="table" w:styleId="TableNormal"><w:name w:val="OddName"/></w:style>"#,
+            r#"<w:style w:type="table" w:styleId="NilStyle"><w:name w:val="NilStyle"/><w:basedOn w:val="Custom"/><w:tblPr><w:tblCellMar><w:left w:w="0" w:type="nil"/></w:tblCellMar></w:tblPr></w:style></w:styles>"#
         ),
         DECL = DECL,
         NS = NS,
@@ -1230,6 +1231,33 @@ fn table_cell_margins() -> Fixture {
         table("BuiltinChild", Some("NormalChild"), "", ""),
         table("Broken", Some("Broken"), "", ""),
         table("IdOnly", Some("TableNormal"), "", ""),
+        // Keeps a table's two lines from splitting across pages.
+        r#"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#.to_string(),
+        table(
+            "NilTable",
+            Some("Based"),
+            r#"<w:tblCellMar><w:left w:w="0" w:type="nil"/></w:tblCellMar>"#,
+            "",
+        ),
+        table(
+            "NilCell",
+            Some("Based"),
+            "",
+            r#"<w:tcMar><w:left w:w="0" w:type="nil"/></w:tcMar>"#,
+        ),
+        table("NilStyle", Some("NilStyle"), "", ""),
+        table(
+            "NoWidthCell",
+            Some("Based"),
+            "",
+            r#"<w:tcMar><w:left w:type="nil"/></w:tcMar>"#,
+        ),
+        table(
+            "AutoTable",
+            Some("Based"),
+            r#"<w:tblCellMar><w:left w:w="0" w:type="auto"/></w:tblCellMar>"#,
+            "",
+        ),
     ]
     .concat();
     Fixture::new(format!("{body}{SECT}"))
