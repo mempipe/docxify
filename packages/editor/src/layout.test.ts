@@ -850,6 +850,37 @@ test("a header row taller than the room left goes to the next page whole in a do
   assert.deepEqual(pages(14), [["p0", "p1", "p2"], ["h0", "h1", "h2", "h3", "r0"]]);
 });
 
+test("a table of header rows goes to the next page together, and only there splits one, in a document for the current Word", () => {
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
+  const pages = (blocks: Block[]) => layout(blocks, { settings }).map((page) => texts(page).filter(Boolean));
+  const heads = (lines: number[]) => table(lines.map((count, r) => [cell(many(count, `h${r}-`))]), lines.length);
+  const nested = (inner: Table) => table([[cell([inner, para("")])]]);
+  // A page holds five lines.
+  for (const wrap of [(inner: Table) => inner, nested]) {
+    assert.deepEqual(pages([...many(3), wrap(heads([1, 1, 1]))]), [["p0", "p1", "p2"], ["h0-0", "h1-0", "h2-0"]]);
+    assert.deepEqual(pages([...many(3), wrap(heads([3]))]), [["p0", "p1", "p2"], ["h0-0", "h0-1", "h0-2"]]);
+  }
+  // Below a header row of its own table, one that does not fit moves whole, but not in a cell.
+  assert.deepEqual(pages([heads([3, 3])]), [["h0-0", "h0-1", "h0-2"], ["h1-0", "h1-1", "h1-2"]]);
+  assert.deepEqual(pages([nested(heads([3, 3]))]), [["h0-0", "h0-1", "h0-2", "h1-0", "h1-1"], ["h1-2"]]);
+});
+
+test("a nested row below its own header splits there if its minimum height fits, set not to or not, in a document for the current Word", () => {
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
+  const pages = (over: Partial<Row>) => {
+    const inner = table([[cell(many(2, "h"))], [cell(many(5, "t"))]], 1);
+    Object.assign(inner.rows[1], over);
+    return layout([table([[cell([inner, para("")])]])], { settings }).map((page) => texts(page).filter(Boolean));
+  };
+  const split = [["h0", "h1", "t0", "t1", "t2"], ["t3", "t4"]];
+  const whole = [["h0", "h1"], ["t0", "t1", "t2", "t3", "t4"]];
+  // A page holds 60, and 36 of it is left below the header.
+  assert.deepEqual(pages({ cantSplit: true }), split);
+  assert.deepEqual(pages({ height: { rule: "at_least", value: 36 } }), split);
+  assert.deepEqual(pages({ height: { rule: "at_least", value: 40 } }), whole);
+  assert.deepEqual(pages({ height: { rule: "at_least", value: 40 }, cantSplit: true }), whole);
+});
+
 test("header rows taller than a page are not repeated in a document for an older Word", () => {
   const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 14 };
   const pages = (lines: number) => layout([table([[cell(many(lines, "h"))], ["Head"], ...numbered(5).map((text) => [text])], 2)], { settings }).map(texts);
@@ -887,6 +918,16 @@ test("a nested row with room for its text but not its height ends at the page's 
   // Lower down, an older Word does it for the first row in a cell. A page holds 60, and 24 of it is left.
   assert.deepEqual(pages(30, 3, 14).map(texts), [["p0", "p1", "p2", "r0"], ["r1", "z"]]);
   assert.deepEqual(pages(30, 3, 15).map(texts), [["p0", "p1", "p2"], ["r0", "r1", "z"]]);
+  // Where only an empty paragraph would follow, an older Word drew nothing more of the outer row, and the current one draws a part of it.
+  const last = (compatibility_mode: number) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    const inner = table([["r0"]]);
+    inner.rows[0].height = { rule: "at_least", value: 80 };
+    const outer = table([[cell([inner, para("")])], ["next"]]);
+    outer.rows[0].height = { rule: "at_least", value: 30 };
+    return lineAt(layout([outer], { settings })[1], "next")!.y;
+  };
+  assert.deepEqual([last(14), last(15)], [0, 30]);
 });
 
 test("a repeated header is left off a page where the row can neither fit nor start below it, in a document for the current Word", () => {
