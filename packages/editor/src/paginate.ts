@@ -101,7 +101,7 @@ interface GroupCell {
 
 /** Rows a page break cannot separate: one row, or rows joined by vertically merged cells. */
 interface Group {
-  /** Each row's stated height, but for a part of a split row. An exact one is less the border above the row. */
+  /** Each row's stated height. An exact one is less the border above the row. */
   rules: Row["height"][];
   heights: number[];
   /** The room borders take above each row, then below the last. `height` leaves out the first, which the row before shares. */
@@ -326,11 +326,11 @@ function underHeader(header: Group, group: Group): [Group, Group] {
   ];
 }
 
-/** The rest of a split row with the room below a repeated header that Word gave it before Word 2013: the wider of the borders the two state. */
-function restUnder(header: Group, group: Group): Group {
+/** A row with the room below a repeated header that Word gave it before Word 2013: the wider of the borders the two state. */
+function meeting(header: Group, group: Group): Group {
   const cells = group.cells.map((c) => ({ ...c, clear: { ...c.clear, top: c.cell.ownBorders.top } }));
-  const meeting = [...header.cells.filter((c) => c.row + c.rows === header.rules.length).map((c) => c.clear.bottom), ...cells.map((c) => c.clear.top)];
-  return measured({ ...group, cells, bands: group.bands.with(0, Math.max(...meeting.map(borderWidth))) });
+  const borders = [...header.cells.filter((c) => c.row + c.rows === header.rules.length).map((c) => c.clear.bottom), ...cells.map((c) => c.clear.top)];
+  return measured({ ...group, cells, bands: group.bands.with(0, Math.max(...borders.map(borderWidth))) });
 }
 
 const shift = (fragment: Fragment, x: number, y: number): Fragment => ({ ...fragment, x: fragment.x + x, y: fragment.y + y });
@@ -945,7 +945,7 @@ export class Paginator {
     /** A group's height with a break below it, unless it ends the table. A break may follow any other, so the border the rows would have there has to fit. */
     const closed = (g: number, group: Group) => (g < groups.length - 1 ? atBreak(group, "bottom") : group).height;
     /** Moves to the next column, and returns the group as it is at its top. */
-    const nextColumn = (g: number, group: Group, rest: boolean): Group => {
+    const nextColumn = (g: number, group: Group): Group => {
       if (held) held = atBreak(held, "bottom");
       hold(null);
       this.nextColumn("soft");
@@ -953,18 +953,16 @@ export class Paginator {
       fresh = true;
       if (!headers.length || g < headers.length) return atBreak(group, "top");
       const head = headers.at(-1)!;
-      const [header, below] = underHeader(head, rest && !this.modern() ? restUnder(head, group) : group);
+      const [header, below] = underHeader(head, this.modern() ? group : meeting(head, group));
       const above = [...headers.slice(0, -1), header];
-      // Word 2013 and later leave the header off where a row set not to split does not fit below it.
-      const height = above[0].bands[0] + sum(above.map((h) => h.height)) + closed(g, below);
-      const whole = group.splittable && group.cantSplit && !rest && this.modern();
-      if (whole && !this.fits(height, [...above, below].flatMap((h) => h.notes))) return atBreak(group, "top");
+      // Word 2013 and later leave the header off where the row can neither fit nor start below it.
+      const room = this.bottom() - this.y - above[0].bands[0] - sum(above.map((h) => h.height)) - this.noteGrowth([...above, below].flatMap((h) => h.notes));
+      if (this.modern() && group.rules.length === 1 && closed(g, below) > room + SLACK && !this.split(below, room)) return atBreak(group, "top");
       for (const header of above) hold(header);
       return below;
     };
     for (let g = 0; g < groups.length; g++) {
       let group = groups[g];
-      let rest = false;
       for (;;) {
         const above = held;
         const used = (first ? (above ?? group).bands[0] : 0) + (above?.height ?? 0);
@@ -983,12 +981,11 @@ export class Paginator {
         if (parts) {
           hold(parts[0]);
           group = parts[1];
-          rest = true;
         } else if (g === 0) {
           const back = this.keepChain();
           if (back !== null) return back;
         }
-        group = nextColumn(g, group, rest);
+        group = nextColumn(g, group);
       }
     }
     hold(null);
@@ -1060,6 +1057,7 @@ export class Paginator {
       bands[c.row] = Math.max(bands[c.row], borderWidth(c.clear.top));
       bands[c.row + c.rows] = Math.max(bands[c.row + c.rows], borderWidth(c.clear.bottom));
     }
+    const body = table.rows.findIndex((row) => !row.header);
     const groups: Group[] = [];
     for (let r = 0; r < rows.length; ) {
       let end = r;
@@ -1072,7 +1070,8 @@ export class Paginator {
         cells: rows.slice(r, end + 1).flat().map((c) => ({ ...c, row: c.row - r })),
         header: held[0].header,
         splittable: held.length === 1 && held[0].height?.rule !== "exact",
-        cantSplit: held[0].cantSplit,
+        // Before Word 2013, Word did not split a header row.
+        cantSplit: held[0].cantSplit || (!this.modern() && r < body),
         least: held[0].height?.rule === "at_least" ? held[0].height.value : 0,
       }));
       r = end + 1;
@@ -1090,20 +1089,22 @@ export class Paginator {
    * line. Word does it only where the row's minimum height fits and each cell
    * has something above the break. `fresh` says nothing is above the row but
    * header rows, so it can only be divided or run off the page. Word 2013 and
-   * later then divide even a row set not to split.
+   * later then divide even a row set not to split, and with it any such row of
+   * a table inside it, which `forced` says.
    */
-  private split(group: Group, room: number, fresh = false): [Group, Group] | null {
-    if (!group.splittable || (group.cantSplit && !(fresh && this.modern()))) return null;
-    const part = { ...group, rules: [undefined], least: 0 };
-    const upper = atBreak(part, "bottom");
-    const lower = atBreak(part, "top");
+  private split(group: Group, room: number, fresh = false, forced = false): [Group, Group] | null {
+    if (!group.splittable || (group.cantSplit && !forced && !(fresh && this.modern()))) return null;
+    const upper = atBreak(group, "bottom");
+    const lower = atBreak(group, "top");
     const fit = room - upper.bands[1] - upper.pads[0].above - upper.pads[0].below;
     if (!fresh && group.least > fit + SLACK) return null;
-    const cut = group.cells.map((c) => this.cut(c.stack, fit, fresh));
-    const begun = cut.filter(([head]) => head.items.length).length;
-    if (!begun || (!fresh && begun < cut.length) || !cut.some(([, tail]) => tail.items.length)) return null;
+    const cut = group.cells.map((c) => this.cut(c.stack, fit, fresh, forced || group.cantSplit));
+    if (!cut.some(([head]) => head.items.length) || !cut.some(([, tail]) => tail.items.length)) return null;
+    if (!fresh && cut.some(([head, tail]) => !head.items.length && tail.items.length)) return null;
+    // Each part keeps the row's minimum height, the first as far as its page has room.
+    const [rule] = group.rules;
     return [
-      measured({ ...upper, cells: upper.cells.map((c, i) => ({ ...c, stack: cut[i][0] })) }),
+      measured({ ...upper, rules: [rule && { ...rule, value: Math.min(rule.value, fit) }], cells: upper.cells.map((c, i) => ({ ...c, stack: cut[i][0] })) }),
       measured({ ...lower, cells: lower.cells.map((c, i) => ({ ...c, stack: cut[i][1] })) }),
     ];
   }
@@ -1191,8 +1192,8 @@ export class Paginator {
     return out;
   }
 
-  /** Stacked content cut where `height` ends: below its last line or row that fits, or inside the row after that. `fresh` is as for `split`. */
-  private cut(stack: Stacked, height: number, fresh: boolean): [Stacked, Stacked] {
+  /** Stacked content cut where `height` ends: below its last line or row that fits, or inside the row after that. `fresh` and `forced` are as for `split`. */
+  private cut(stack: Stacked, height: number, fresh: boolean, forced: boolean): [Stacked, Stacked] {
     const { items, feet, width, after } = stack;
     const kept = (item?: Item) => item?.kind === "rows" && item.keep;
     const body = items.findIndex((item) => !kept(item));
@@ -1207,7 +1208,7 @@ export class Paginator {
         const room = height - foot - next.gap - (next.first ? next.group.bands[0] : 0);
         // Before Word 2013, the first row in a cell could split whatever its minimum height.
         const group = i || this.modern() ? next.group : { ...next.group, least: 0 };
-        const parts = room > 0 && this.split(group, room, topmost);
+        const parts = room > 0 && this.split(group, room, topmost, forced);
         if (parts) {
           const above = [...items.slice(0, i), { ...next, group: parts[0] }];
           const below = [{ ...next, gap: 0, group: parts[1], first: true }, ...items.slice(i + 1)];
