@@ -369,6 +369,7 @@ const cell = (content: string | Block[], rowspan = 1, column = 0): Cell => ({
   span: 1,
   rowspan,
   borders: {},
+  ownBorders: {},
   margins: { top: 0, left: 0, bottom: 0, right: 0 },
   valign: "top",
   blocks: typeof content === "string" ? [para(content)] : content,
@@ -385,7 +386,8 @@ function table(rows: (string | Cell)[][], header = 0, grid = [60]): Table {
       header: i < header,
       cantSplit: false,
       gridBefore: 0,
-      cells: cells.map((c, i) => (typeof c === "string" ? cell(c, 1, i) : c)),
+      // A cell states the borders it has, unless it says otherwise.
+      cells: cells.map((c, i) => (typeof c === "string" ? cell(c, 1, i) : { ...c, ownBorders: { ...c.borders, ...c.ownBorders } })),
     })),
   };
 }
@@ -471,6 +473,47 @@ test("a double border takes three times its stated width, and a border of none t
   assert.deepEqual([a.x, a.y, lineAt(page, "b")!.y], [1.5, 3, 15]);
 });
 
+test("a border of several lines takes the room Word gives its lines and gaps", () => {
+  for (const [style, points, room] of [
+    ["triple", 1, 5],
+    ["thinThickSmallGap", 3, 4.5],
+    ["thickThinMediumGap", 3, 6],
+    ["thinThickThinMediumGap", 1, 3],
+    ["thickThinLargeGap", 3, 5.25],
+    ["thinThickThinLargeGap", 6, 15],
+    ["wave", 6, 3],
+    ["doubleWave", 1, 5.25],
+    ["dashDotStroked", 6, 3],
+    ["threeDEmboss", 1, 2.5],
+    ["threeDEngrave", 6, 9],
+  ] as const) {
+    const line = { style, size_eighths: points * 8 };
+    const [page] = layout([table([[{ ...cell("a"), borders: { top: line, left: line } }]])]);
+    const a = lineAt(page, "a")!;
+    assert.deepEqual([style, a.x, a.y], [style, room / 2, room]);
+  }
+});
+
+test("a cell's text starts clear of the border it states itself, not one only its neighbour states, as in Word", () => {
+  const line = single(6);
+  // The line is as narrow as the drawn border makes it either way.
+  const beside = { ...cell([para("b"), para("c", { alignment: "right" })], 1, 1), borders: { left: line }, ownBorders: { left: undefined } };
+  const [page] = layout([table([[{ ...cell("a"), borders: { right: line } }, beside]], 0, [30, 30])]);
+  const c = lineAt(page, "c")!;
+  assert.deepEqual([lineAt(page, "b")!.x, c.x + c.line.pieces[0].x + c.line.pieces[0].width], [30, 57]);
+
+  const margins = { top: 10, left: 0, bottom: 0, right: 0 };
+  const under = { ...cell("e"), borders: { top: line }, ownBorders: { top: undefined }, margins };
+  const [below] = layout([table([[{ ...cell("d"), borders: { bottom: line } }], [under]])]);
+  // The margin starts at the border's top, so it holds the border.
+  assert.equal(lineAt(below, "e")!.y, 12 + 10);
+
+  const foot = { ...cell("f"), borders: { bottom: single(12) }, ownBorders: { bottom: single(2) } };
+  const padded = { ...cell("g", 1, 1), margins: { top: 0, left: 0, bottom: 10, right: 0 } };
+  const [last] = layout([table([[foot, padded], [{ ...cell("h"), borders: { top: single(12) } }, cell("i", 1, 1)]], 0, [30, 30])]);
+  assert.equal(lineAt(last, "h")!.y, 12 + 10 - 2 + 12);
+});
+
 test("a row's text starts below the largest border and top margin of any one of its cells, as in Word", () => {
   const held = (text: string, column: number, border: number, top: number) =>
     ({ ...cell(text, 1, column), borders: border ? { top: single(border) } : {}, margins: { top, left: 0, bottom: 0, right: 0 } });
@@ -553,6 +596,17 @@ test("a nested table's borders take room inside its cell, and a page break cuts 
   assert.deepEqual(pages.map(texts), [["n0", "n1", "n2", "n3"], ["n4", ""]]);
   assert.deepEqual(pages.map((p) => boxes(p).length), [1 + 4, 1 + 1]);
   assert.equal(lineAt(pages[1], "n4")!.y, 2);
+});
+
+test("a nested table cut by a page break keeps a whole border below its first part, as in Word", () => {
+  // A page holds 60. Four rows and their borders take 2 + 4 * 14, which leaves 2 for the outer cell's margin.
+  const inner = table(Array.from({ length: 5 }, (_, i) => [ruled(`n${i}`, 2)]));
+  const pages = layout([table([[{ ...cell([inner, para("")]), margins: { top: 2, left: 0, bottom: 0, right: 0 } }]])]);
+  assert.deepEqual(pages.map(texts), [["n0", "n1", "n2", "n3"], ["n4", ""]]);
+  const tight = layout([table([[{ ...cell([inner, para("")]), margins: { top: 3, left: 0, bottom: 0, right: 0 } }]])]);
+  assert.deepEqual(tight.map(texts), [["n0", "n1", "n2"], ["n3", "n4", ""]]);
+  const [[, top, , height]] = boxes(tight[0]);
+  assert.equal(top + height, 3 + 2 + 3 * 14);
 });
 
 test("a row that cannot split goes in whole below repeated headers, even when too tall", { timeout: 2000 }, () => {

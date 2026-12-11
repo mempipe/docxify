@@ -118,7 +118,11 @@ pub enum Resolved {
         alignment: &'static str,
     },
     Cell {
+        /// The borders drawn around the cell. Where it meets one neighbour, the
+        /// stronger of the two cells' borders is on both.
         borders: Edges<Border>,
+        /// The borders the cell itself states, whatever its neighbours state.
+        own_borders: Box<Edges<Border>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         shading: Option<String>,
         /// All four sides.
@@ -1409,6 +1413,12 @@ impl Document {
             grid.stated(&own, row, slot.start, slot.start + slot.span, side)
         };
         let mine = |row: usize, side: Side| grid.stated(&own, row, start, end, side);
+        let own_borders = Edges {
+            top: mine(top, Side::Top),
+            left: mine(top, Side::Left),
+            bottom: mine(bottom, Side::Bottom),
+            right: mine(top, Side::Right),
+        };
         // A side across several cells keeps the cell's own border, and each of
         // those cells settles its part of the edge with it.
         let spans = |s: &CellSlot| s.start <= start && end <= s.start + s.span;
@@ -1417,20 +1427,20 @@ impl Document {
             top: settle(
                 top.checked_sub(1)
                     .and_then(|above| neighbour(above, Side::Bottom, &spans)),
-                mine(top, Side::Top),
+                own_borders.top.clone(),
             ),
             bottom: settle(
-                mine(bottom, Side::Bottom),
+                own_borders.bottom.clone(),
                 neighbour(bottom + 1, Side::Top, &spans),
             ),
             left: settle(
                 one_row
                     .then(|| neighbour(top, Side::Right, &|s| s.start + s.span == start))
                     .flatten(),
-                mine(top, Side::Left),
+                own_borders.left.clone(),
             ),
             right: settle(
-                mine(top, Side::Right),
+                own_borders.right.clone(),
                 one_row
                     .then(|| neighbour(top, Side::Left, &|s| s.start == end))
                     .flatten(),
@@ -1458,6 +1468,7 @@ impl Document {
         margins.overlay(&info.props.margins);
         Resolved::Cell {
             borders,
+            own_borders: Box::new(own_borders),
             shading: shading.filter(|fill| fill != "auto"),
             margins_twips: margins,
             vertical_align: match info.props.vertical_align.as_deref() {

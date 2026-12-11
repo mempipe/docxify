@@ -1,7 +1,7 @@
 // The room a table's borders take: where the text of cells with wide borders
 // starts and ends, how far apart their rows are, and where a table with wide
-// borders breaks across pages.
-import { check } from "./harness.mjs";
+// borders, and one inside a cell, breaks across pages.
+import { check, same } from "./harness.mjs";
 
 export const fixture = "generated/table-border-room.docx";
 
@@ -17,6 +17,17 @@ export const helpers = `(() => {
       return { text, baseline, gap: !cell ? null : text.endsWith("R") ? cell.x + cell.width - right : left - cell.x };
     });
   });
+  // The lines drawn above a cell's text, as the pixels of each line and the gaps between them in turn.
+  window.linesAbove = (text) => {
+    const at = [...document.querySelectorAll(".pages .line")].find((l) => l.textContent.trim() === text).getBoundingClientRect();
+    const ink = [...document.querySelectorAll(".pages .edge")].flatMap((edge) => {
+      const r = edge.getBoundingClientRect(), css = getComputedStyle(edge);
+      const top = parseFloat(css.borderTopWidth), bottom = parseFloat(css.borderBottomWidth);
+      const over = r.left < at.left && at.left < r.right && r.width > r.height && r.bottom <= at.top + 1 && r.top > at.top - 25;
+      return over ? [[r.top, top], [r.bottom - bottom, bottom]].filter(([, width]) => width) : [];
+    }).sort((a, b) => a[0] - b[0]);
+    return ink.flatMap(([y, width], i) => (i ? [y - ink[i - 1][0] - ink[i - 1][1], width] : [width])).map(Math.round);
+  };
 })()`;
 
 // Where Word's print puts each line: the gap from its text to the middle of the cell border beside it, and
@@ -34,6 +45,12 @@ const WORD = {
   "UnevenL": [4.1, 13.9], "UnevenR": [3.4, 27.8], "Uneven below": [null, 42.0],
   "NestedL": [3.0, 25.9], "NestedR": [2.9, 40.1], "Nested below": [null, 66.0],
   "Stand a1L": [0.0, 26.2], "Stand a1R": [0.1, 40.1], "Stand a2L": [0.1, 42.0], "Stand a2R": [0.1, 56.2], "Stand a3L": [0.1, 58.1], "Stand a3R": [0.0, 72.0], "Stand b1L": [0.0, 94.1], "Stand b1R": [0.1, 108.0], "Stand b2L": [0.1, 110.2], "Stand b2R": [0.1, 124.1], "Stand b3L": [0.1, 126.0], "Stand b3R": [0.0, 140.2], "Stand below": [null, 154.1],
+  "One a1L": [0.0, 13.9], "One a1R": [3.0, 28.1], "One a2L": [0.1, 13.9], "One a2R": [2.9, 28.1], "One below": [null, 42.0],
+  "Over a1L": [0.0, 14.2], "Over a1R": [0.0, 28.1], "Over a2L": [0.1, 14.2], "Over a2R": [0.1, 28.1], "Over b1L": [0.0, 52.1], "Over b1R": [0.0, 66.0], "Over b2L": [0.1, 52.1], "Over b2R": [0.1, 66.0], "Over below": [null, 80.2],
+  "Under a1L": [0.0, 13.9], "Under a1R": [0.0, 28.1], "Under a2L": [0.1, 13.9], "Under a2R": [0.1, 28.1], "Under b1L": [0.0, 61.9], "Under b1R": [0.0, 76.1], "Under b2L": [0.1, 61.9], "Under b2R": [0.1, 76.1], "Under below": [null, 90.0],
+  "Level a1L": [0.0, 24.0], "Level a1R": [0.0, 38.2], "Level a2L": [0.1, 24.0], "Level a2R": [0.1, 38.2], "Level b1L": [0.0, 62.2], "Level b1R": [0.0, 76.1], "Level b2L": [0.1, 62.2], "Level b2R": [0.1, 76.1], "Level c1L": [0.0, 110.2], "Level c1R": [0.0, 124.1], "Level c2L": [0.1, 110.2], "Level c2R": [0.1, 124.1], "Level below": [null, 138.0],
+  "Triple a1L": [2.5, 19.0], "Triple a1R": [2.5, 32.9], "Triple a2L": [2.6, 19.0], "Triple a2R": [2.4, 32.9], "Triple b1L": [2.5, 51.8], "Triple b1R": [2.5, 66.0], "Triple b2L": [2.6, 51.8], "Triple b2R": [2.4, 66.0], "Triple below": [null, 85.0],
+  "Lines a1L": [6.0, 26.2], "Lines a1R": [3.0, 40.1], "Lines a2L": [3.0, 26.2], "Lines a2R": [6.0, 40.1], "Lines b1L": [6.0, 60.0], "Lines b1R": [3.0, 74.2], "Lines b2L": [3.0, 60.0], "Lines b2R": [6.0, 74.2], "Lines below": [null, 100.1],
 };
 
 const close = (a, b) => Math.abs(a - b) <= 0.5;
@@ -50,8 +67,19 @@ export async function run(mode, a) {
   }
 
   // Word fits 32 rows on the table's first page, with a whole border above the first and below the last, and repeats the header on the next.
-  const rows = pages.slice(2).map((page) => page.filter((l) => l.text.startsWith("Row ")).map((l) => Number(l.text.slice(4))));
+  const rows = (name, ...on) => on.map((i) => pages[i].filter((l) => l.text.startsWith(`${name} `)).map((l) => Number(l.text.split(" ")[1])));
   const upTo = (from, to) => Array.from({ length: to - from }, (_, i) => from + i);
-  check(`${mode} a table with wide borders breaks where Word breaks it`, JSON.stringify(rows) === JSON.stringify([upTo(0, 32), [0, ...upTo(32, 40)]]), rows);
+  const broken = rows("Row", 2, 3);
+  check(`${mode} a table with wide borders breaks where Word breaks it`, same(broken, [upTo(0, 32), [0, ...upTo(32, 40)]]), broken);
+  const held = rows("Held", 5, 6);
+  check(`${mode} a nested table with wide borders breaks where Word breaks it`, same(held, [upTo(0, 31), upTo(31, 40)]), held);
+
+  // Word draws a triple border as five equal parts, and this style as a line, then a gap and a line half as wide. The page rounds each to whole pixels.
+  await a.ev(`document.querySelectorAll(".pages .page")[4].scrollIntoView()`);
+  await a.wait("the page of border styles", `[...document.querySelectorAll(".pages .line")].some((l) => l.textContent.trim() === "Lines a1L")`);
+  for (const [text, parts] of [["Triple a1L", [1, 1, 1, 1, 1]], ["Lines a1L", [8, 4, 4]]]) {
+    const drawn = await a.ev(`linesAbove(${JSON.stringify(text)})`);
+    check(`${mode} the border above "${text}" has the lines Word draws`, same(drawn, parts), drawn);
+  }
   check(`${mode} no exceptions`, a.errors.length === 0, a.errors);
 }

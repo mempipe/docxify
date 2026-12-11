@@ -6,10 +6,11 @@
 // repaint after typing rebuilds only the lines that changed.
 
 import type { Image, Paragraph, Revision, TextStyle } from "./blocks.ts";
+import { borderParts } from "./borders.ts";
 import type { Line, Piece } from "./lines.ts";
 import { type Balloon, BALLOON_INSET, MARKUP_WIDTH, MOVE_COLOR, NO_MARKUP, REPLY_HEIGHT } from "./markup.ts";
 import { cssFont, type Measurer } from "./measure.ts";
-import { borderLine, type Fragment, type Page } from "./paginate.ts";
+import type { Fragment, Page } from "./paginate.ts";
 import type { Border, NodeId } from "./types.ts";
 
 /** A rectangle on a page, in points. Someone else's selection or caret has their colour. */
@@ -55,7 +56,7 @@ const HIGHLIGHT: Record<string, string> = {
   black: "#000000",
 };
 const UNDERLINE: Record<string, string> = { double: "double", dotted: "dotted", dash: "dashed", wave: "wavy" };
-const BORDER: Record<string, string> = { double: "double", dotted: "dotted", dashed: "dashed", dotDash: "dashed", inset: "inset", outset: "outset" };
+const BORDER: Record<string, string> = { dotted: "dotted", dashed: "dashed", dotDash: "dashed", inset: "inset", outset: "outset" };
 const ARROW = `<svg viewBox="0 0 10 9" width="10pt" height="9pt"><path d="M0 4.5H9M5 .8l3.7 3.7L5 8.2" fill="none" stroke="#4870b2" stroke-width="1.3"/></svg>`;
 
 const el = (className: string, css = "") => {
@@ -387,24 +388,34 @@ export class Painter {
     if (f.readOnly) out[0].classList.add("read-only");
     // Word centres a border on the cell's edge.
     const edge = (side: "top" | "bottom" | "left" | "right", border: Border | undefined) => {
-      const size = borderLine(border);
-      if (!border || !size) return;
+      const parts = borderParts(border);
+      if (!border || !parts.length) return;
       const style = BORDER[border.style] ?? "solid";
       const color = hex(border.color, "#000");
       const horizontal = side === "top" || side === "bottom";
       const at = side === "top" ? f.y : side === "bottom" ? f.y + f.height : side === "left" ? f.x : f.x + f.width;
-      if (style === "double") {
-        // Word draws a line, a gap and a line, each the border's width. A
-        // browser's own double border shows one line below 3 pixels, so each
-        // part is drawn here. Each part is rounded to whole pixels, at least
-        // one, so the browser cannot round the lines and the gap unequally.
-        const part = Math.max(1, Math.round(size / 0.75)) * 0.75;
-        const css = horizontal
-          ? `left:${f.x - 1.5 * part}pt;top:${at - 1.5 * part}pt;width:${f.width + 3 * part}pt;height:${part}pt;border-top:${part}pt solid ${color};border-bottom:${part}pt solid ${color}`
-          : `left:${at - 1.5 * part}pt;top:${f.y - 1.5 * part}pt;height:${f.height + 3 * part}pt;width:${part}pt;border-left:${part}pt solid ${color};border-right:${part}pt solid ${color}`;
-        out.push(el("edge", css));
+      if (parts.length > 1) {
+        // A browser's own double border shows one line below 3 pixels, so each
+        // line and gap is drawn here. Each is rounded to whole pixels, at least
+        // one, so the browser cannot round equal ones unequally.
+        const drawn = parts.map((part) => part && Math.max(1, Math.round(part / 0.75)) * 0.75);
+        const first = drawn[0], last = drawn.at(-1)!;
+        const whole = drawn.reduce((a, b) => a + b, 0);
+        const start = at - whole / 2;
+        const line = (css: string) => el("edge", `${css};border-color:${color}`);
+        const box = line(horizontal
+          ? `left:${f.x - whole / 2}pt;top:${start}pt;width:${f.width + whole}pt;height:${whole - first - last}pt;border-style:solid none;border-width:${first}pt 0 ${last}pt`
+          : `left:${start}pt;top:${f.y - whole / 2}pt;height:${f.height + whole}pt;width:${whole - first - last}pt;border-style:none solid;border-width:0 ${last}pt 0 ${first}pt`);
+        // Three lines are the most a style has.
+        if (parts.length > 3) {
+          box.append(line(horizontal
+            ? `left:0;top:${drawn[1]}pt;width:100%;border-style:solid none none;border-width:${drawn[2]}pt 0 0`
+            : `top:0;left:${drawn[1]}pt;height:100%;border-style:none none none solid;border-width:0 0 0 ${drawn[2]}pt`));
+        }
+        out.push(box);
         return;
       }
+      const [size] = parts;
       const half = size / 2;
       const css = horizontal
         ? `left:${f.x - half}pt;top:${at - half}pt;width:${f.width + size}pt;border-top:${size}pt ${style} ${color}`

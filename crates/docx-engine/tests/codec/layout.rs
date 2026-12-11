@@ -589,6 +589,32 @@ fn table_cell_margins_are_zero_in_unmarked_tables_without_a_default_style() {
     }
 }
 
+/// Word starts a cell's text clear of the border the cell states, even where
+/// it draws a neighbour's.
+#[test]
+fn a_cell_reports_its_own_borders_beside_the_ones_drawn() {
+    let line = r#"w:val="single" w:sz="48""#;
+    let cell = |text: &str, borders: &str| {
+        format!(
+            "<w:tc><w:tcPr><w:tcBorders>{borders}</w:tcBorders></w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"
+        )
+    };
+    let doc = Document::open(&with_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblBorders><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl><w:p/>"#,
+        cell("First", &format!("<w:right {line}/>")),
+        cell("Second", &format!("<w:bottom {line}/>"))
+    )))
+    .unwrap();
+    let wide = json!({ "style": "single", "size_eighths": 48 });
+    let thin = json!({ "style": "single", "size_eighths": 4 });
+    let second = view(&doc, around(&doc, "Second", "cell"));
+    assert_eq!(second["borders"], json!({ "left": wide, "bottom": wide }));
+    assert_eq!(
+        second["own_borders"],
+        json!({ "left": thin, "bottom": wide })
+    );
+}
+
 /// Each expectation is what Word for Mac 16.109.1 drew for the fixture's
 /// tables, lettered as the fixture labels them.
 #[test]

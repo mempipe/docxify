@@ -49,7 +49,9 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Borders where a merged cell meets several cells | ✓ | ◐ two lines can show | ? | #34 |
 | Thin double borders | ✓ | ✓ | ? | 00012 |
 | Nested tables | ✓ | ✓ | ? | 00015 |
-| Room for table borders, and one top margin for a row's cells | ✓ | ◐ not triple or thin-thick borders | ? | 00027 (#85, #49, #86) |
+| Room for table borders, and one top margin for a row's cells | ✓ | ✓ | ? | 00027 (#85, #49, #86) |
+| Triple, thin-thick and other border styles | ✓ | ◐ waves straight, bevels flat | ? | 00027 |
+| A table's outer border around each part at a page break | ✓ | ✗ the border between the rows | ? | 00027 |
 | Table columns sized to their content | ✓ | ✗ stored widths | ? | #55 |
 | Cell margins when no table style sets them | ✓ none; Normal Table supplies 5.4pt | ✓ named and default style margins | ? | 00025 (#56) |
 | Cell margin edges that state no width in twips, such as `nil` | ✓ zero on a table or its style; on a cell, zero only without `w:w` | ✓ | ? | 00026 (#83) |

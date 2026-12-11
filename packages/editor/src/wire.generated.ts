@@ -388,11 +388,19 @@ export type NodeFormatting =
       indent_twips: number;
     }
   | {
+      /**
+       * The borders drawn around the cell. Where it meets one neighbour, the
+       * stronger of the two cells' borders is on both.
+       */
       borders: Edges2;
       /**
        * All four sides.
        */
       margins_twips: Edges3;
+      /**
+       * The borders the cell itself states, whatever its neighbours state.
+       */
+      own_borders: Edges2;
       shading?: string | null;
       vertical_align: string;
     };

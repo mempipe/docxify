@@ -1479,6 +1479,71 @@ fn table_border_room() -> Fixture {
         )
     };
     let page_break = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>"#;
+    // Cells that meet where only one of them states the border, or where each states its own.
+    let cells = |name: &str, default: &str, rows: &[[String; 2]]| {
+        let rows: String = rows
+            .iter()
+            .enumerate()
+            .map(|(r, properties)| {
+                let r = ["a", "b", "c"][r];
+                let cells = cell(2000, &properties[0], &two_lines(&format!("{name} {r}1")))
+                    + &cell(2000, &properties[1], &two_lines(&format!("{name} {r}2")));
+                row("", &cells)
+            })
+            .collect();
+        case(name, table("", default, &[2000, 2000], &rows))
+    };
+    let none = margins([0; 4]);
+    let line = |side: &str, size: u32| borders("tcBorders", "single", &[(side, size)]);
+    let margin = |side: &str, width: &str| format!("<w:tcMar><w:{side} {width}/></w:tcMar>");
+    let twips = |width: u32| format!(r#"w:w="{width}" w:type="dxa""#);
+    let blank = String::new;
+    let one = cells("One", &none, &[[line("right", 48), blank()]]);
+    let over = cells(
+        "Over",
+        &none,
+        &[
+            [line("bottom", 48), blank()],
+            [margin("top", &twips(200)), blank()],
+        ],
+    );
+    let under = cells(
+        "Under",
+        &none,
+        &[
+            [line("bottom", 16), margin("bottom", &twips(200))],
+            [line("top", 96), blank()],
+        ],
+    );
+    let level = cells(
+        "Level",
+        &margins([200, 0, 0, 0]),
+        &[
+            [margin("top", &twips(0)), blank()],
+            [margin("top", r#"w:type="nil""#), blank()],
+            [margin("top", &twips(400)), blank()],
+        ],
+    );
+    let held = {
+        let sides = [around(48).as_slice(), &[("insideH", 48)]].concat();
+        let rows: String = (0..40)
+            .map(|i| {
+                row(
+                    "",
+                    &cell(1600, "", &paragraph(&format!("Held {i}"), "left")),
+                )
+            })
+            .collect();
+        let inner = table(
+            &borders("tblBorders", "single", &sides),
+            &none,
+            &[1600],
+            &rows,
+        );
+        let last = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="exact"/></w:pPr></w:p>"#;
+        let row = format!("<w:tr>{}</w:tr>", cell(3000, "", &(inner + last)));
+        table(&thick, &none, &[3000], &row)
+    };
     let body = [
         boxed("Zero", 0),
         boxed("Two", 40),
@@ -1495,6 +1560,15 @@ fn table_border_room() -> Fixture {
         stand,
         page_break.to_string(),
         pages,
+        page_break.to_string(),
+        one,
+        over,
+        under,
+        level,
+        grid("Triple", "triple", 8, 8, 0, ""),
+        grid("Lines", "thinThickMediumGap", 48, 24, 0, ""),
+        page_break.to_string(),
+        held,
         paragraph("End", "left"),
     ]
     .concat();

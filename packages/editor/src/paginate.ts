@@ -22,6 +22,7 @@ import {
   type Table,
   TWIP,
 } from "./blocks.ts";
+import { borderWidth } from "./borders.ts";
 import { type Fields, type Line, LineBreaker } from "./lines.ts";
 import type { Measurer } from "./measure.ts";
 import { formatNumber } from "./numbering.ts";
@@ -59,8 +60,12 @@ export interface Page {
 interface Stacked {
   fragments: Fragment[];
   height: number;
-  /** Where the content may be cut across pages: below each line and table row. */
-  breaks: number[];
+  /**
+   * Where the content may be cut across pages: below each line and table row.
+   * A cut between two rows comes above the border there, and the part above
+   * keeps `border` points below the cut for its own.
+   */
+  breaks: { y: number; border: number }[];
   notes: string[];
   /** Floats anchored in the content, each with the area it is positioned in. */
   floats: Placed[];
@@ -205,23 +210,18 @@ function floatsOf(p: Paragraph): Float[] {
   return floats;
 }
 
-/** How wide one line of a border is, in points. None for a border that draws nothing. */
-export const borderLine = (border: Border | undefined) =>
-  !border || border.style === "nil" || border.style === "none" ? 0 : Math.max(0.25, border.size_eighths / 8);
-
-/** A border's whole width. Word draws a double border as a line, a gap and a line, each the stated width. */
-const borderWidth = (border: Border | undefined) => borderLine(border) * (border?.style === "double" ? 3 : 1);
-
 /**
  * Where a cell's content starts from its left edge, and how much narrower than
  * the cell it is. Word compares the two margins together with the borders'
  * halves inside the cell together, so an uneven cell's content can reach its
- * right border.
+ * right border. It also starts the content clear of the cell's own left border
+ * alone, so a border only the cell before states can lie under it.
  */
-function insets({ margins, borders }: Cell) {
-  const left = borderWidth(borders.left) / 2;
-  const right = borderWidth(borders.right) / 2;
-  return { left: Math.max(margins.left, left), both: Math.max(margins.left + margins.right, left + right) };
+function insets({ margins, borders, ownBorders }: Cell) {
+  return {
+    left: Math.max(margins.left, borderWidth(ownBorders.left) / 2),
+    both: Math.max(margins.left + margins.right, (borderWidth(borders.left) + borderWidth(borders.right)) / 2),
+  };
 }
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -902,14 +902,15 @@ export class Paginator {
     }
     // Word gives all of a row's cells one top and one bottom margin. The top is the most that any one cell's border and
     // margin take together. The bottom is found the same way, less the row's widest border, which is in the band below.
+    // Both count the borders a cell states itself, not a neighbour's drawn there.
     // A cell merged down has its margins in each row it covers.
     const pads = rows.map(() => ({ above: 0, below: 0 }));
     const feet = rows.map(() => 0);
     for (const { cell, row, rows: spanned } of rows.flat()) {
       const last = Math.min(row + spanned, rows.length) - 1;
       for (let r = row; r <= last; r++) {
-        const foot = r === last ? borderWidth(cell.borders.bottom) : 0;
-        pads[r].above = Math.max(pads[r].above, (r === row ? borderWidth(cell.borders.top) : 0) + cell.margins.top);
+        const foot = r === last ? borderWidth(cell.ownBorders.bottom) : 0;
+        pads[r].above = Math.max(pads[r].above, (r === row ? borderWidth(cell.ownBorders.top) : 0) + cell.margins.top);
         pads[r].below = Math.max(pads[r].below, foot + cell.margins.bottom);
         feet[r] = Math.max(feet[r], foot);
       }
@@ -965,7 +966,7 @@ export class Paginator {
     const heads: Group["cells"] = [];
     const tails: Group["cells"] = [];
     for (const c of group.cells) {
-      const cut = Math.max(0, ...c.stack.breaks.filter((b) => b <= fit + SLACK));
+      const cut = c.stack.breaks.findLast((b) => b.y + b.border <= fit + SLACK) ?? { y: 0, border: 0 };
       const [head, tail] = cutStack(c.stack, cut);
       heads.push({ ...c, stack: head });
       tails.push({ ...c, stack: tail });
@@ -1023,20 +1024,19 @@ export class Paginator {
           out.fragments.push({ kind: "line", story, paragraph: block, line, x: 0, y });
           out.notes.push(...line.notes);
           y += line.height;
-          out.breaks.push(y);
+          out.breaks.push({ y, border: 0 });
         }
       } else {
         for (const [g, group] of this.groups(block, story, width, fields).entries()) {
           if (g === 0) y += group.bands[0];
-          // A break between two rows comes above the border there, which holds the next row's edge.
-          else out.breaks.push(y - group.bands[0]);
+          else out.breaks.push({ y: y - group.bands[0], border: group.bands[0] });
           const { fragments, floats } = this.emit(group, 0, y);
           out.fragments.push(...fragments);
           out.floats.push(...floats);
           out.notes.push(...group.notes);
           y += group.height;
         }
-        out.breaks.push(y);
+        out.breaks.push({ y, border: 0 });
       }
       previous = block;
     }
@@ -1144,19 +1144,19 @@ export class Paginator {
   }
 }
 
-/** Stacked content cut at `y`: what is above, and what is below moved up to start at zero. */
-function cutStack(stack: Stacked, y: number): [Stacked, Stacked] {
+/** Stacked content cut at one of its breaks: what is above, and what is below moved up to start at zero. */
+function cutStack(stack: Stacked, { y, border }: Stacked["breaks"][number]): [Stacked, Stacked] {
   const notesOf = (fragments: Fragment[]) => fragments.flatMap((f) => (f.kind === "line" ? f.line.notes : []));
   // A line that takes no room hangs from its baseline at a table's foot, so it goes with that table's last row.
   const isAbove = (f: Fragment) => (f.kind === "line" && f.roomless ? f.y + f.line.ascent <= y : f.y < y);
   const above = stack.fragments.filter(isAbove);
   const below = stack.fragments.filter((f) => !isAbove(f)).map((f) => shift(f, 0, -y));
   return [
-    { fragments: above, height: y, breaks: stack.breaks.filter((b) => b <= y), notes: notesOf(above), floats: stack.floats.filter((f) => f.y < y) },
+    { fragments: above, height: y + border, breaks: stack.breaks.filter((b) => b.y <= y), notes: notesOf(above), floats: stack.floats.filter((f) => f.y < y) },
     {
       fragments: below,
       height: stack.height - y,
-      breaks: stack.breaks.filter((b) => b > y).map((b) => b - y),
+      breaks: stack.breaks.filter((b) => b.y > y).map((b) => ({ ...b, y: b.y - y })),
       notes: notesOf(below),
       floats: stack.floats.filter((f) => f.y >= y).map((f) => ({ ...f, y: f.y - y })),
     },

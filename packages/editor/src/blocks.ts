@@ -146,7 +146,10 @@ export interface Cell {
   column: number;
   span: number;
   rowspan: number;
+  /** The borders drawn around it, each settled with the neighbour it meets. */
   borders: Edges<Border>;
+  /** The borders it states itself. */
+  ownBorders: Edges<Border>;
   shading?: string;
   margins: Required<Edges<number>>;
   valign: "top" | "center" | "bottom";
@@ -566,6 +569,7 @@ export class Blocks {
       span: info.grid_span,
       rowspan,
       borders: info.borders,
+      ownBorders: info.own_borders,
       shading: info.shading,
       margins: { top: m.top * TWIP, left: m.left * TWIP, bottom: m.bottom * TWIP, right: m.right * TWIP },
       valign: info.vertical_align,

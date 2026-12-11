@@ -4,8 +4,6 @@ Word measurements are from Word 16.115.3 for Mac on 2026-12-11. [How Word was me
 
 ### D1 — Rows make room for their borders, and a row's cells share one top and one bottom margin
 
-Proposed: awaiting operator approval.
-
 A cell's text can only clear a horizontal border if the row makes room for it. So this covers what [#49](https://github.com/mempipe/docxify/issues/49) asks for. Word's rule for that room is also the rule [#86](https://github.com/mempipe/docxify/issues/86) asks for. Adding the widest border to each cell's own margin was tried first. It put one cell of `table-layout.docx` 4 points too low.
 
 The layout follows Word:
@@ -17,24 +15,49 @@ The layout follows Word:
 - **Row heights.** An exact height includes the border above the row and its top margin, but not its bottom margin. A minimum height applies to the text's room alone.
 - **Page breaks.** Each part of a table has a whole border above and below it. The one below must fit on the page too.
 - **Merged cells.** A cell merged down has its margins in every row it covers. Word writes them on each of its parts.
+- **Whose border counts.** Where two cells meet, Word draws the stronger border, and the room between the rows is that border's. The top and bottom of a row count only the border each cell states itself. So a margin below a border that only the cell above states overlaps that border instead of adding to it.
+
+The engine settled each shared border and reported only the result. It now also reports the borders a cell states itself, as `own_borders`.
 
 ### D2 — Side borders and margins do not add up
-
-Proposed: awaiting operator approval.
 
 Word centres a side border on the cell's edge, so half of it is inside the cell. The text starts at the larger of the left margin and half the left border. The line is narrower than the cell by the larger of two sums: both margins, or both half borders.
 
 The two sums matter when the sides differ. With a wide right border, no right margin and a left margin, Word lets right-aligned text reach over the border. The editor does the same, so that lines break where Word breaks them.
 
-### D3 — What stays different from Word
+The text's start counts only the left border the cell states itself. The line's width counts the borders drawn. So where only the cell before states a thick border, the next cell's text starts over it, as in Word.
+
+### D3 — Each border style has Word's lines and Word's room
+
+Word draws many styles as several lines. The stated width `w` is the width of one of them. From the top or left, on every side of a cell, the lines and the gaps between them are:
+
+| Style | Parts, in points |
+| --- | --- |
+| `double`, `triple` | 3 or 5 parts of `w` |
+| `thinThickSmallGap` | `w`, 0.75, 0.75 |
+| `thickThinSmallGap` | 0.75, 0.75, `w` |
+| `thinThickThinSmallGap` | 0.75, 0.75, `w`, 0.75, 0.75 |
+| `thinThickMediumGap` | `w`, `w`/2, `w`/2 |
+| `thickThinMediumGap` | `w`/2, `w`/2, `w` |
+| `thinThickThinMediumGap` | `w`/2, `w`/2, `w`, `w`/2, `w`/2 |
+| `thinThickLargeGap` | 1.5, `w`, 0.75 |
+| `thickThinLargeGap` | 0.75, `w`, 1.5 |
+| `thinThickThinLargeGap` | 0.75, `w`, 1.5, `w`, 0.75 |
+| `wave`, `dashDotStroked` | 3 in all, whatever `w` is |
+| `doubleWave` | 5.25 in all, whatever `w` is |
+| `threeDEmboss`, `threeDEngrave` | `w` + 1.5 in all, or `w` + 3 from 3 points |
+
+The other styles are one line `w` wide. The layout and the page read the same table. The page rounds each part to whole pixels, as it already did for double borders.
+
+### D4 — What stays different from Word
 
 Proposed: awaiting operator approval.
 
 - **Where the table sits.** In a document marked for the current Word, Word moves the table right by half of its first row's left border. In others it moves the table left until the text meets the margin. Both depend on the compatibility mode, which is #54's subject. A nested table's thick left border therefore still overlaps the outer cell's.
-- **Borders of more than two lines, or of unequal lines.** Word gives a triple border five times its stated width. The editor draws these as one line, and gives them one line's room.
-- **A border that only the left cell states.** Word starts the next cell's text over that border's half. The editor keeps the text clear.
-- **A merged cell whose parts state different margins.** The editor knows only the first part's. Word does not write such files itself.
-- **A nested table cut by a page break.** The part above the break has no room of its own for its last border. The border is drawn over the outer cell's bottom edge.
+- **Which border a page break shows.** Word draws the table's outer border above and below each part of a table. The editor draws the border between the rows. They differ when a table's outer and inside borders differ, and a page can then hold one row more or less than Word's.
+- **How waves and bevels look.** Waves and slanted strokes are drawn straight, and bevels are drawn flat. They take Word's room.
+- **Corners.** Word joins the lines of two borders at a corner. The editor lets them cross, as it already did for double borders.
+- **A merged cell whose parts state different margins or borders.** The editor knows only the first part's margins and top border, and the last part's bottom border. Word does not write such files itself.
 
 ## How Word was measured
 
@@ -44,13 +67,14 @@ The probes varied:
 
 - border widths from 0 to 18 points against margins from 0 to 10 points, the same on every side and different on each;
 - borders shared by cells, stated by one cell or both, and of different widths along one boundary;
-- double, triple, thin-thick and dashed borders;
+- all 25 of Word's line styles for tables, at five widths, and six of them at eight more;
+- borders that only one of two cells states, or that each states differently, on each side;
 - exact and minimum row heights, with text at the top, centre and bottom;
 - merged cells, nested tables, a repeated header row, and a row split across pages.
 
 The even-margin and uneven-row probes were repeated in a document not marked for the current Word, and the first also in mode 14. The room was the same. The uneven sides, page breaks and nested tables were measured in mode 15 only.
 
-`fixtures/generated/table-border-room.docx` holds the representative cases. The `table_border_room` browser check compares each line with Word's print of it, to within half a point.
+`fixtures/generated/table-border-room.docx` holds the representative cases. The `table_border_room` browser check compares each line with Word's print of it, to within half a point, and checks the lines of two border styles.
 
 | Fixture | Furthest line from Word's height on the page, before | After |
 | --- | --- | --- |
