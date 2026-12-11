@@ -850,6 +850,28 @@ test("a header row taller than the room left goes to the next page whole in a do
   assert.deepEqual(pages(14), [["p0", "p1", "p2"], ["h0", "h1", "h2", "h3", "r0"]]);
 });
 
+test("widow and orphan control keep two lines together in a cell, in a document for the current Word", () => {
+  const wrapped = ["aaaaaaaaa", "bbbbbbbbb", "ccccccccc", "ddddddddd"];
+  const lines = (count: number, before: number, compatibility_mode = 15, widow_control = true, wrap = (blocks: Block[]) => blocks) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    const row = table([[cell(wrap([para(wrapped.slice(0, count).join(" "), { widow_control })]))]]);
+    return layout([...many(before), row], { settings }).map((page) => texts(page).filter((text) => wrapped.includes(text.trim())).length);
+  };
+  // A page holds five lines.
+  assert.deepEqual(lines(4, 4), [0, 4]);
+  assert.deepEqual(lines(4, 3), [2, 2]);
+  assert.deepEqual(lines(4, 2), [2, 2]);
+  assert.deepEqual(lines(3, 3), [0, 3]);
+  assert.deepEqual(lines(2, 4), [0, 2]);
+  assert.deepEqual(lines(4, 4, 15, true, (blocks) => [table([[cell(blocks)]]), para("")]), [0, 4]);
+  assert.deepEqual(lines(4, 4, 14), [1, 3]);
+  assert.deepEqual(lines(4, 4, 15, false), [1, 3]);
+  // The first line of the row's first paragraph stays alone only where no page holds more.
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
+  const tall = para(wrapped.slice(0, 3).join(" "), { widow_control: true, spacing: { ...PROPS.spacing, line: 800, line_rule: "exact" } });
+  assert.deepEqual(layout([table([[cell([tall])]])], { settings }).map((page) => texts(page).length), [1, 1, 1]);
+});
+
 test("a table of header rows goes to the next page together, and only there splits one, in a document for the current Word", () => {
   const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
   const pages = (blocks: Block[]) => layout(blocks, { settings }).map((page) => texts(page).filter(Boolean));
@@ -879,6 +901,11 @@ test("a nested row below its own header splits there if its minimum height fits,
   assert.deepEqual(pages({ height: { rule: "at_least", value: 36 } }), split);
   assert.deepEqual(pages({ height: { rule: "at_least", value: 40 } }), whole);
   assert.deepEqual(pages({ height: { rule: "at_least", value: 40 }, cantSplit: true }), whole);
+  // A row of a table in it splits too where it is all the row has.
+  const deep = table([[cell(many(6, "t"))]]);
+  deep.rows[0].cantSplit = true;
+  const inner = table([["Head"], [cell([deep, para("")])]], 1);
+  assert.deepEqual(layout([table([[cell([inner, para("")])]])], { settings }).map((page) => texts(page).filter(Boolean)), [["Head", "t0", "t1", "t2", "t3"], ["t4", "t5"]]);
 });
 
 test("header rows taller than a page are not repeated in a document for an older Word", () => {
@@ -977,6 +1004,11 @@ test("a row that cannot split and is taller than a page splits in a document for
   const full = table([["Head"], ["r0"], [cell(many(5, "t"))], ["r1"]], 1);
   full.rows[2].cantSplit = true;
   assert.deepEqual(tall(15, full), [["Head", "r0"], ["t0", "t1", "t2", "t3", "t4"], ["Head", "r1"]]);
+  // Nor does an older Word leave one cell of the row behind.
+  const whole = table([[cell(many(6, "t"))]]);
+  whole.rows[0].cantSplit = true;
+  const beside = table([[cell([whole, para("")]), cell("b", 1, 1)]], 0, [40, 20]);
+  assert.deepEqual(tall(14, beside).map((page) => page.length), [7]);
   const inner = table([["r0"], [cell(many(6, "t"))]]);
   inner.rows[1].cantSplit = true;
   assert.deepEqual(tall(15, table([[cell([inner, para("")])]])), [["r0"], ["t0", "t1", "t2", "t3", "t4"], ["t5"]]);

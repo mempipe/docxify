@@ -336,6 +336,22 @@ function meeting(header: Group, group: Group): Group {
   return measured({ ...group, cells, bands: group.bands.with(0, Math.max(...borders.map(borderWidth))) });
 }
 
+/**
+ * Whether a break above item `i` leaves one line of a paragraph alone where
+ * its widow control keeps two together. At a page's top, the paragraph's
+ * first line can stay alone, as no other page would hold more of it.
+ */
+function lone(items: Item[], i: number, fresh: boolean): boolean {
+  const [last, next] = [items[i - 1], items.at(i)];
+  if (last.kind !== "line" || next?.kind !== "line") return false;
+  const { paragraph } = last.fragment;
+  if (next.fragment.paragraph !== paragraph || !paragraph.props.widow_control) return false;
+  const before = items.at(i - 2);
+  const first = i < 2 || before?.kind !== "line" || before.fragment.paragraph !== paragraph;
+  if (first) return !(fresh && i === 1);
+  return next.fragment.line.end === "paragraph";
+}
+
 /** How many header rows start a table. */
 const headersIn = (rows: { header: boolean }[]) => {
   const body = rows.findIndex((row) => !row.header);
@@ -1115,9 +1131,10 @@ export class Paginator {
    * line. Word does it only where the row's minimum height fits and each cell
    * has something above the break. `fresh` says nothing is above the row but
    * header rows, so it can only be divided or run off the page. Word 2013 and
-   * later then divide even a row set not to split, and with it any such row of
-   * a table inside it, which `forced` says. There is no second part where Word
-   * drew nothing for what is left of the row.
+   * later then divide it without those conditions, even where it is set not to
+   * split, and with it any such row of a table inside it, which `forced` says.
+   * Before, Word still wanted something of each cell above the break. There is
+   * no second part where Word drew nothing for what is left of the row.
    */
   private split(group: Group, room: number, fresh = false, forced = false): [Group, Group | null] | null {
     if (!group.splittable || (group.cantSplit && !forced && !(fresh && this.modern()))) return null;
@@ -1131,7 +1148,7 @@ export class Paginator {
     // Every line is above the break only where a nested row's height was cut to the page.
     const whole = ({ height, after }: Stacked) => height - after;
     if (ends && cut.every(([head], i) => head.height >= whole(group.cells[i].stack) - SLACK)) return null;
-    if (!fresh && cut.some(([head, tail]) => !head.items.length && tail.items.length)) return null;
+    if (!(fresh && this.modern()) && cut.some(([head, tail]) => !head.items.length && tail.items.length)) return null;
     // Each part keeps the row's minimum height, the first as far as its page has room.
     const [rule] = group.rules;
     return [
@@ -1249,9 +1266,9 @@ export class Paginator {
         const room = height - foot - next.gap - (next.first ? next.group.bands[0] : 0);
         // Before Word 2013, the minimum height of the first row in a cell did not count.
         const group = i || this.modern() ? next.group : { ...next.group, least: 0 };
-        // Word 2013 and later divide a row below its table's headers at a page's top whatever it asks, if its height fits.
-        const must = forced || (this.modern() && topmost && group.cantSplit);
-        const parts = room > 0 && this.split(group, room, fresh && !i, must);
+        // Below its table's headers, a row's minimum height counts even at a page's top.
+        const low = i > 0 && topmost && (shortened(group, room).rules[0]?.value ?? 0) < group.least - SLACK;
+        const parts = room > 0 && !low && this.split(group, room, topmost, forced);
         if (parts) {
           if (!parts[1]) return broken(i + 1, { ...next, group: parts[0] });
           const above = [...items.slice(0, i), { ...next, group: parts[0] }];
@@ -1266,7 +1283,7 @@ export class Paginator {
         }
       }
       if (!i) break;
-      if (kept(last) && !topmost) continue;
+      if ((kept(last) && !topmost) || (this.modern() && lone(items, i, fresh))) continue;
       const inTable = last.kind === "rows" && next?.kind === "rows" && !next.first;
       const ending = inTable ? { ...last, group: atBreak(last.group, "bottom") } : last;
       if (foot + (inTable ? atBreak(last.group, "bottom").height - last.group.height : 0) > height + SLACK) continue;
