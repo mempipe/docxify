@@ -933,6 +933,66 @@ test("a page break divides rows joined by a merged cell, between two or inside o
   assert.deepEqual(pages(over, 0, 15), [["m", "t0", "t1", "t2", "t3", "t4"], ["t5", "r1"]]);
 });
 
+test("where a row under a merged cell splits, the merged text ends with the cells that end in that row, as in Word", () => {
+  const spaced = numbered(4).map((text) => para(text.replace("r", "t"), { spacing: { ...PROPS.spacing, before_twips: 200 } }));
+  const pages = (merged: Block[], rows: (string | Block[])[], before = 1, compatibility_mode = 15) => {
+    const rowspan = rows.length;
+    const joined = table([[cell(merged, rowspan), cell(rows[0], 1, 1)], ...rows.slice(1).map((content) => [cell(content, 1, 1)])], 0, [30, 30]);
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    return layout([...many(before), joined], { settings }).map((page) => texts(page).filter((text) => text && !text.startsWith("p")));
+  };
+  for (const mode of [14, 15]) {
+    // Four lines are left, and two of the row's lines take 44 of their 48 points.
+    assert.deepEqual(pages(many(6, "m"), [spaced, "r1"], 1, mode)[0], ["m0", "m1", "m2", "t0", "t1"]);
+    // A merged cell that ends in the row goes on to the page's foot itself.
+    assert.deepEqual(pages(many(6, "m"), ["r0", spaced], 1, mode)[0], ["m0", "m1", "m2", "m3", "r0", "t0"]);
+  }
+  // The row splits even where nothing of a merged cell that starts in it fits.
+  assert.deepEqual(pages([para("aaaa bbbb cccc", { widow_control: true })], [many(3, "t"), "r1"], 4)[0], ["t0"]);
+  // In an older document a nested row at its start runs off the page.
+  const nested = table([["n0"]]);
+  nested.rows[0] = { ...nested.rows[0], cantSplit: true, cells: [cell(many(3, "n"))] };
+  assert.deepEqual(pages([nested, para("")], [many(3, "t"), "r1"], 4, 14)[0], ["n0", "n1", "n2", "t0"]);
+});
+
+test("a header cell merged into the rows below repeats them only in a document for the current Word", () => {
+  const pages = (merged: number, before: number, compatibility_mode: number) => {
+    const joined = table([[cell(many(merged, "m"), 3), cell("Head", 1, 1)], [cell("r1", 1, 1)], [cell("r2", 1, 1)], ["m", "r3"], ["m", "r4"], ["m", "r5"]], 1, [30, 30]);
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    return layout([...many(before), joined], { settings }).map((page) => texts(page).filter((text) => /^(Head|r|m\d)/.test(text)));
+  };
+  assert.deepEqual(pages(2, 0, 15), [["m0", "m1", "Head", "r1", "r2", "r3", "r4"], ["m0", "m1", "Head", "r1", "r2", "r5"]]);
+  // The repeated header has room for one line of the merged cell.
+  assert.deepEqual(pages(2, 0, 14), [["m0", "m1", "Head", "r1", "r2", "r3", "r4"], ["m0", "Head", "r5"]]);
+  // The rows below the header part from it at a page break.
+  assert.deepEqual(pages(2, 3, 15)[0], []);
+  assert.deepEqual(pages(2, 3, 14), [["m0", "m1", "Head", "r1"], ["m0", "Head", "r2", "r3", "r4", "r5"]]);
+  // The header is left off where the merged cell's text goes on.
+  assert.deepEqual(pages(3, 3, 14), [["m0", "m1", "Head", "r1"], ["m2", "r2", "r3", "r4", "r5"]]);
+});
+
+test("text that goes on from the page before starts at the top of its cell, however it is aligned, as in Word", () => {
+  for (const rowspan of [1, 2]) {
+    const aligned: Cell = { ...cell(many(6, "a"), rowspan), valign: "bottom" };
+    const rows = [[aligned, cell(many(9, "b"), 1, 1)], ...(rowspan > 1 ? [[cell("r", 1, 1)]] : [])];
+    const [, second] = layout([table(rows, 0, [30, 30])]);
+    assert.equal(lineAt(second, "a5")!.y, 0);
+  }
+});
+
+test("a merged cell's border at one page's top takes no room below the header on the next", () => {
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
+  const thick: Border = { style: "single", size_eighths: 48 };
+  const top = (content: string | Block[], rowspan: number, column: number): Cell => ({ ...cell(content, rowspan, column), breakBorders: { top: thick } });
+  const third = (rowspan: number) => {
+    const first = rowspan > 1 ? [top("m", rowspan, 0)] : [];
+    const rows = [["Head", "Head"], [...first, top(many(5, "t"), 1, 1)], ...["r1", "r2", "r3", "r4", "r5", "r6"].map((text) => [top(text, 1, 1)])];
+    const [, , page] = layout([table(rows, 1, [30, 30])], { settings });
+    return texts(page).filter((text) => text.startsWith("r")).map((text) => [text, lineAt(page, text)!.y]);
+  };
+  assert.deepEqual(third(7), third(1));
+});
+
 test("a table of header rows goes to the next page together, and only there splits one, in a document for the current Word", () => {
   const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
   const pages = (blocks: Block[]) => layout(blocks, { settings }).map((page) => texts(page).filter(Boolean));
