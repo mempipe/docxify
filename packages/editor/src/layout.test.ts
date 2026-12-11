@@ -969,6 +969,14 @@ test("a header cell merged into the rows below repeats them only in a document f
   assert.deepEqual(pages(2, 3, 14), [["m0", "m1", "Head", "r1"], ["m0", "Head", "r2", "r3", "r4", "r5"]]);
   // The header is left off where the merged cell's text goes on.
   assert.deepEqual(pages(3, 3, 14), [["m0", "m1", "Head", "r1"], ["m2", "r2", "r3", "r4", "r5"]]);
+  // The repeated text starts at the top of its cell, however the cell is aligned.
+  const repeated = (valign: Cell["valign"]) => {
+    const head = para("Head", { spacing: { ...PROPS.spacing, before_twips: 200 } });
+    const joined = table([[{ ...cell(many(2, "m"), 3), valign }, cell([head], 1, 1)], [cell("r1", 1, 1)], [cell("r2", 1, 1)], ["m", "r3"], ["m", "r4"], ["m", "r5"]], 1, [30, 30]);
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 14 };
+    return lineAt(layout([joined], { settings })[1], "m0")!.y;
+  };
+  assert.equal(repeated("bottom"), repeated("top"));
 });
 
 test("in an older document, the top border of a merged header cell takes no room where the cell goes on below the repeated header", () => {
@@ -1003,6 +1011,10 @@ test("a page break in rows joined by a merged cell leaves room only for the foot
   assert.deepEqual(pages(6), [5, 2, 1]);
   assert.deepEqual(pages(0), pages(1));
   assert.ok(pages(0)[0] < 5);
+  // A row that fits only without its footnote splits.
+  const late = [...numbered(3).map((text) => para(text)), para("", {}, { inlines: [{ kind: "text", text: "r3", style, source: { at: 0, atom: false }, note: "footnote:1" }] })];
+  const split = layout([para("p0"), table([[cell(late)]])], { notes }).map((page) => texts(page).filter((text) => /^[pr]\d/.test(text)));
+  assert.deepEqual(split[0], ["p0", "r0", "r1", "r2"]);
 });
 
 test("a page break inside a merged cell gives it the borders of its middle rows, not those it starts and ends with", () => {

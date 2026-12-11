@@ -1195,7 +1195,9 @@ export class Paginator {
     const head = clipped(group, group.header, group.header);
     return measured({ ...head, cells: head.cells.map((c, i) => {
       const { row, rows, stack } = group.cells[i];
-      return row + rows > group.header ? { ...c, stack: this.cut(stack, across(head, c), {})[0] } : c;
+      if (row + rows <= group.header) return c;
+      const part = this.cut(stack, across(head, c), {})[0];
+      return { ...c, stack: part, valign: part === stack ? c.valign : ("top" as const) };
     }) });
   }
 
@@ -1224,13 +1226,14 @@ export class Paginator {
     const fits = ([head]: [Group, Group | null]) => head.height <= spare(head.notes) + SLACK;
     let high = spare([]);
     const most = this.split(group, high, how);
-    if (!most || !group.notes.length || fits(most)) return most;
-    // The more rows stay, the more room their notes take, so the break is where both just fit.
+    if (!group.notes.length || (most && fits(most))) return most;
+    // The more rows stay, the more room their notes take, so the break is where both just fit. Where
+    // nothing is divided, the group fits whole or nothing of it does.
     let best: [Group, Group | null] | null = null;
     for (let low = 0; high - low > 0.5; ) {
       const middle = (low + high) / 2;
       const parts = this.split(group, middle, how);
-      if (parts && !fits(parts)) high = middle;
+      if (parts ? !fits(parts) : group.height <= middle + SLACK) high = middle;
       else {
         low = middle;
         best = parts ?? best;
