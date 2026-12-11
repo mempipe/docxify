@@ -86,11 +86,11 @@ The engine now reports the document's `compatibility_mode`, with 12 for none. It
 
 ### D6 — What stays different from Word
 
-Proposed: awaiting operator approval.
+The operator moved these to their own issues on 2026-12-11.
 
-- **How waves and bevels look.** Waves and slanted strokes are drawn straight, and bevels are drawn flat. They take Word's room.
-- **Corners.** Word joins the lines of two borders at a corner. The editor lets them cross, as it already did for double borders.
-- **A merged cell whose parts state different margins or borders.** The editor knows only the first part's margins and top border, and the last part's bottom border. Word does not write such files itself.
+- **How waves and bevels look.** Waves and slanted strokes are drawn straight, and bevels are drawn flat. They take Word's room. [#90](https://github.com/mempipe/docxify/issues/90)
+- **Corners.** Word joins the lines of two borders at a corner. The editor lets them cross, as it already did for double borders. [#91](https://github.com/mempipe/docxify/issues/91)
+- **A merged cell whose parts state different margins or borders.** The editor knows only the first part's margins and top border, and the last part's bottom border. Word does not write such files itself. [#92](https://github.com/mempipe/docxify/issues/92)
 
 ## How Word was measured
 
