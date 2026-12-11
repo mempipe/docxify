@@ -1246,6 +1246,18 @@ fn table_cell_margins() -> Fixture {
             r#"<w:tcMar><w:left w:w="0" w:type="nil"/></w:tcMar>"#,
         ),
         table("NilStyle", Some("NilStyle"), "", ""),
+        table(
+            "NoWidthCell",
+            Some("Based"),
+            "",
+            r#"<w:tcMar><w:left w:type="nil"/></w:tcMar>"#,
+        ),
+        table(
+            "AutoTable",
+            Some("Based"),
+            r#"<w:tblCellMar><w:left w:w="0" w:type="auto"/></w:tblCellMar>"#,
+            "",
+        ),
     ]
     .concat();
     Fixture::new(format!("{body}{SECT}"))

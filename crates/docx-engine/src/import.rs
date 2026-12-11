@@ -1230,7 +1230,7 @@ fn cell_props(tc_pr: X) -> CellProps {
             .unwrap_or_default(),
         shading: shading(tc_pr),
         margins: child(tc_pr, W, "tcMar")
-            .map(|m| edges(m, twips))
+            .map(|m| edges(m, cell_margin))
             .unwrap_or_default(),
         vertical_align: w_val(tc_pr, "vAlign").map(str::to_string),
     }
@@ -1265,12 +1265,20 @@ fn twips(el: X) -> Option<i32> {
     }
 }
 
-/// Word reads a `nil` edge as zero here, but as unstated in a cell's own `w:tcMar`.
+/// A margin edge in `w:tblCellMar`. Word reads any type but twips as zero there.
 fn table_margin(el: X) -> Option<i32> {
     match w_attr(el, "type") {
-        Some("nil") => Some(0),
-        _ => twips(el),
+        None | Some("dxa") => cell_margin(el),
+        _ => Some(0),
     }
+}
+
+/// A margin edge in `w:tcMar`. Word reads one that states no width as zero, whatever its type.
+fn cell_margin(el: X) -> Option<i32> {
+    if w_attr(el, "w").is_none() {
+        return Some(0);
+    }
+    twips(el)
 }
 
 /// A fill colour as stated, `auto` included, so a layer can clear one.

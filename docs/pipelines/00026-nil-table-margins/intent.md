@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Honor nil table-level cell margins as zero
@@ -12,8 +12,9 @@ The operator asked to start work on #83 on 2026-12-11. This records that request
 
 ## Proposed outcome
 
-- A nil edge in table-level margins resolves to zero instead of inheriting that edge.
-- A nil edge in a cell's own margins still inherits, and other width readers are unaffected.
+- In table-level margins, an edge that is nil, or that otherwise states no width in twips, resolves to zero as in Word instead of inheriting.
+- In a cell's own margins, an edge that states no `w:w` resolves to zero as in Word. A nil edge that states one still inherits.
+- Other width readers are unaffected.
 - Regression coverage distinguishes the table and cell cases, and the rendered output is checked against Word.
 - The stored DOCX formatting is unchanged when a document is opened and rendered.
 
