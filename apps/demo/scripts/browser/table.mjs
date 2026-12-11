@@ -110,7 +110,7 @@ export async function run(mode, a, b, fixture) {
   // As in Word, the empty paragraph after the nested table takes no room, so its row is one line tall.
   const nested = await a.ev(`nested()`);
   check(`${mode} opened: the cell holding a nested table is as tall as that table's cell`,
-    nested.heights.length === 2 && nested.heights[0] === nested.heights[1] && nested.inner === nested.last, nested);
+    nested.heights.length === 2 && Math.abs(nested.heights[0] - nested.heights[1]) < 0.01 && nested.inner === nested.last, nested);
   // That paragraph's line lies over the line below the table, and a click to the right of the line below still lands in it.
   const [cx, cy] = await a.ev(`(() => { const r = [...document.querySelectorAll(".pages .line")].find((l) => l.textContent.includes("After the table.")).querySelector("span:last-child").getBoundingClientRect(); return [r.right + 150, r.top + r.height / 2]; })()`);
   for (const type of ["mousePressed", "mouseReleased"]) await a.send("Input.dispatchMouseEvent", { type, x: cx, y: cy, button: "left", clickCount: 1 });

@@ -9,7 +9,7 @@ import type { Image, Paragraph, Revision, TextStyle } from "./blocks.ts";
 import type { Line, Piece } from "./lines.ts";
 import { type Balloon, BALLOON_INSET, MARKUP_WIDTH, MOVE_COLOR, NO_MARKUP, REPLY_HEIGHT } from "./markup.ts";
 import { cssFont, type Measurer } from "./measure.ts";
-import type { Fragment, Page } from "./paginate.ts";
+import { borderLine, type Fragment, type Page } from "./paginate.ts";
 import type { Border, NodeId } from "./types.ts";
 
 /** A rectangle on a page, in points. Someone else's selection or caret has their colour. */
@@ -387,9 +387,9 @@ export class Painter {
     if (f.readOnly) out[0].classList.add("read-only");
     // Word centres a border on the cell's edge.
     const edge = (side: "top" | "bottom" | "left" | "right", border: Border | undefined) => {
-      if (!border || border.style === "nil" || border.style === "none") return;
+      const size = borderLine(border);
+      if (!border || !size) return;
       const style = BORDER[border.style] ?? "solid";
-      const size = Math.max(0.25, border.size_eighths / 8);
       const color = hex(border.color, "#000");
       const horizontal = side === "top" || side === "bottom";
       const at = side === "top" ? f.y : side === "bottom" ? f.y + f.height : side === "left" ? f.x : f.x + f.width;

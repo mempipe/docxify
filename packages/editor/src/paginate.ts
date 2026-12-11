@@ -76,6 +76,10 @@ interface Placed {
 /** Rows a page break cannot separate: one row, or rows joined by vertically merged cells. */
 interface Group {
   heights: number[];
+  /** The room borders take above each row, then below the last. `height` leaves out the first, which the row before shares. */
+  bands: number[];
+  /** The room in each row's height above and below its cells' content. */
+  pads: { above: number; below: number }[];
   cells: { cell: Cell; row: number; rows: number; x: number; width: number; stack: Stacked }[];
   height: number;
   header: boolean;
@@ -200,6 +204,27 @@ function floatsOf(p: Paragraph): Float[] {
   if (!floats) floating.set(p.key, (floats = p.inlines.flatMap((i) => (i.kind === "float" ? [i.float] : []))));
   return floats;
 }
+
+/** How wide one line of a border is, in points. None for a border that draws nothing. */
+export const borderLine = (border: Border | undefined) =>
+  !border || border.style === "nil" || border.style === "none" ? 0 : Math.max(0.25, border.size_eighths / 8);
+
+/** A border's whole width. Word draws a double border as a line, a gap and a line, each the stated width. */
+const borderWidth = (border: Border | undefined) => borderLine(border) * (border?.style === "double" ? 3 : 1);
+
+/**
+ * Where a cell's content starts from its left edge, and how much narrower than
+ * the cell it is. Word compares the two margins together with the borders'
+ * halves inside the cell together, so an uneven cell's content can reach its
+ * right border.
+ */
+function insets({ margins, borders }: Cell) {
+  const left = borderWidth(borders.left) / 2;
+  const right = borderWidth(borders.right) / 2;
+  return { left: Math.max(margins.left, left), both: Math.max(margins.left + margins.right, left + right) };
+}
+
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
 const shift = (fragment: Fragment, x: number, y: number): Fragment => ({ ...fragment, x: fragment.x + x, y: fragment.y + y });
 
@@ -798,23 +823,31 @@ export class Paginator {
     const headers = groups.slice(0, Math.max(0, groups.findIndex((g) => !g.header)));
     /** Nothing but repeated header rows is in the column yet, so a row too tall for it goes in anyway. */
     let fresh = this.top !== null;
+    /** The next rows start the table or its part in a new column, so they need room for the border above them. */
+    let first = true;
+    const put = (group: Group) => {
+      if (first) this.y += group.bands[0];
+      first = false;
+      this.putGroup(group);
+    };
     const nextColumn = (g: number) => {
       this.nextColumn("soft");
-      if (g >= headers.length) for (const header of headers) this.putGroup(header);
+      first = true;
+      if (g >= headers.length) for (const header of headers) put(header);
       fresh = true;
     };
     for (let g = 0; g < groups.length; g++) {
       let group = groups[g];
       for (;;) {
-        const room = this.bottom() - this.y - this.noteGrowth(group.notes);
+        const room = this.bottom() - this.y - (first ? group.bands[0] : 0) - this.noteGrowth(group.notes);
         const parts = group.height > room + SLACK && group.splittable ? this.split(group, room) : null;
         if (group.height <= room + SLACK || (fresh && !parts)) {
-          this.putGroup(group);
+          put(group);
           fresh = false;
           break;
         }
         if (parts) {
-          this.putGroup(parts[0]);
+          put(parts[0]);
           group = parts[1];
         } else if (g === 0) {
           const back = this.keepChain();
@@ -856,24 +889,50 @@ export class Paginator {
         const x = left + at(column);
         const cellWidth = at(column + cell.span) - at(column);
         const spanned = Math.max(1, cell.rowspan);
-        const stack = this.stack(cell.blocks, story, cellWidth - cell.margins.left - cell.margins.right, fields, true);
+        const stack = this.stack(cell.blocks, story, cellWidth - insets(cell).both, fields, true);
         return { cell, row: r, rows: spanned, x, width: cellWidth, stack };
       });
     });
-    const need = (c: Group["cells"][number]) => c.stack.height + c.cell.margins.top + c.cell.margins.bottom;
+    // The border between two rows takes room of its own, as wide as the widest there.
+    const bands = Array.from({ length: rows.length + 1 }, () => 0);
+    for (const c of rows.flat()) {
+      const end = Math.min(c.row + c.rows, rows.length);
+      bands[c.row] = Math.max(bands[c.row], borderWidth(c.cell.borders.top));
+      bands[end] = Math.max(bands[end], borderWidth(c.cell.borders.bottom));
+    }
+    // Word gives all of a row's cells one top and one bottom margin. The top is the most that any one cell's border and
+    // margin take together. The bottom is found the same way, less the row's widest border, which is in the band below.
+    // A cell merged down has its margins in each row it covers.
+    const pads = rows.map(() => ({ above: 0, below: 0 }));
+    const feet = rows.map(() => 0);
+    for (const { cell, row, rows: spanned } of rows.flat()) {
+      const last = Math.min(row + spanned, rows.length) - 1;
+      for (let r = row; r <= last; r++) {
+        const foot = r === last ? borderWidth(cell.borders.bottom) : 0;
+        pads[r].above = Math.max(pads[r].above, (r === row ? borderWidth(cell.borders.top) : 0) + cell.margins.top);
+        pads[r].below = Math.max(pads[r].below, foot + cell.margins.bottom);
+        feet[r] = Math.max(feet[r], foot);
+      }
+    }
+    for (const [r, pad] of pads.entries()) {
+      pad.above = Math.max(0, pad.above - bands[r]);
+      pad.below -= feet[r];
+    }
     const heights = rows.map((cells, r) => {
-      const natural = Math.max(0, ...cells.filter((c) => c.rows === 1).map(need));
+      const { above, below } = pads[r];
       const rule = table.rows[r].height;
-      if (rule?.rule === "exact") return rule.value;
-      return Math.max(natural, rule?.value ?? 0);
+      // Word counts the border above a row and its top margin in its exact height, but no border or margin in its minimum.
+      if (rule?.rule === "exact") return Math.max(above, rule.value - bands[r]) + below;
+      const content = Math.max(0, ...cells.filter((c) => c.rows === 1).map((c) => c.stack.height));
+      return above + Math.max(content, rule?.value ?? 0) + below;
     });
     // A merged cell taller than the rows it spans makes the last of them taller.
     for (const cells of rows) {
       for (const c of cells) {
         if (c.rows === 1) continue;
         const last = Math.min(c.row + c.rows, rows.length) - 1;
-        const have = heights.slice(c.row, last + 1).reduce((a, b) => a + b, 0);
-        if (need(c) > have && table.rows[last].height?.rule !== "exact") heights[last] += need(c) - have;
+        const have = sum(heights.slice(c.row, last + 1)) + sum(bands.slice(c.row + 1, last + 1)) - pads[c.row].above - pads[last].below;
+        if (c.stack.height > have && table.rows[last].height?.rule !== "exact") heights[last] += c.stack.height - have;
       }
     }
 
@@ -883,10 +942,13 @@ export class Paginator {
       for (let k = r; k <= end; k++) for (const c of rows[k]) end = Math.min(rows.length - 1, Math.max(end, k + c.rows - 1));
       const cells = rows.slice(r, end + 1).flat().map((c) => ({ ...c, row: c.row - r }));
       const groupHeights = heights.slice(r, end + 1);
+      const groupBands = bands.slice(r, end + 2);
       groups.push({
         heights: groupHeights,
+        bands: groupBands,
+        pads: pads.slice(r, end + 1),
         cells,
-        height: groupHeights.reduce((a, b) => a + b, 0),
+        height: sum(groupHeights) + sum(groupBands.slice(1)),
         header: table.rows[r].header,
         splittable: end === r && !table.rows[r].cantSplit && table.rows[r].height?.rule !== "exact",
         notes: cells.flatMap((c) => c.stack.notes),
@@ -898,10 +960,11 @@ export class Paginator {
 
   /** Divides a row so its first part fits in `room`, cutting each cell below a line. */
   private split(group: Group, room: number): [Group, Group] | null {
+    const { above, below } = group.pads[0];
+    const fit = room - group.bands[1] - above - below;
     const heads: Group["cells"] = [];
     const tails: Group["cells"] = [];
     for (const c of group.cells) {
-      const fit = room - c.cell.margins.top - c.cell.margins.bottom;
       const cut = Math.max(0, ...c.stack.breaks.filter((b) => b <= fit + SLACK));
       const [head, tail] = cutStack(c.stack, cut);
       heads.push({ ...c, stack: head });
@@ -909,26 +972,33 @@ export class Paginator {
     }
     if (!heads.some((c) => c.stack.fragments.length) || !tails.some((c) => c.stack.fragments.length)) return null;
     const part = (cells: Group["cells"]): Group => {
-      const height = Math.max(...cells.map((c) => c.stack.height + c.cell.margins.top + c.cell.margins.bottom));
-      return { ...group, cells, heights: [height], height, notes: cells.flatMap((c) => c.stack.notes) };
+      const height = above + Math.max(...cells.map((c) => c.stack.height)) + below;
+      return { ...group, cells, heights: [height], height: height + group.bands[1], notes: cells.flatMap((c) => c.stack.notes) };
     };
     return [part(heads), part(tails)];
   }
 
-  /** A group's cells, borders and content at `x` and `y`, and the floats anchored in its cells. */
+  /** A group's cells, borders and content at `x`, its first row starting at `y` below the border above it, and the floats anchored in its cells. */
   private emit(group: Group, x: number, y: number): { fragments: Fragment[]; floats: Placed[] } {
     const fragments: Fragment[] = [];
     const floats: Placed[] = [];
-    const offsets = [0];
-    for (const h of group.heights) offsets.push(offsets.at(-1)! + h);
+    const { heights, bands, pads } = group;
+    const tops = [y];
+    for (const [i, h] of heights.entries()) tops.push(tops[i] + h + bands[i + 1]);
     for (const c of group.cells) {
-      const top = y + offsets[c.row];
-      const height = offsets[Math.min(c.row + c.rows, group.heights.length)] - offsets[c.row];
-      const { margins, valign, borders, shading, readOnly } = c.cell;
-      fragments.push({ kind: "cell", x: x + c.x, y: top, width: c.width, height, borders, shading, readOnly });
-      const free = Math.max(0, height - margins.top - margins.bottom - c.stack.height);
-      const contentX = x + c.x + margins.left;
-      const contentY = top + margins.top + (valign === "center" ? free / 2 : valign === "bottom" ? free : 0);
+      const end = Math.min(c.row + c.rows, heights.length);
+      const top = tops[c.row];
+      const height = tops[end] - bands[end] - top;
+      const { valign, borders, shading, readOnly } = c.cell;
+      const { above } = pads[c.row];
+      const { below } = pads[end - 1];
+      // A cell's edge is the middle of its own border. Word draws a border thinner than its band at the band's top.
+      const edge = top - bands[c.row] + borderWidth(borders.top) / 2;
+      const foot = top + height + borderWidth(borders.bottom) / 2;
+      fragments.push({ kind: "cell", x: x + c.x, y: edge, width: c.width, height: foot - edge, borders, shading, readOnly });
+      const free = Math.max(0, height - above - below - c.stack.height);
+      const contentX = x + c.x + insets(c.cell).left;
+      const contentY = top + above + (valign === "center" ? free / 2 : valign === "bottom" ? free : 0);
       for (const fragment of c.stack.fragments) fragments.push(shift(fragment, contentX, contentY));
       for (const f of c.stack.floats) floats.push({ ...f, x: contentX + f.x, y: contentY + f.y });
     }
@@ -956,14 +1026,17 @@ export class Paginator {
           out.breaks.push(y);
         }
       } else {
-        for (const group of this.groups(block, story, width, fields)) {
+        for (const [g, group] of this.groups(block, story, width, fields).entries()) {
+          if (g === 0) y += group.bands[0];
+          // A break between two rows comes above the border there, which holds the next row's edge.
+          else out.breaks.push(y - group.bands[0]);
           const { fragments, floats } = this.emit(group, 0, y);
           out.fragments.push(...fragments);
           out.floats.push(...floats);
           out.notes.push(...group.notes);
           y += group.height;
-          out.breaks.push(y);
         }
+        out.breaks.push(y);
       }
       previous = block;
     }
