@@ -781,6 +781,15 @@ test("a row below a repeated header has the room of the border between them in a
   // A row that is not split otherwise has the room it has below the row before it.
   const whole = [[{ ...cell("Head"), ownBorders: { bottom: single(3) } }], ...numbered(6).map((text) => [{ ...cell(text), ownBorders: { top: single(1) } }])];
   assert.deepEqual([gap(whole, 14), gap(whole, 15)], [3, 1]);
+  // Rows a merged cell holds together meet the header at the first of them.
+  const bordered = (text: string, top: number, rowspan = 1, column = 0): Cell => ({ ...cell(text, rowspan, column), ownBorders: { top: single(top) } });
+  const merged = [
+    [{ ...cell("Head"), ownBorders: { bottom: single(1) } }],
+    [cell(many(3, "a"))],
+    [bordered("m", 1, 2), bordered("b", 1, 1, 1)],
+    [bordered("c", 6, 1, 1)],
+  ];
+  assert.deepEqual([gap(merged, 14), gap(merged, 15)], [1, 1]);
 });
 
 test("a header row of a table in a cell goes to the next page with the first row below it, in a document for the current Word", () => {
@@ -836,6 +845,48 @@ test("a header row taller than the room left goes to the next page whole in a do
     return layout([...many(3), rows], { settings }).map(texts);
   };
   for (const mode of [14, 15]) assert.deepEqual(pages(mode), [["p0", "p1", "p2"], ["h0", "h1", "h2", "h3", "r0"]]);
+  // It stays whole where every row of the table is a header too.
+  rows.rows[1].header = true;
+  assert.deepEqual(pages(14), [["p0", "p1", "p2"], ["h0", "h1", "h2", "h3", "r0"]]);
+});
+
+test("header rows taller than a page are not repeated in a document for an older Word", () => {
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 14 };
+  const pages = (lines: number) => layout([table([[cell(many(lines, "h"))], ["Head"], ...numbered(5).map((text) => [text])], 2)], { settings }).map(texts);
+  // A page holds five lines.
+  assert.deepEqual(pages(3)[1], ["h0", "h1", "h2", "Head", "r1"]);
+  assert.deepEqual(pages(5), [["h0", "h1", "h2", "h3", "h4"], ["Head", "r0", "r1", "r2", "r3"], ["r4"]]);
+});
+
+test("a row with a minimum height that neither fits nor splits below a repeated header runs off the page in a document for an older Word", () => {
+  const pages = (compatibility_mode: number) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    const rows = table([["Head"], ["r0"], [cell(many(6, "t"))], ["r1"]], 1);
+    rows.rows[2].height = { rule: "at_least", value: 55 };
+    return layout([rows], { settings }).map(texts);
+  };
+  assert.deepEqual(pages(14), [["Head", "r0"], ["Head", "t0", "t1", "t2", "t3", "t4", "t5"], ["Head", "r1"]]);
+  assert.deepEqual(pages(15), [["Head", "r0"], ["t0", "t1", "t2", "t3", "t4"], ["t5"], ["Head", "r1"]]);
+});
+
+test("a nested row with room for its text but not its height ends at the page's foot, and what follows goes to the next page, as in Word", () => {
+  const pages = (value: number, before: number, compatibility_mode: number, rule: "at_least" | "exact" = "at_least") => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    const inner = table([["r0"], ["r1"]]);
+    inner.rows[0].height = { rule, value };
+    return layout([...many(before), table([[cell([inner, para("z")])]])], { settings });
+  };
+  // At the top of a page, the row is taller than the page.
+  for (const mode of [14, 15]) {
+    for (const rule of ["at_least", "exact"] as const) {
+      const tall = pages(80, 0, mode, rule);
+      assert.deepEqual(tall.map(texts), [["r0"], ["r1", "z"]]);
+      assert.equal(boxes(tall[0])[0][3], 60);
+    }
+  }
+  // Lower down, an older Word does it for the first row in a cell. A page holds 60, and 24 of it is left.
+  assert.deepEqual(pages(30, 3, 14).map(texts), [["p0", "p1", "p2", "r0"], ["r1", "z"]]);
+  assert.deepEqual(pages(30, 3, 15).map(texts), [["p0", "p1", "p2"], ["r0", "r1", "z"]]);
 });
 
 test("a repeated header is left off a page where the row can neither fit nor start below it, in a document for the current Word", () => {

@@ -328,9 +328,21 @@ function underHeader(header: Group, group: Group): [Group, Group] {
 
 /** A row with the room below a repeated header that Word gave it before Word 2013: the wider of the borders the two state. */
 function meeting(header: Group, group: Group): Group {
-  const cells = group.cells.map((c) => ({ ...c, clear: { ...c.clear, top: c.cell.ownBorders.top } }));
-  const borders = [...header.cells.filter((c) => c.row + c.rows === header.rules.length).map((c) => c.clear.bottom), ...cells.map((c) => c.clear.top)];
+  const cells = group.cells.map((c) => (c.row === 0 ? { ...c, clear: { ...c.clear, top: c.cell.ownBorders.top } } : c));
+  const borders = [
+    ...header.cells.filter((c) => c.row + c.rows === header.rules.length).map((c) => c.clear.bottom),
+    ...cells.filter((c) => c.row === 0).map((c) => c.clear.top),
+  ];
   return measured({ ...group, cells, bands: group.bands.with(0, Math.max(...borders.map(borderWidth))) });
+}
+
+/** A row above a page break, with its stated height cut to the `room` its page has for it. */
+function shortened(group: Group, room: number): Group {
+  const upper = atBreak(group, "bottom");
+  const [rule, ...others] = upper.rules;
+  if (!rule || others.length) return upper;
+  const fit = Math.max(0, room - upper.bands[1] - upper.pads[0].above - upper.pads[0].below);
+  return measured({ ...upper, rules: [{ ...rule, value: Math.min(rule.value, fit) }] });
 }
 
 const shift = (fragment: Fragment, x: number, y: number): Fragment => ({ ...fragment, x: fragment.x + x, y: fragment.y + y });
@@ -955,11 +967,14 @@ export class Paginator {
       const head = headers.at(-1)!;
       const [header, below] = underHeader(head, this.modern() ? group : meeting(head, group));
       const above = [...headers.slice(0, -1), header];
-      // Word 2013 and later leave the header off where the row can neither fit nor start below it.
-      const room = this.bottom() - this.y - above[0].bands[0] - sum(above.map((h) => h.height)) - this.noteGrowth([...above, below].flatMap((h) => h.notes));
-      if (this.modern() && group.rules.length === 1 && closed(g, below) > room + SLACK && !this.split(below, room)) return atBreak(group, "top");
+      const left = this.bottom() - this.y - above[0].bands[0] - sum(above.map((h) => h.height));
+      const room = left - this.noteGrowth([...above, below].flatMap((h) => h.notes));
+      const stuck = group.rules.length === 1 && closed(g, below) > room + SLACK && !this.split(below, room);
+      // Word 2013 and later leave the header off where the row can neither fit nor start below it. Before, Word left
+      // off only a header taller than the page, and let such a row run off the page.
+      if (this.modern() ? stuck : left < -SLACK) return atBreak(group, "top");
       for (const header of above) hold(header);
-      return below;
+      return stuck ? { ...below, cantSplit: true } : below;
     };
     for (let g = 0; g < groups.length; g++) {
       let group = groups[g];
@@ -1071,7 +1086,7 @@ export class Paginator {
         header: held[0].header,
         splittable: held.length === 1 && held[0].height?.rule !== "exact",
         // Before Word 2013, Word did not split a header row.
-        cantSplit: held[0].cantSplit || (!this.modern() && r < body),
+        cantSplit: held[0].cantSplit || (!this.modern() && (body < 0 || r < body)),
         least: held[0].height?.rule === "at_least" ? held[0].height.value : 0,
       }));
       r = end + 1;
@@ -1197,6 +1212,12 @@ export class Paginator {
     const { items, feet, width, after } = stack;
     const kept = (item?: Item) => item?.kind === "rows" && item.keep;
     const body = items.findIndex((item) => !kept(item));
+    /** The content with a break above item `i`, and the item before it as `last`. */
+    const broken = (i: number, last: Item): [Stacked, Stacked] => {
+      const [next, ...others] = items.slice(i);
+      const below = last.kind === "rows" && next?.kind === "rows" && !next.first ? [{ ...next, group: atBreak(next.group, "top"), first: true }, ...others] : items.slice(i);
+      return [this.stacked([...items.slice(0, i - 1), last], width, 0), this.stacked(below, width, after)];
+    };
     for (let i = items.length; i >= 0; i--) {
       const last = items[i - 1];
       const next = items.at(i);
@@ -1206,7 +1227,7 @@ export class Paginator {
       const topmost = fresh && i <= body;
       if (next?.kind === "rows" && (topmost || !next.keep)) {
         const room = height - foot - next.gap - (next.first ? next.group.bands[0] : 0);
-        // Before Word 2013, the first row in a cell could split whatever its minimum height.
+        // Before Word 2013, the minimum height of the first row in a cell did not count.
         const group = i || this.modern() ? next.group : { ...next.group, least: 0 };
         const parts = room > 0 && this.split(group, room, topmost, forced);
         if (parts) {
@@ -1214,15 +1235,17 @@ export class Paginator {
           const below = [{ ...next, gap: 0, group: parts[1], first: true }, ...items.slice(i + 1)];
           return [this.stacked(above, width, 0), this.stacked(below, width, after)];
         }
+        // A row with room for its text but not its height ends at the page's foot. Word does this to a row at a page's top,
+        // and before Word 2013 to the first row in a cell wherever it is.
+        const short = shortened(next.group, room);
+        if (room > 0 && (topmost || (!i && !this.modern())) && short.height <= room + SLACK) return broken(i + 1, { ...next, group: short });
       }
       if (!i) break;
       if (kept(last) && !topmost) continue;
       const inTable = last.kind === "rows" && next?.kind === "rows" && !next.first;
       const ending = inTable ? { ...last, group: atBreak(last.group, "bottom") } : last;
       if (foot + (inTable ? atBreak(last.group, "bottom").height - last.group.height : 0) > height + SLACK) continue;
-      const rest = items.slice(i);
-      if (inTable) rest[0] = { ...next, group: atBreak(next.group, "top"), first: true };
-      return [this.stacked([...items.slice(0, i - 1), ending], width, 0), this.stacked(rest, width, after)];
+      return broken(i, ending);
     }
     return [this.stacked([], width, 0), stack];
   }
