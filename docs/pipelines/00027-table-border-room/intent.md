@@ -15,6 +15,7 @@ The operator asked to start work on #85 on 2026-12-11. This records that request
 - How a border's width combines with a cell's margin is measured in Word, for zero and nonzero margins.
 - Text in a cell with thick borders and zero margins starts where Word starts it, on all four sides.
 - A fixture covers it, and its text positions are compared with Word's.
+- A table sits where Word puts it across the page, in documents marked for the current Word and in others (#54). The operator added this on 2026-12-11.
 
 ## Affected users and systems
 
@@ -23,7 +24,7 @@ People reading and editing documents with bordered tables. The editor's table la
 ## Constraints
 
 - Keep the stored document's formatting unchanged by opening or drawing it.
-- Do not change where a table is placed across the page (#54) or its automatic column sizing (#55).
+- Do not change a table's automatic column sizing (#55).
 
 ## Open questions
 

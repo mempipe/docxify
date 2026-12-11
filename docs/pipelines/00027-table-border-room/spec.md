@@ -65,11 +65,29 @@ An exact row height does not change at a break. It still counts the border the r
 
 The engine reports these borders as `break_borders`. The layout holds back each row until it knows whether the next one follows on the same page.
 
-### D5 — What stays different from Word
+### D5 — A table sits where Word puts it, by the document's compatibility mode
+
+The operator moved [#54](https://github.com/mempipe/docxify/issues/54) into this pipeline on 2026-12-11.
+
+ECMA-376 says that a table's indent goes before its leading edge. It does not say where the table's border or text then lies. Word changed that in Word 2013. A document asks for the new layout with a `compatibilityMode` of 15 or more. Word lays out a document marked 14, 12 or 11 the same way as one with no mark.
+
+| Alignment | Marked 15 | Older, or not marked |
+| --- | --- | --- |
+| Left | Right by half the first row's left border, from the indent | The first row's text starts at the indent. The table moves left by its first cell's left margin, or half its left border if that is larger |
+| Left, with no indent stated | The same, from the column's edge | Not moved |
+| Centre | Not moved | Not moved |
+| Right | Left by half the first row's right border | Each row moves right by its own first cell's left margin |
+
+Word ignores the indent of a centred or right-aligned table.
+
+A table inside a cell moves as in a document marked 15 when it is left-aligned, whatever the mode. When it is right-aligned in an older document, it is not moved.
+
+The engine now reports the document's `compatibility_mode`, with 12 for none. It reports a table's indent only when the table or its style states one.
+
+### D6 — What stays different from Word
 
 Proposed: awaiting operator approval.
 
-- **Where the table sits.** In a document marked for the current Word, Word moves the table right by half of its first row's left border. In others it moves the table left until the text meets the margin. Both depend on the compatibility mode, which is #54's subject. A nested table's thick left border therefore still overlaps the outer cell's.
 - **How waves and bevels look.** Waves and slanted strokes are drawn straight, and bevels are drawn flat. They take Word's room.
 - **Corners.** Word joins the lines of two borders at a corner. The editor lets them cross, as it already did for double borders.
 - **A merged cell whose parts state different margins or borders.** The editor knows only the first part's margins and top border, and the last part's bottom border. Word does not write such files itself.
@@ -86,11 +104,14 @@ The probes varied:
 - borders that only one of two cells states, or that each states differently, on each side;
 - exact and minimum row heights, with text at the top, centre and bottom;
 - merged cells, nested tables, a repeated header row, and a row split across pages;
+- the place across the page of 77 tables, inside cells and not, with different indents, alignments, margins and borders. 22 of them were measured with no mark and with modes 11, 12, 14 and 15, 35 with no mark, 14 and 15, and 20 with no mark and 15;
 - page breaks in 38 tables whose outside, inside, style and own borders differ, with and without a repeated header.
 
 The even-margin and uneven-row probes were repeated in a document not marked for the current Word, and the first also in mode 14. The room was the same. The uneven sides, page breaks and nested tables were measured in mode 15 only.
 
 `fixtures/generated/table-border-room.docx` holds the representative cases. The `table_border_room` browser check compares each line with Word's print of it, to within half a point, and checks the lines of two border styles and the borders at each page break.
+
+`table-position.docx` and `table-position-unmarked.docx` hold the same tables, marked 15 and not marked. The `table_position` check compares where each cell's text starts with Word's print, to within half a point.
 
 | Fixture | Furthest line from Word's height on the page, before | After |
 | --- | --- | --- |

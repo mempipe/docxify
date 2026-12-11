@@ -300,7 +300,7 @@ function layout(body: Block[], more: Partial<LayoutInput> = {}): Page[] {
     parts: new Map(),
     notes: new Map(),
     comments: new Map(),
-    settings: { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false },
+    settings: { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 12 },
     ...more,
   });
 }
@@ -381,7 +381,6 @@ function table(rows: (string | Cell)[][], header = 0, grid = [60]): Table {
     kind: "table",
     key: {},
     grid,
-    indent: 0,
     alignment: "left",
     rows: rows.map((cells, i) => ({
       header: i < header,
@@ -654,6 +653,38 @@ test("a row below a repeated header keeps its room, and the header draws its own
   assert.deepEqual(pages.map(texts), [["Head", "r0", "r1", "r2"], ["Head", "r3", "r4", "r5"]]);
   assert.deepEqual(pages.map((page) => rules(page)[0]), [[0, 4], [0, 2]]);
   assert.deepEqual(pages.map((page) => lineAt(page, page === pages[0] ? "r0" : "r3")!.y), [16, 13]);
+});
+
+test("a table sits where Word puts it, by its alignment, its first row and the document's compatibility mode", () => {
+  const margins = (left: number) => ({ top: 0, left, bottom: 0, right: 0 });
+  // Two rows, in a column 60 wide. Their first cells have margins of 2 and 4, and only the first row has wide borders.
+  const held = (over: Partial<Table>) => ({
+    ...table([
+      [{ ...cell("a"), margins: margins(2), borders: { left: single(6) } }, { ...cell("b", 1, 1), borders: { right: single(8) } }],
+      [{ ...cell("c"), margins: margins(4) }, cell("d", 1, 1)],
+    ], 0, [12, 12]),
+    ...over,
+  });
+  const edges = (over: Partial<Table>, compatibility_mode: number) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    const boxed = boxes(layout([held(over)], { settings })[0]);
+    return [boxed[0][0], boxed[2][0]];
+  };
+  for (const [over, older, current] of [
+    [{}, [0, 0], [3, 3]],
+    [{ indent: 0 }, [-3, -3], [3, 3]],
+    [{ indent: 10 }, [7, 7], [13, 13]],
+    [{ indent: 10, alignment: "center" }, [18, 18], [18, 18]],
+    [{ indent: 10, alignment: "right" }, [38, 40], [32, 32]],
+  ] as const) {
+    assert.deepEqual([edges(over, 12), edges(over, 14), edges(over, 15)], [older, older, current], JSON.stringify(over));
+  }
+  const inside = (over: Partial<Table>, compatibility_mode: number) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    return boxes(layout([table([[cell([held(over), para("")])]])], { settings })[0])[1][0];
+  };
+  assert.deepEqual([inside({}, 12), inside({ indent: 10 }, 12), inside({ indent: 10 }, 15)], [3, 13, 13]);
+  assert.deepEqual([inside({ alignment: "right" }, 12), inside({ alignment: "right" }, 15)], [36, 32]);
 });
 
 test("a row that cannot split goes in whole below repeated headers, even when too tall", { timeout: 2000 }, () => {
@@ -1028,7 +1059,7 @@ test("a layout started again from the last one equals a layout in full, edit aft
   const section: Section = { ...SMALL, page_height: 120 / TWIP, headers: [{ kind: "default", relationship: "rId1", part: "h" }] };
   const columns: Section = { ...section, start: "continuous", columns: { count: 2, space_twips: 0 } };
   const restart: Section = { ...section, page_numbers: { start: 1 } };
-  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false };
+  const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 12 };
   for (let seed = 1; seed <= 100; seed++) {
     const rand = random(seed);
     const pick = (n: number) => Math.floor(rand() * n);
@@ -1075,7 +1106,7 @@ test("a layout started again from the last one equals a layout in full, edit aft
 });
 
 test("an edit that keeps its paragraph's lines leaves the other pages as they were", () => {
-  const fixed = { section: SMALL, parts: new Map(), notes: new Map(), comments: new Map(), settings: { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false } };
+  const fixed = { section: SMALL, parts: new Map(), notes: new Map(), comments: new Map(), settings: { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 12 } };
   const paginator = new Paginator(measurer);
   const body = many(200);
   const before = paginator.layout({ body: { key: null, blocks: body }, ...fixed });

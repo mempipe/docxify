@@ -976,8 +976,33 @@ export class Paginator {
     this.top = null;
   }
 
+  /**
+   * Where each row of a table starts, in a column with `spare` points beside it.
+   *
+   * Word 2013 puts a table's outer border inside the column. Before it, Word
+   * lined up the text instead: the first row's with the table's indent, or
+   * each row's end past the column by its first cell's margin. A document asks
+   * for either by its compatibility mode. A table in a cell is never lined up
+   * by its text.
+   */
+  private lefts(table: Table, spare: number, nested: boolean): number[] {
+    const first = table.rows[0]?.cells ?? [];
+    const older = this.input.settings.compatibility_mode < 15;
+    const every = (left: number) => table.rows.map(() => left);
+    if (table.alignment === "center") return every(spare / 2);
+    if (table.alignment === "right") {
+      if (!older) return every(spare - borderWidth(first.at(-1)?.borders.right) / 2);
+      return nested ? every(spare) : table.rows.map((row) => spare + (row.cells[0]?.margins.left ?? 0));
+    }
+    const border = borderWidth(first[0]?.borders.left) / 2;
+    if (nested || !older) return every((table.indent ?? 0) + border);
+    // Without an indent to line up with, the table is not moved.
+    if (table.indent === undefined) return every(0);
+    return every(table.indent - Math.max(first[0]?.margins.left ?? 0, border));
+  }
+
   /** A table's rows, with every cell laid out at its width from the table grid. */
-  private groups(table: Table, story: NodeId | null, width: number, fields: Fields | undefined): Group[] {
+  private groups(table: Table, story: NodeId | null, width: number, fields: Fields | undefined, nested = false): Group[] {
     let grid = table.grid;
     if (!grid.some((w) => w > 0)) {
       // Without a grid, the cells share the width equally.
@@ -988,12 +1013,12 @@ export class Paginator {
     for (const w of grid) offsets.push(offsets.at(-1)! + w);
     const at = (column: number) => offsets[Math.min(column, offsets.length - 1)];
     const total = at(grid.length);
-    const left = table.alignment === "center" ? (width - total) / 2 : table.alignment === "right" ? width - total : table.indent;
+    const lefts = this.lefts(table, width - total, nested);
 
     const rows = table.rows.map((row, r) => {
       return row.cells.map((cell) => {
         const column = cell.column;
-        const x = left + at(column);
+        const x = lefts[r] + at(column);
         const cellWidth = at(column + cell.span) - at(column);
         const spanned = Math.min(Math.max(1, cell.rowspan), table.rows.length - r);
         const stack = this.stack(cell.blocks, story, cellWidth - insets(cell).both, fields, true);
@@ -1082,7 +1107,7 @@ export class Paginator {
           floats = [];
         }
       } else {
-        for (const [g, group] of this.groups(block, story, width, fields).entries()) {
+        for (const [g, group] of this.groups(block, story, width, fields, cell).entries()) {
           items.push({ kind: "rows", gap, group, first: g === 0 });
           gap = 0;
         }

@@ -1270,6 +1270,82 @@ fn table_cell_margins() -> Fixture {
         )
 }
 
+/// The same tables in a document marked for the current Word and in one that is
+/// not marked. Word places them differently across the page.
+fn table_position(current: bool) -> Fixture {
+    const BORDERS: &str = "top left bottom right insideH insideV";
+    let borders = |size: u32| {
+        let edges: String = BORDERS
+            .split(' ')
+            .map(|side| {
+                format!(r#"<w:{side} w:val="single" w:sz="{size}" w:space="0" w:color="C00000"/>"#)
+            })
+            .collect();
+        format!("<w:tblBorders>{edges}</w:tblBorders>")
+    };
+    let margins = |twips: u32| {
+        format!(r#"<w:left w:w="{twips}" w:type="dxa"/><w:right w:w="{twips}" w:type="dxa"/>"#)
+    };
+    let indent = |twips: u32| format!(r#"<w:tblInd w:w="{twips}" w:type="dxa"/>"#);
+    // `place` holds the table's alignment and indent, and `first` its first row's
+    // properties, then its first cell's and any content that cell has after its text.
+    let table = |name: &str,
+                 place: &str,
+                 rest: &str,
+                 margin: u32,
+                 wide: u32,
+                 [row, cell, more]: [&str; 3]| {
+        let narrow = if wide == 900 { 900 } else { 2000 };
+        let tc = |text: &str, width: u32, own: &str, more: &str| {
+            format!(
+                r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{own}</w:tcPr>{}{more}</w:tc>"#,
+                p(&format!("{name} {text}"))
+            )
+        };
+        let second = match row {
+            "" => tc("a2", narrow, "", ""),
+            _ => String::new(),
+        };
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="{}" w:type="dxa"/>{place}{rest}<w:tblLayout w:type="fixed"/><w:tblCellMar>{}</w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="{wide}"/><w:gridCol w:w="{narrow}"/></w:tblGrid><w:tr>{row}{}{second}</w:tr><w:tr>{}{}</w:tr></w:tbl>{}"#,
+            wide + narrow,
+            margins(margin),
+            tc("a1", wide, cell, more),
+            tc("b1", wide, "", ""),
+            tc("b2", narrow, "", ""),
+            p("")
+        )
+    };
+    let (plain, thick, zero) = (["", "", ""], borders(48), indent(0));
+    let right = format!(r#"<w:jc w:val="right"/>{zero}"#);
+    let centre = format!(r#"<w:jc w:val="center"/>{}"#, indent(720));
+    let own = format!("<w:tcMar>{}</w:tcMar>", margins(400));
+    let skipped =
+        r#"<w:trPr><w:gridBefore w:val="1"/><w:wBefore w:w="2000" w:type="dxa"/></w:trPr>"#;
+    let inner = |name: &str, place: &str| table(name, place, &thick, 108, 900, plain);
+    let held = inner("In", &indent(200)) + &inner("No", "") + &inner("End", &right);
+    let body = [
+        table("Plain", &zero, "", 108, 2000, plain),
+        table("Unset", "", &thick, 108, 2000, plain),
+        table("Indent", &indent(720), &thick, 108, 2000, plain),
+        table("Thick", &zero, &thick, 0, 2000, plain),
+        table("First", &zero, &thick, 108, 2000, ["", &own, ""]),
+        table("Centre", &centre, &thick, 108, 2000, plain),
+        table("Right", &right, &thick, 108, 2000, ["", &own, ""]),
+        table("Skip", &zero, &thick, 108, 2000, [skipped, "", ""]),
+        table("Out", &zero, "", 108, 5000, ["", "", &held]),
+    ]
+    .concat();
+    let f = Fixture::new(format!("{body}{SECT}"));
+    if !current {
+        return f;
+    }
+    settings(
+        f,
+        r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>"#,
+    )
+}
+
 /// Tables whose borders are wide enough to see the room Word gives them, between lines of a fixed height.
 fn table_border_room() -> Fixture {
     type Sides<'a> = &'a [(&'a str, u32)];
@@ -1947,6 +2023,8 @@ fn main() {
         ("table-layout", table_layout()),
         ("table-cell-margins", table_cell_margins()),
         ("table-border-room", table_border_room()),
+        ("table-position", table_position(true)),
+        ("table-position-unmarked", table_position(false)),
         ("anchored-image", anchored_image()),
         ("commented-pictures", commented_pictures()),
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),

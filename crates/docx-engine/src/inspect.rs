@@ -114,7 +114,10 @@ pub enum Resolved {
     },
     Table {
         cells: BTreeMap<NodeId, CellPlacement>,
-        indent_twips: i32,
+        /// None when neither the table nor its style states one, which Word
+        /// does not treat as zero.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        indent_twips: Option<i32>,
         alignment: &'static str,
     },
     Cell {
@@ -951,7 +954,7 @@ impl Document {
             .collect();
         if let Some(grid) = grid {
             view.resolved = Some(Resolved::Table {
-                indent_twips: grid.props.indent.unwrap_or(0),
+                indent_twips: grid.props.indent,
                 alignment: match grid.props.alignment.as_deref() {
                     Some("center") => "center",
                     Some("right" | "end") => "right",

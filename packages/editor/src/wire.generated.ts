@@ -385,7 +385,11 @@ export type NodeFormatting =
       cells: {
         [k: string]: CellPlacement;
       };
-      indent_twips: number;
+      /**
+       * None when neither the table nor its style states one, which Word
+       * does not treat as zero.
+       */
+      indent_twips?: number | null;
     }
   | {
       /**
@@ -506,6 +510,11 @@ export interface PartView {
   name: string;
 }
 export interface Settings {
+  /**
+   * The version of Word whose layout the document asks for: 15 for Word
+   * 2013 and later, and 12 when it names none, as Word reads it.
+   */
+  compatibility_mode: number;
   default_tab_stop_twips: number;
   even_and_odd_headers: boolean;
   /**

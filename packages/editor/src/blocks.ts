@@ -127,7 +127,8 @@ export interface Table {
   kind: "table";
   key: object;
   grid: number[];
-  indent: number;
+  /** Undefined when none is stated. */
+  indent?: number;
   alignment: "left" | "center" | "right";
   rows: Row[];
 }
@@ -547,7 +548,7 @@ export class Blocks {
       kind: "table",
       key,
       grid: info.grid.map((w) => w * TWIP),
-      indent: info.indent_twips * TWIP,
+      indent: info.indent_twips === undefined ? undefined : info.indent_twips * TWIP,
       alignment: info.alignment,
       rows,
     };

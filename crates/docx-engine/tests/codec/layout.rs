@@ -208,7 +208,7 @@ fn paragraphs_resolve_defaults_styles_numbering_and_direct_formatting() {
     let doc = Document::open(&generated("paragraph-layout")).unwrap();
     assert_eq!(
         doc.inspect_json()["settings"],
-        json!({ "default_tab_stop_twips": 709, "even_and_odd_headers": false, "update_fields": false })
+        json!({ "default_tab_stop_twips": 709, "even_and_odd_headers": false, "update_fields": false, "compatibility_mode": 12 })
     );
 
     let heading = effective(&doc, "Paragraph layout");
@@ -613,6 +613,37 @@ fn a_cell_reports_its_own_borders_beside_the_ones_drawn() {
         second["own_borders"],
         json!({ "left": thin, "bottom": wide })
     );
+}
+
+/// Word places a table by the version the document is marked for, and by
+/// whether the table states an indent at all.
+#[test]
+fn a_document_reports_its_compatibility_mode_and_a_table_only_an_indent_it_states() {
+    for (mark, mode) in [
+        ("<w:compat/>", 12),
+        (
+            r#"<w:compat><w:compatSetting w:name="other" w:val="1"/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>"#,
+            15,
+        ),
+    ] {
+        let bytes = generated("table-border-room");
+        let settings = format!(
+            r#"<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">{mark}</w:settings>"#
+        );
+        let bytes = rewrite(&bytes, "word/settings.xml", Some(settings.as_bytes()));
+        let doc = Document::open(&bytes).unwrap();
+        assert_eq!(doc.inspect_json()["settings"]["compatibility_mode"], mode);
+    }
+    let indent = |stated: &str| {
+        let doc = Document::open(&with_body(&format!(
+            r#"<w:tbl><w:tblPr>{stated}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        )))
+        .unwrap();
+        view(&doc, around(&doc, "Cell", "table"))["indent_twips"].clone()
+    };
+    assert_eq!(indent(""), Value::Null);
+    assert_eq!(indent(r#"<w:tblInd w:w="0" w:type="dxa"/>"#), 0);
+    assert_eq!(indent(r#"<w:tblInd w:w="0" w:type="auto"/>"#), Value::Null);
 }
 
 /// Where a page break cuts a table, Word gives a row the border it would have
