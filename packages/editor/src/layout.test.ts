@@ -866,10 +866,71 @@ test("widow and orphan control keep two lines together in a cell, in a document 
   assert.deepEqual(lines(4, 4, 15, true, (blocks) => [table([[cell(blocks)]]), para("")]), [0, 4]);
   assert.deepEqual(lines(4, 4, 14), [1, 3]);
   assert.deepEqual(lines(4, 4, 15, false), [1, 3]);
-  // The first line of the row's first paragraph stays alone only where no page holds more.
+  // Below a nested header at a page's top, the lines go to the next page as they do elsewhere.
   const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 };
+  const headed = table([[cell(many(4, "h"))], [cell([para(wrapped.join(" "), { widow_control: true })])]], 1);
+  assert.deepEqual(layout([table([[cell([headed, para("")])]])], { settings }).map((page) => texts(page).filter(Boolean).length), [4, 4]);
+  // A line stays alone where no page holds two.
   const tall = para(wrapped.slice(0, 3).join(" "), { widow_control: true, spacing: { ...PROPS.spacing, line: 800, line_rule: "exact" } });
   assert.deepEqual(layout([table([[cell([tall])]])], { settings }).map((page) => texts(page).length), [1, 1, 1]);
+  // Where one has to, the break is at the page's foot.
+  tall.props.spacing.line = 480;
+  assert.deepEqual(layout([table([[cell([tall])]])], { settings }).map((page) => texts(page).length), [2, 1]);
+});
+
+test("at a page break in a cell, the space after a paragraph stays above it, and the rest of the space goes below, as in Word", () => {
+  const cut = (before: number, after: number, height = 0) => {
+    const spacing = { ...PROPS.spacing, before_twips: before * 20, after_twips: after * 20 };
+    const blocks = Array.from({ length: 4 }, (_, i) => para(`t${i}`, { spacing }));
+    const pages = layout([...many(2), ...(height ? [table([[cell("x")]])] : []), table([[cell(blocks)]])]);
+    return pages.map((page) => {
+      const shown = texts(page).filter((text) => text.startsWith("t"));
+      const [x, y, , h] = boxes(page).at(-1)!;
+      return x === 0 && shown.length ? [shown.length, lineAt(page, shown[0])!.y - y, h] : [];
+    });
+  };
+  // A page holds 60, and 36 of it is left.
+  assert.deepEqual(cut(0, 4), [[2, 0, 32], [2, 0, 32]]);
+  assert.deepEqual(cut(6, 0), [[2, 6, 36], [2, 6, 36]]);
+  assert.deepEqual(cut(6, 4), [[1, 6, 22], [3, 2, 54]]);
+  assert.deepEqual(cut(2, 4), [[2, 2, 34], [2, 0, 32]]);
+  // The space after a paragraph has to fit above the break.
+  assert.deepEqual(cut(0, 8)[0], [1, 0, 20]);
+});
+
+test("a page break divides rows joined by a merged cell, between two or inside one, as in Word", () => {
+  const joined = (merged: string | Block[], rows: (string | Block[])[]) =>
+    table([[cell(merged, rows.length), cell(rows[0], 1, 1)], ...rows.slice(1).map((content) => [cell(content, 1, 1)])], 0, [30, 30]);
+  const pages = (rows: Table, before = 3, compatibility_mode = 15, blocks: Block[] = []) => {
+    const settings = { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode };
+    return layout([...many(before), rows, ...blocks], { settings }).map((page) => texts(page).filter((text) => text && !text.startsWith("p")));
+  };
+  // A page holds five lines, and two are left.
+  for (const mode of [14, 15]) {
+    assert.deepEqual(pages(joined("m", numbered(4)), 3, mode), [["m", "r0", "r1"], ["r2", "r3"]]);
+    // The merged cell's text fills the room its rows have above the break, or the page where they end before it.
+    assert.deepEqual(pages(joined(many(3, "m"), numbered(4)), 3, mode), [["m0", "m1", "r0", "r1"], ["m2", "r2", "r3"]]);
+    assert.deepEqual(pages(joined(many(6, "m"), numbered(1)), 3, mode), [["m0", "m1", "r0"], ["m2", "m3", "m4", "m5"]]);
+    // A row under it splits, unless it is set not to.
+    const tall = joined("m", ["r0", many(3, "t"), "r2"]);
+    assert.deepEqual(pages(tall, 3, mode), [["m", "r0", "t0"], ["t1", "t2", "r2"]]);
+    tall.rows[1].cantSplit = true;
+    assert.deepEqual(pages(tall, 3, mode), [["m", "r0"], ["t0", "t1", "t2", "r2"]]);
+  }
+  // No text of the merged cell needs to be above the break.
+  const wrapped = [para("aaaa bbbb cccc", { widow_control: true })];
+  assert.deepEqual(pages(joined(wrapped, numbered(3)), 4, 15).map((page) => page.length), [1, 5]);
+  // Rows taller than a page go on below the repeated header, and the merged cell is drawn on each.
+  const long = joined("m", numbered(9));
+  long.rows.unshift(...table([["Head"]], 1, [30, 30]).rows);
+  const broken = layout([long]);
+  assert.deepEqual(broken.map(texts), [["Head", "m", "r0", "r1", "r2", "r3"], ["Head", "r4", "r5", "r6", "r7"], ["Head", "r8"]]);
+  assert.deepEqual(broken.map((page) => boxes(page).find(([x, y]) => x === 0 && y === 12)![3]), [48, 48, 12]);
+  // An unsplittable row taller than a page runs off it alone in an older document.
+  const over = joined("m", [many(6, "t"), "r1"]);
+  over.rows[0].cantSplit = true;
+  assert.deepEqual(pages(over, 0, 14), [["m", "t0", "t1", "t2", "t3", "t4", "t5"], ["r1"]]);
+  assert.deepEqual(pages(over, 0, 15), [["m", "t0", "t1", "t2", "t3", "t4"], ["t5", "r1"]]);
 });
 
 test("a table of header rows goes to the next page together, and only there splits one, in a document for the current Word", () => {

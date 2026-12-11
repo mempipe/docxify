@@ -71,18 +71,21 @@ These of Word's rules decide where the break falls:
 - **Header rows.** In a document marked 15, the header rows go to the next page unless the first row below them, or one line of it if it can split, fits with them. This holds for a table in a cell too. Where every row is a header row, the table goes to the next page whole if it fits there. An older document leaves them behind, and does not repeat header rows that are together taller than a page.
 - **Splitting a header row.** Word splits one only where it has to. In a document marked 15, it has to where the row is taller than a page, or where a table in a cell starts at the page's top. In an older document it never does.
 - **Where a row can split.** Word splits a row only where its minimum height fits on the page and each of its cells has something above the break. Otherwise the row moves whole. In a document not marked 15, the minimum height does not count for a row that is the first thing in its cell. Each part of a split row keeps the whole minimum height, but the first part takes no more than its page has left.
-- **Wrapped paragraphs.** In a document marked 15, a paragraph's widow and orphan control counts inside a cell as it does in the text: a break leaves no line of it alone. An older document ignores it there.
+- **Rows joined by a merged cell.** Word breaks between any two of them, and inside one that can split, as if they were not joined. The merged cell's text fills the room its rows have above the break, and the rest goes on below. None of it needs to be above the break.
+- **Wrapped paragraphs.** In a document marked 15, a paragraph's widow and orphan control counts inside a cell as it does in the text: a break leaves no line of it alone. Where a page cannot hold two lines of the paragraph, it does not count. An older document ignores it there.
+- **The space between paragraphs.** At a break between two paragraphs in a cell, the space after the first stays above the break, and has to fit there. If the second asks for more space before it, the difference goes below the break.
 - **A nested row with room for its text but not its height.** Word ends it at the page's foot and puts what follows in the cell on the next page. It does so to the first row in a cell: at a page's top, and in an older document anywhere. Where nothing follows but an empty paragraph, an older document draws nothing more of the outer row, and one marked 15 draws the rest of it.
 - **A nested row below its own header, at a page's top.** In a document marked 15, Word splits it there even if it is set not to split, where its minimum height fits. Otherwise the row goes to the next page and leaves the header behind.
 - **A row set not to split that is taller than a page.** Word splits it in a document marked 15, and with it any such row of a table inside it. It lets the row run off the page in an older document.
 - **Where a repeated header is left off.** A document marked 15 repeats no header on a page where the row, or the rest of it, can neither fit nor start below the header. If the table ends on such a page, Word starts the text after it on the next page. The editor starts it below the table instead, so as not to leave a gap. The gap is never taller than the header.
 - **A row that can neither fit nor start below a repeated header, in an older document.** Word keeps the header and lets the row run off the page whole.
 
-The editor differs from Word in three rare cases. No text is lost in any of them.
+The editor differs from Word in four rare cases. No text is lost in any of them.
 
 - On a page where Word left the header off, it also splits a later row set not to split, if that row could neither fit nor start below the header. The editor moves that row whole, as its setting asks.
 - In an older document, Word ignores the minimum height of a cell's first row one table deep. The editor ignores it at any depth, so a row two tables deep can end at the page's foot where Word moves it.
 - In an older document, a nested row that misses fitting by less than its table's bottom border moves whole in Word. The editor splits it.
+- In a document marked 15, a row below a nested header can hold a third table, with a header of its own above a row that does not fit. Word moves the whole row. The editor leaves that inner header behind.
 
 ### D5 — A table sits where Word puts it, by the document's compatibility mode
 
@@ -137,11 +140,13 @@ The probes varied:
 - rows below a repeated header that fit only without it, or that run over up to three pages;
 - nested rows whose height does not fit at a page's top or foot, alone in their cell and not, with minimum and exact heights;
 - 40 tables of wrapped text, and rows whose paragraph of two lines or more meets a page's foot, with widow control and without;
+- paragraphs in a cell with different space before and after, at a page's foot;
+- 16 tables with a merged cell at a page's foot, with short and tall text in it, and rows under it that can split and cannot;
 - tables whose rows are all header rows, and nested rows below their own tall header, set to split and not to.
 
-The even-margin and uneven-row probes were repeated in a document not marked for the current Word, and the first also in mode 14. The room was the same. The last ten probes above were measured both marked 15 and not. The uneven sides and the other page breaks were measured in mode 15 only.
+The even-margin and uneven-row probes were repeated in a document not marked for the current Word, and the first also in mode 14. The room was the same. The last 12 probes above were measured both marked 15 and not. The uneven sides and the other page breaks were measured in mode 15 only.
 
-Then 1,350 random tables were compared, about half marked 15 and the rest 14. They mix row heights, rows set not to split, headers, borders and tables in cells. In 1,323 of them every line is on Word's page, within 1.3 points of its place. About half of the other 27 are the row described above that Word splits against its setting. The rest are rare combinations of these rules, most with header rows or minimum heights near a page tall. The paragraphs in these tables have one line each. The 40 tables of wrapped text were compared apart, and every page break in them is Word's where the lines wrap alike.
+Then 1,350 random tables were compared, about half marked 15 and the rest 14. They mix row heights, rows set not to split, headers, borders and tables in cells. In 1,323 of them every line is on Word's page, within 1.3 points of its place. About half of the other 27 are the row described above that Word splits against its setting. The rest are rare combinations of these rules, most with header rows or minimum heights near a page tall. The paragraphs in these tables have one line each. The 40 tables of wrapped text were compared apart, and every page break in them is Word's where the lines wrap alike. So were 490 more random tables, with wrapped text, spaced paragraphs or merged cells. All but two of those match line for line.
 
 `fixtures/generated/table-border-room.docx` holds the representative cases. The `table_border_room` browser check compares each line with Word's print of it, to within half a point. It also checks the lines of two border styles, where each table breaks, and the borders above and below two of the broken tables on each page.
 
