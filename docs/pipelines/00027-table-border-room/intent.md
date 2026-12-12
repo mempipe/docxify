@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Keep a cell's text clear of its borders, as Word does
