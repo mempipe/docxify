@@ -1226,11 +1226,12 @@ export class Paginator {
     const spare = (notes: string[]) => room - this.noteGrowth([...others, ...notes]);
     const fits = ([head]: [Group, Group | null]) => head.height <= spare(head.notes) + SLACK;
     let high = spare([]);
-    if (!group.notes.length) return this.split(group, high, how);
-    // Where the whole group fits, a split can only end it between rows, so the search starts below that.
+    const most = this.split(group, high, how);
+    if (!group.notes.length) return most;
     const whole = atBreak(group, "bottom").height;
-    const most = whole > high + SLACK ? this.split(group, high, how) : null;
-    if (most && fits(most)) return most;
+    const kept = most && fits(most) ? most : null;
+    if (kept && whole > high + SLACK) return kept;
+    // Where the whole group fits, a split ends it between rows, though a break in its last row may fit in less room.
     high = Math.min(high, whole);
     // The more rows stay, the more room their notes take, so the break is where both just fit. Where
     // nothing is divided, the group fits whole with the border of a break below it, or nothing of it does.
@@ -1245,7 +1246,8 @@ export class Paginator {
         best = parts ?? best;
       }
     }
-    return best;
+    const rest = (parts: [Group, Group | null]) => parts[1]?.height ?? 0;
+    return kept && (!best || rest(kept) < rest(best)) ? kept : best;
   }
 
   /**

@@ -1048,6 +1048,19 @@ test("more room above rows joined by a merged cell with a footnote never puts fe
   assert.deepEqual(counts.filter((count, i) => i && count < counts[i - 1]), []);
 });
 
+test("rows joined by a merged cell with a footnote split where the break's border is taller than the table's last", () => {
+  const notes = new Map([["footnote:1", [para("note one"), para("note two")]]]);
+  const thick: Border = { style: "double", size_eighths: 48 };
+  const noted = para("", {}, { inlines: [{ kind: "text", text: "b0", style, source: { at: 0, atom: false }, note: "footnote:1" }] });
+  const rows = [[{ ...cell("m", 2), breakBorders: {} }, { ...cell("a0", 1, 1), breakBorders: { bottom: thick } }], [{ ...cell([noted], 1, 1), breakBorders: {} }]];
+  const section = { ...SMALL, page_height: 120 / TWIP };
+  const first = (room: number) => {
+    const lead = para("lead", { spacing: { ...PROPS.spacing, line: (120 - room) * 20, line_rule: "exact" } });
+    return texts(layout([lead, table(rows, 0, [30, 30])], { notes, section })[0]).filter((text) => /^[mab]\d?$/.test(text));
+  };
+  for (let room = 30; room < 60; room++) assert.deepEqual(first(room), ["m", "a0"], `room ${room}`);
+});
+
 test("a row with a footnote splits where only a narrow range of room lets each cell start above the break", () => {
   const notes = new Map([["footnote:1", [para("note one"), para("note two")]]]);
   const exact = (text: string, twips: number, note?: string) =>
