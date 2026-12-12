@@ -385,14 +385,41 @@ export type NodeFormatting =
       cells: {
         [k: string]: CellPlacement;
       };
-      indent_twips: number;
+      /**
+       * None when neither the table nor its style states one, which Word
+       * does not treat as zero.
+       */
+      indent_twips?: number | null;
     }
   | {
+      /**
+       * The borders drawn around the cell. Where it meets one neighbour, the
+       * stronger of the two cells' borders is on both.
+       */
       borders: Edges2;
+      /**
+       * The top and bottom borders the cell has where a page break cuts its
+       * table there: the ones it would state in the table's first or last row.
+       */
+      break_borders: Edges2;
+      /**
+       * The border on the cell's top where its table continues on a new page
+       * with its header rows repeated above the cell: the stronger of the
+       * header's and its own.
+       */
+      header_border?: Border | null;
       /**
        * All four sides.
        */
       margins_twips: Edges3;
+      /**
+       * Only on a cell merged over several rows.
+       */
+      middle_borders?: MiddleBorders | null;
+      /**
+       * The borders the cell itself states, whatever its neighbours state.
+       */
+      own_borders: Edges2;
       shading?: string | null;
       vertical_align: string;
     };
@@ -493,6 +520,11 @@ export interface PartView {
   name: string;
 }
 export interface Settings {
+  /**
+   * The version of Word whose layout the document asks for: 15 for Word
+   * 2013 and later, and 12 when it names none, as Word reads it.
+   */
+  compatibility_mode: number;
   default_tab_stop_twips: number;
   even_and_odd_headers: boolean;
   /**
@@ -937,4 +969,23 @@ export interface Edges3 {
   left?: number | null;
   right?: number | null;
   top?: number | null;
+}
+/**
+ * The borders a merged cell has where a page break cuts it between its own
+ * top and bottom. Word states a merged cell's top border on its first part
+ * and its bottom border on its last, so these take neither.
+ */
+export interface MiddleBorders {
+  /**
+   * Below the part that ends at the foot of a page.
+   */
+  bottom?: Border | null;
+  /**
+   * Above the part that goes on below repeated header rows.
+   */
+  header?: Border | null;
+  /**
+   * Above the part that goes on at the top of a page.
+   */
+  top?: Border | null;
 }

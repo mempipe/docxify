@@ -1270,6 +1270,476 @@ fn table_cell_margins() -> Fixture {
         )
 }
 
+/// The same tables in a document marked for the current Word and in one that is
+/// not marked. Word places them differently across the page.
+fn table_position(current: bool) -> Fixture {
+    const BORDERS: &str = "top left bottom right insideH insideV";
+    let borders = |size: u32| {
+        let edges: String = BORDERS
+            .split(' ')
+            .map(|side| {
+                format!(r#"<w:{side} w:val="single" w:sz="{size}" w:space="0" w:color="C00000"/>"#)
+            })
+            .collect();
+        format!("<w:tblBorders>{edges}</w:tblBorders>")
+    };
+    let margins = |twips: u32| {
+        format!(r#"<w:left w:w="{twips}" w:type="dxa"/><w:right w:w="{twips}" w:type="dxa"/>"#)
+    };
+    let indent = |twips: u32| format!(r#"<w:tblInd w:w="{twips}" w:type="dxa"/>"#);
+    // `place` holds the table's alignment and indent, and `first` its first row's
+    // properties, then its first cell's and any content that cell has after its text.
+    let table = |name: &str,
+                 place: &str,
+                 rest: &str,
+                 margin: u32,
+                 wide: u32,
+                 [row, cell, more]: [&str; 3]| {
+        let narrow = if wide == 900 { 900 } else { 2000 };
+        let tc = |text: &str, width: u32, own: &str, more: &str| {
+            format!(
+                r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{own}</w:tcPr>{}{more}</w:tc>"#,
+                p(&format!("{name} {text}"))
+            )
+        };
+        let second = match row {
+            "" => tc("a2", narrow, "", ""),
+            _ => String::new(),
+        };
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="{}" w:type="dxa"/>{place}{rest}<w:tblLayout w:type="fixed"/><w:tblCellMar>{}</w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="{wide}"/><w:gridCol w:w="{narrow}"/></w:tblGrid><w:tr>{row}{}{second}</w:tr><w:tr>{}{}</w:tr></w:tbl>{}"#,
+            wide + narrow,
+            margins(margin),
+            tc("a1", wide, cell, more),
+            tc("b1", wide, "", ""),
+            tc("b2", narrow, "", ""),
+            p("")
+        )
+    };
+    let (plain, thick, zero) = (["", "", ""], borders(48), indent(0));
+    let right = format!(r#"<w:jc w:val="right"/>{zero}"#);
+    let centre = format!(r#"<w:jc w:val="center"/>{}"#, indent(720));
+    let own = format!("<w:tcMar>{}</w:tcMar>", margins(400));
+    let skipped =
+        r#"<w:trPr><w:gridBefore w:val="1"/><w:wBefore w:w="2000" w:type="dxa"/></w:trPr>"#;
+    let inner = |name: &str, place: &str| table(name, place, &thick, 108, 900, plain);
+    let held = inner("In", &indent(200)) + &inner("No", "") + &inner("End", &right);
+    let body = [
+        table("Plain", &zero, "", 108, 2000, plain),
+        table("Unset", "", &thick, 108, 2000, plain),
+        table("Indent", &indent(720), &thick, 108, 2000, plain),
+        table("Thick", &zero, &thick, 0, 2000, plain),
+        table("First", &zero, &thick, 108, 2000, ["", &own, ""]),
+        table("Centre", &centre, &thick, 108, 2000, plain),
+        table("Right", &right, &thick, 108, 2000, ["", &own, ""]),
+        table("Skip", &zero, &thick, 108, 2000, [skipped, "", ""]),
+        table("Out", &zero, "", 108, 5000, ["", "", &held]),
+    ]
+    .concat();
+    let f = Fixture::new(format!("{body}{SECT}"));
+    if !current {
+        return f;
+    }
+    settings(
+        f,
+        r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>"#,
+    )
+}
+
+/// Tables whose borders are wide enough to see the room Word gives them, between lines of a fixed height.
+fn table_border_room() -> Fixture {
+    type Sides<'a> = &'a [(&'a str, u32)];
+    let settings = format!(
+        r#"{DECL}<w:settings {NS}><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>"#
+    );
+    let paragraph = |text: &str, alignment: &str| {
+        format!(
+            r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="exact"/><w:jc w:val="{alignment}"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="20"/></w:rPr><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    };
+    // Each side's border in eighths of a point.
+    let borders = |tag: &str, line: &str, sides: Sides| {
+        let edges: String = sides
+            .iter()
+            .map(|(side, size)| {
+                format!(r#"<w:{side} w:val="{line}" w:sz="{size}" w:space="0" w:color="C00000"/>"#)
+            })
+            .collect();
+        format!("<w:{tag}>{edges}</w:{tag}>")
+    };
+    let margins = |[top, left, bottom, right]: [u32; 4]| {
+        format!(
+            r#"<w:tblCellMar><w:top w:w="{top}" w:type="dxa"/><w:left w:w="{left}" w:type="dxa"/><w:bottom w:w="{bottom}" w:type="dxa"/><w:right w:w="{right}" w:type="dxa"/></w:tblCellMar>"#
+        )
+    };
+    let two_lines = |text: &str| {
+        paragraph(&format!("{text}L"), "left") + &paragraph(&format!("{text}R"), "right")
+    };
+    let cell = |width: u32, own: &str, content: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{own}</w:tcPr>{content}</w:tc>"#
+        )
+    };
+    let row = |properties: &str, cells: &str| {
+        format!("<w:tr><w:trPr><w:cantSplit/>{properties}</w:trPr>{cells}</w:tr>")
+    };
+    let table = |borders: &str, margins: &str, widths: &[u32], rows: &str| {
+        let grid: String = widths
+            .iter()
+            .map(|w| format!(r#"<w:gridCol w:w="{w}"/>"#))
+            .collect();
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="{}" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>{borders}<w:tblLayout w:type="fixed"/>{margins}</w:tblPr><w:tblGrid>{grid}</w:tblGrid>{rows}</w:tbl>"#,
+            widths.iter().sum::<u32>()
+        )
+    };
+    let around = |size| {
+        [
+            ("top", size),
+            ("left", size),
+            ("bottom", size),
+            ("right", size),
+        ]
+    };
+    let case = |name: &str, table: String| {
+        paragraph(&format!("{name} above"), "left")
+            + &table
+            + &paragraph(&format!("{name} below"), "left")
+    };
+    let boxed = |name: &str, margin: u32| {
+        let rows = row("", &cell(3000, "", &two_lines(name)));
+        case(
+            name,
+            table(
+                &borders("tblBorders", "single", &around(48)),
+                &margins([margin; 4]),
+                &[3000],
+                &rows,
+            ),
+        )
+    };
+    let grid = |name: &str, line: &str, outer: u32, inner: u32, margin: u32, height: &str| {
+        let sides = [
+            around(outer).as_slice(),
+            &[("insideH", inner), ("insideV", inner)],
+        ]
+        .concat();
+        let rows: String = ["a", "b"]
+            .iter()
+            .map(|r| {
+                let cells = cell(2000, "", &two_lines(&format!("{name} {r}1")))
+                    + &cell(2000, "", &two_lines(&format!("{name} {r}2")));
+                row(height, &cells)
+            })
+            .collect();
+        case(
+            name,
+            table(
+                &borders("tblBorders", line, &sides),
+                &margins([margin; 4]),
+                &[2000, 2000],
+                &rows,
+            ),
+        )
+    };
+    let mixed = {
+        let own = |top, bottom| borders("tcBorders", "single", &[("top", top), ("bottom", bottom)]);
+        let rows = row(
+            "",
+            &(cell(2000, &own(4, 48), &two_lines("Mixed a1"))
+                + &cell(2000, &own(48, 4), &two_lines("Mixed a2"))),
+        ) + &row(
+            "",
+            &(cell(2000, &own(48, 4), &two_lines("Mixed b1"))
+                + &cell(2000, &own(4, 48), &two_lines("Mixed b2"))),
+        );
+        case("Mixed", table("", &margins([0; 4]), &[2000, 2000], &rows))
+    };
+    let uneven = {
+        let sides = borders("tblBorders", "single", &[("left", 24), ("right", 96)]);
+        let rows = row("", &cell(3000, "", &two_lines("Uneven")));
+        case(
+            "Uneven",
+            table(&sides, &margins([0, 80, 0, 60]), &[3000], &rows),
+        )
+    };
+    let thick = borders("tblBorders", "single", &around(48));
+    let nested = {
+        let inner = table(
+            &thick,
+            &margins([0; 4]),
+            &[1600],
+            &row("", &cell(1600, "", &two_lines("Nested"))),
+        );
+        let last = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="exact"/></w:pPr></w:p>"#;
+        case(
+            "Nested",
+            table(
+                &thick,
+                &margins([0; 4]),
+                &[3000],
+                &row("", &cell(3000, "", &(inner + last))),
+            ),
+        )
+    };
+    let pages = {
+        let sides = [around(48).as_slice(), &[("insideH", 48)]].concat();
+        let rows: String = (0..40)
+            .map(|i| {
+                let header = if i == 0 { "<w:tblHeader/>" } else { "" };
+                row(
+                    header,
+                    &cell(3000, "", &paragraph(&format!("Row {i}"), "left")),
+                )
+            })
+            .collect();
+        table(
+            &borders("tblBorders", "single", &sides),
+            &margins([0; 4]),
+            &[3000],
+            &rows,
+        )
+    };
+    let height = |rule: &str| format!(r#"<w:trHeight w:val="1000" w:hRule="{rule}"/>"#);
+    // One cell of a row whose cells differ: its borders, its margins and where its text stands.
+    let own = |text: &str,
+               [top, bottom]: [u32; 2],
+               [above, below]: [u32; 2],
+               align: &str,
+               lines: usize| {
+        let line = |side: &str, size: u32| match size {
+            0 => format!(r#"<w:{side} w:val="nil"/>"#),
+            _ => {
+                format!(r#"<w:{side} w:val="single" w:sz="{size}" w:space="0" w:color="C00000"/>"#)
+            }
+        };
+        let properties = format!(
+            r#"<w:tcBorders>{}{}</w:tcBorders><w:tcMar><w:top w:w="{above}" w:type="dxa"/><w:bottom w:w="{below}" w:type="dxa"/></w:tcMar><w:vAlign w:val="{align}"/>"#,
+            line("top", top),
+            line("bottom", bottom)
+        );
+        let more = paragraph("more", "left").repeat(lines - 2);
+        cell(
+            2000,
+            &properties,
+            &(paragraph(&format!("{text}L"), "left")
+                + &more
+                + &paragraph(&format!("{text}R"), "right")),
+        )
+    };
+    let foot = {
+        let cells = own("Foot a1", [0, 48], [0, 0], "top", 2)
+            + &own("Foot a2", [0, 0], [0, 200], "top", 2)
+            + &own("Foot a3", [0, 0], [0, 40], "top", 4);
+        case(
+            "Foot",
+            table("", &margins([0; 4]), &[2000; 3], &row("", &cells)),
+        )
+    };
+    let stand = {
+        let first = own("Stand a1", [16, 0], [200, 0], "top", 2)
+            + &own("Stand a2", [0, 48], [0, 0], "center", 2)
+            + &own("Stand a3", [0, 0], [0, 80], "bottom", 2);
+        let second = own("Stand b1", [0, 0], [0, 0], "top", 2)
+            + &own("Stand b2", [48, 0], [0, 0], "center", 2)
+            + &own("Stand b3", [0, 0], [160, 0], "bottom", 2);
+        let height = r#"<w:trHeight w:val="1200" w:hRule="atLeast"/>"#;
+        case(
+            "Stand",
+            table(
+                "",
+                &margins([0; 4]),
+                &[2000; 3],
+                &(row(height, &first) + &row(height, &second)),
+            ),
+        )
+    };
+    let page_break = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>"#;
+    // Cells that meet where only one of them states the border, or where each states its own.
+    let cells = |name: &str, default: &str, rows: &[[String; 2]]| {
+        let rows: String = rows
+            .iter()
+            .enumerate()
+            .map(|(r, properties)| {
+                let r = ["a", "b", "c"][r];
+                let cells = cell(2000, &properties[0], &two_lines(&format!("{name} {r}1")))
+                    + &cell(2000, &properties[1], &two_lines(&format!("{name} {r}2")));
+                row("", &cells)
+            })
+            .collect();
+        case(name, table("", default, &[2000, 2000], &rows))
+    };
+    let none = margins([0; 4]);
+    let line = |side: &str, size: u32| borders("tcBorders", "single", &[(side, size)]);
+    let margin = |side: &str, width: &str| format!("<w:tcMar><w:{side} {width}/></w:tcMar>");
+    let twips = |width: u32| format!(r#"w:w="{width}" w:type="dxa""#);
+    let blank = String::new;
+    let one = cells("One", &none, &[[line("right", 48), blank()]]);
+    let over = cells(
+        "Over",
+        &none,
+        &[
+            [line("bottom", 48), blank()],
+            [margin("top", &twips(200)), blank()],
+        ],
+    );
+    let under = cells(
+        "Under",
+        &none,
+        &[
+            [line("bottom", 16), margin("bottom", &twips(200))],
+            [line("top", 96), blank()],
+        ],
+    );
+    let level = cells(
+        "Level",
+        &margins([200, 0, 0, 0]),
+        &[
+            [margin("top", &twips(0)), blank()],
+            [margin("top", r#"w:type="nil""#), blank()],
+            [margin("top", &twips(400)), blank()],
+        ],
+    );
+    let held = {
+        let sides = [around(48).as_slice(), &[("insideH", 48)]].concat();
+        let rows: String = (0..40)
+            .map(|i| {
+                row(
+                    "",
+                    &cell(1600, "", &paragraph(&format!("Held {i}"), "left")),
+                )
+            })
+            .collect();
+        let inner = table(
+            &borders("tblBorders", "single", &sides),
+            &none,
+            &[1600],
+            &rows,
+        );
+        let last = r#"<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="280" w:lineRule="exact"/></w:pPr></w:p>"#;
+        let row = format!("<w:tr>{}</w:tr>", cell(3000, "", &(inner + last)));
+        table(&thick, &none, &[3000], &row)
+    };
+    // Tables that cross a page, with a thicker border outside than inside.
+    let frame = [around(48).as_slice(), &[("insideH", 4)]].concat();
+    let framed = {
+        let rows: String = (0..50)
+            .map(|i| {
+                let (header, own) = match i {
+                    0 => ("<w:tblHeader/>", line("bottom", 24)),
+                    _ => ("", blank()),
+                };
+                row(
+                    header,
+                    &cell(3000, &own, &paragraph(&format!("Frame {i}"), "left")),
+                )
+            })
+            .collect();
+        table(
+            &borders("tblBorders", "single", &frame),
+            &none,
+            &[3000],
+            &rows,
+        )
+    };
+    let parted = {
+        let rows: String = (0..8)
+            .map(|i| {
+                let lines: String = (0..7)
+                    .map(|k| paragraph(&format!("Part {}", i * 7 + k), "left"))
+                    .collect();
+                format!("<w:tr>{}</w:tr>", cell(3000, "", &lines))
+            })
+            .collect();
+        table(
+            &borders("tblBorders", "single", &frame),
+            &none,
+            &[3000],
+            &rows,
+        )
+    };
+    // Word draws the thin triple border between these rows, in the room the thick single one states.
+    let rank = cells(
+        "Rank",
+        &none,
+        &[
+            [line("bottom", 48), blank()],
+            [borders("tcBorders", "triple", &[("top", 6)]), blank()],
+        ],
+    );
+    let numbered = |name: &str, from: usize, count: usize| -> String {
+        (from..from + count)
+            .map(|i| paragraph(&format!("{name} {i}"), "left"))
+            .collect()
+    };
+    // Rows two tables deep, one of which Word splits across pages.
+    let deep = {
+        let rows: String = (0..8)
+            .map(|i| {
+                let content = cell(1600, "", &numbered("Deep", i * 8, 8));
+                format!("<w:tr>{content}</w:tr>")
+            })
+            .collect();
+        let around = |inner: String, width: u32| {
+            let content = cell(width, "", &(inner + &paragraph("", "left")));
+            table(&thick, &none, &[width], &format!("<w:tr>{content}</w:tr>"))
+        };
+        around(around(table(&thick, &none, &[1600], &rows), 2300), 3000)
+    };
+    // A header row with room at the foot of the page, and a first row below it without.
+    let kept = {
+        let rows = row(
+            "<w:tblHeader/>",
+            &cell(3000, "", &paragraph("Kept 0", "left")),
+        ) + &row("", &cell(3000, "", &numbered("Kept", 1, 3)));
+        numbered("Fill", 0, 44) + &table("", &none, &[3000], &rows)
+    };
+    let body = [
+        boxed("Zero", 0),
+        boxed("Two", 40),
+        boxed("Ten", 200),
+        grid("Shared", "single", 4, 48, 40, ""),
+        mixed,
+        grid("Double", "double", 12, 12, 0, ""),
+        foot,
+        page_break.to_string(),
+        grid("Exact", "single", 48, 48, 0, &height("exact")),
+        grid("Least", "single", 48, 48, 0, &height("atLeast")),
+        uneven,
+        nested,
+        stand,
+        page_break.to_string(),
+        pages,
+        page_break.to_string(),
+        one,
+        over,
+        under,
+        level,
+        grid("Triple", "triple", 8, 8, 0, ""),
+        grid("Lines", "thinThickMediumGap", 48, 24, 0, ""),
+        page_break.to_string(),
+        held,
+        page_break.to_string(),
+        framed,
+        page_break.to_string(),
+        parted,
+        page_break.to_string(),
+        rank,
+        deep,
+        page_break.to_string(),
+        kept,
+        paragraph("End", "left"),
+    ]
+    .concat();
+    Fixture::new(format!("{body}{SECT}"))
+        .rel("rIdSettings", "settings", "settings.xml")
+        .part(
+            "word/settings.xml",
+            Some("application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"),
+            settings,
+        )
+}
+
 fn table_layout() -> Fixture {
     let styles = format!(
         concat!(
@@ -1593,6 +2063,9 @@ fn main() {
         ("paragraph-layout", paragraph_layout()),
         ("table-layout", table_layout()),
         ("table-cell-margins", table_cell_margins()),
+        ("table-border-room", table_border_room()),
+        ("table-position", table_position(true)),
+        ("table-position-unmarked", table_position(false)),
         ("anchored-image", anchored_image()),
         ("commented-pictures", commented_pictures()),
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),

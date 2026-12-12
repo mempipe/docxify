@@ -1588,6 +1588,9 @@ pub struct Settings {
     pub even_and_odd_headers: bool,
     /// `w:updateFields`: Word updates the fields when it opens the file.
     pub update_fields: bool,
+    /// The version of Word whose layout the document asks for: 15 for Word
+    /// 2013 and later, and 12 when it names none, as Word reads it.
+    pub compatibility_mode: u32,
     #[serde(skip)]
     pub footnotes: NoteNumbering,
     #[serde(skip)]
@@ -1611,6 +1614,7 @@ impl Default for Settings {
             default_tab_stop_twips: 720,
             even_and_odd_headers: false,
             update_fields: false,
+            compatibility_mode: 12,
             footnotes: numbering("decimal"),
             endnotes: numbering("lowerRoman"),
         }
@@ -1627,6 +1631,19 @@ impl Settings {
         }
         settings.even_and_odd_headers = on_off(root, "evenAndOddHeaders").unwrap_or(false);
         settings.update_fields = on_off(root, "updateFields").unwrap_or(false);
+        let mode = child(root, W, "compat").and_then(|compat| {
+            compat.children().rfind(|c| {
+                c.has_tag_name((W, "compatSetting"))
+                    && w_attr(*c, "name") == Some("compatibilityMode")
+                    && w_attr(*c, "uri") == Some("http://schemas.microsoft.com/office/word")
+            })
+        });
+        if let Some(mode) = mode
+            .and_then(|m| w_attr(m, "val"))
+            .and_then(|v| v.parse().ok())
+        {
+            settings.compatibility_mode = mode;
+        }
         for (name, numbering) in [
             ("footnotePr", &mut settings.footnotes),
             ("endnotePr", &mut settings.endnotes),

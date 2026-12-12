@@ -64,11 +64,11 @@ export async function run(mode, a) {
   check(`${mode} a cell merged down spans both nested rows`,
     down.y === across.y && two.y === across.y + across.height && close(down.height, across.height + two.height, 0.01), { down, across, two });
 
-  // As in Word, the empty paragraph after each nested table takes no room, so the outer cell ends at the nested table's foot.
+  // As in Word, the empty paragraph after each nested table takes no room, so the outer cell's bottom border follows the nested table's. Each is half a point wide, and a cell's edge is the middle of its border.
   const outer = around("Down")[0];
-  check(`${mode} the cell holding the merged table ends at its foot`, close(outer.y + outer.height, two.y + two.height, 0.01), { outer, two });
+  check(`${mode} the cell holding the merged table ends at its foot`, close(outer.y + outer.height, two.y + two.height + 0.5, 0.01), { outer, two });
   const levels = around("Level one")[0], second = around("Level two").at(-1);
-  check(`${mode} the cell holding three levels ends at the second level's foot`, close(levels.y + levels.height, second.y + second.height, 0.01), { levels, second });
+  check(`${mode} the cell holding three levels ends at the second level's foot`, close(levels.y + levels.height, second.y + second.height + 0.5, 0.01), { levels, second });
 
   // Every cell of every level has its table style's single half-point border on each side.
   const nested = cells.filter((c) => c.width < 150);

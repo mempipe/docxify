@@ -127,7 +127,8 @@ export interface Table {
   kind: "table";
   key: object;
   grid: number[];
-  indent: number;
+  /** Undefined when none is stated. */
+  indent?: number;
   alignment: "left" | "center" | "right";
   rows: Row[];
 }
@@ -146,7 +147,16 @@ export interface Cell {
   column: number;
   span: number;
   rowspan: number;
+  /** The borders drawn around it, each settled with the neighbour it meets. */
   borders: Edges<Border>;
+  /** The borders it states itself. */
+  ownBorders: Edges<Border>;
+  /** Its top and bottom borders where a page break cuts its table there. */
+  breakBorders: Edges<Border>;
+  /** Its top border below repeated header rows. */
+  headerBorder?: Border;
+  /** A merged cell's borders where a page break cuts it between its top and bottom, and below repeated header rows there. */
+  middleBorders?: { top?: Border; bottom?: Border; header?: Border };
   shading?: string;
   margins: Required<Edges<number>>;
   valign: "top" | "center" | "bottom";
@@ -542,7 +552,7 @@ export class Blocks {
       kind: "table",
       key,
       grid: info.grid.map((w) => w * TWIP),
-      indent: info.indent_twips * TWIP,
+      indent: info.indent_twips === undefined ? undefined : info.indent_twips * TWIP,
       alignment: info.alignment,
       rows,
     };
@@ -566,6 +576,10 @@ export class Blocks {
       span: info.grid_span,
       rowspan,
       borders: info.borders,
+      ownBorders: info.own_borders,
+      breakBorders: info.break_borders,
+      headerBorder: info.header_border,
+      middleBorders: info.middle_borders,
       shading: info.shading,
       margins: { top: m.top * TWIP, left: m.left * TWIP, bottom: m.bottom * TWIP, right: m.right * TWIP },
       valign: info.vertical_align,

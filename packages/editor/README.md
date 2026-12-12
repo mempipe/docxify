@@ -78,6 +78,7 @@ import { alone, connect } from "@mempipe/docxify-editor/collab";
 | `types`, `wire.generated` | The types of commands and inspections. `wire.generated` is generated from the Rust types |
 | `model` | One ProseMirror document for each story, built from the engine's inspection |
 | `blocks`, `lines`, `paginate`, `markup` | The layout, a stage in each: blocks, lines, pages, and the balloons beside a page |
+| `borders` | The lines of each border style, and the room they take |
 | `measure` | Text measurement behind an interface, with a fixed measurer for tests |
 | `numbering` | List and note numbers, formatted by the engine |
 | `fonts` | Which face draws each font family, and loading those faces |

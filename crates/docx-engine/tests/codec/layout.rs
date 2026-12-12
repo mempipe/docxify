@@ -208,7 +208,7 @@ fn paragraphs_resolve_defaults_styles_numbering_and_direct_formatting() {
     let doc = Document::open(&generated("paragraph-layout")).unwrap();
     assert_eq!(
         doc.inspect_json()["settings"],
-        json!({ "default_tab_stop_twips": 709, "even_and_odd_headers": false, "update_fields": false })
+        json!({ "default_tab_stop_twips": 709, "even_and_odd_headers": false, "update_fields": false, "compatibility_mode": 12 })
     );
 
     let heading = effective(&doc, "Paragraph layout");
@@ -587,6 +587,224 @@ fn table_cell_margins_are_zero_in_unmarked_tables_without_a_default_style() {
             json!({ "top": 0, "left": 0, "bottom": 0, "right": 0 })
         );
     }
+}
+
+/// Word starts a cell's text clear of the border the cell states, even where
+/// it draws a neighbour's.
+#[test]
+fn a_cell_reports_its_own_borders_beside_the_ones_drawn() {
+    let line = r#"w:val="single" w:sz="48""#;
+    let cell = |text: &str, borders: &str| {
+        format!(
+            "<w:tc><w:tcPr><w:tcBorders>{borders}</w:tcBorders></w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"
+        )
+    };
+    let doc = Document::open(&with_body(&format!(
+        r#"<w:tbl><w:tblPr><w:tblBorders><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl><w:p/>"#,
+        cell("First", &format!("<w:right {line}/>")),
+        cell("Second", &format!("<w:bottom {line}/>"))
+    )))
+    .unwrap();
+    let wide = json!({ "style": "single", "size_eighths": 48 });
+    let thin = json!({ "style": "single", "size_eighths": 4 });
+    let second = view(&doc, around(&doc, "Second", "cell"));
+    assert_eq!(second["borders"], json!({ "left": wide, "bottom": wide }));
+    assert_eq!(
+        second["own_borders"],
+        json!({ "left": thin, "bottom": wide })
+    );
+}
+
+/// Word places a table by the version the document is marked for, and by
+/// whether the table states an indent at all.
+#[test]
+fn a_document_reports_its_compatibility_mode_and_a_table_only_an_indent_it_states() {
+    for (mark, mode) in [
+        ("<w:compat/>", 12),
+        (
+            r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="urn:other" w:val="11"/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>"#,
+            15,
+        ),
+        (
+            r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="urn:other" w:val="15"/></w:compat>"#,
+            12,
+        ),
+        (
+            r#"<w:compat><w:compatSetting w:name="compatibilityMode" w:val="15"/></w:compat>"#,
+            12,
+        ),
+    ] {
+        let bytes = generated("table-border-room");
+        let settings = format!(
+            r#"<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">{mark}</w:settings>"#
+        );
+        let bytes = rewrite(&bytes, "word/settings.xml", Some(settings.as_bytes()));
+        let doc = Document::open(&bytes).unwrap();
+        assert_eq!(doc.inspect_json()["settings"]["compatibility_mode"], mode);
+    }
+    let indent = |stated: &str| {
+        let doc = Document::open(&with_body(&format!(
+            r#"<w:tbl><w:tblPr>{stated}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        )))
+        .unwrap();
+        view(&doc, around(&doc, "Cell", "table"))["indent_twips"].clone()
+    };
+    assert_eq!(indent(""), Value::Null);
+    assert_eq!(indent(r#"<w:tblInd w:w="0" w:type="dxa"/>"#), 0);
+    assert_eq!(indent(r#"<w:tblInd w:w="0" w:type="auto"/>"#), Value::Null);
+}
+
+/// Word 16.115.3 placed these tables in pipeline 00027. Normal Table counts as
+/// an indent of zero, whatever its saved definition says.
+#[test]
+fn a_table_takes_its_indent_from_the_same_default_style_as_its_margins() {
+    let indent = |name: &str, default: bool, saved: &str, table: &str| {
+        let default = if default { r#" w:default="1""# } else { "" };
+        let styles = format!(
+            r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="table"{default} w:styleId="Base"><w:name w:val="{name}"/><w:tblPr>{saved}</w:tblPr></w:style><w:style w:type="table" w:styleId="Child"><w:name w:val="Child"/><w:basedOn w:val="Base"/></w:style><w:style w:type="table" w:styleId="Own"><w:name w:val="Own"/><w:basedOn w:val="Base"/><w:tblPr><w:tblInd w:w="300" w:type="dxa"/></w:tblPr></w:style><w:style w:type="table" w:styleId="Lone"><w:name w:val="Lone"/></w:style></w:styles>"#
+        );
+        let bytes = rewrite(
+            &generated("table-cell-margins"),
+            "word/styles.xml",
+            Some(styles.as_bytes()),
+        );
+        let body = format!(
+            r#"<w:tbl><w:tblPr>{table}</w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#
+        );
+        let xml = part(&bytes, "word/document.xml");
+        let (start, end) = (
+            xml.find("<w:body>").unwrap() + 8,
+            xml.rfind("<w:sectPr").unwrap(),
+        );
+        let xml = format!("{}{body}{}", &xml[..start], &xml[end..]);
+        let doc =
+            Document::open(&rewrite(&bytes, "word/document.xml", Some(xml.as_bytes()))).unwrap();
+        view(&doc, around(&doc, "Cell", "table"))["indent_twips"].clone()
+    };
+    let styled = |id: &str| format!(r#"<w:tblStyle w:val="{id}"/>"#);
+    let far = r#"<w:tblInd w:w="500" w:type="dxa"/>"#;
+    for saved in ["", far] {
+        assert_eq!(indent("Normal Table", true, saved, ""), 0);
+        assert_eq!(indent("Normal Table", true, saved, &styled("Missing")), 0);
+        assert_eq!(indent("Normal Table", true, saved, &styled("Child")), 0);
+        assert_eq!(indent("Normal Table", true, saved, &styled("Own")), 300);
+        assert_eq!(
+            indent("Normal Table", true, saved, &styled("Lone")),
+            Value::Null
+        );
+        assert_eq!(indent("Normal Table", false, saved, ""), Value::Null);
+    }
+    assert_eq!(indent("Mine", true, far, ""), 500);
+    assert_eq!(indent("Mine", true, far, &styled("Missing")), 500);
+    assert_eq!(indent("Mine", true, "", ""), Value::Null);
+    assert_eq!(
+        indent("Mine", true, far, r#"<w:tblInd w:w="200" w:type="dxa"/>"#),
+        200
+    );
+}
+
+/// A page that starts with repeated header rows shows the stronger of the
+/// header's border and the next row's between them, as Word does.
+#[test]
+fn a_row_reports_the_border_it_has_below_a_repeated_header() {
+    let row = |text: &str, header: bool, side: &str, style: &str, size: u32| {
+        let header = if header {
+            "<w:trPr><w:tblHeader/></w:trPr>"
+        } else {
+            ""
+        };
+        format!(
+            r#"<w:tr>{header}<w:tc><w:tcPr><w:tcBorders><w:{side} w:val="{style}" w:sz="{size}"/></w:tcBorders></w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc></w:tr>"#
+        )
+    };
+    let table = |rows: String| {
+        Document::open(&with_body(&format!(
+            r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid>{rows}</w:tbl><w:p/>"#
+        )))
+        .unwrap()
+    };
+    let below = |doc: &Document, text: &str| {
+        view(doc, around(doc, text, "cell"))["header_border"]["size_eighths"].clone()
+    };
+    let doc = table(
+        row("Head", true, "bottom", "dashed", 48)
+            + &row("One", false, "top", "single", 8)
+            + &row("Two", false, "bottom", "single", 8),
+    );
+    assert_eq!(below(&doc, "Head"), Value::Null);
+    assert_eq!(below(&doc, "One"), 8, "a dashed border loses to any other");
+    assert_eq!(below(&doc, "Two"), 48);
+    let doc =
+        table(row("Head", false, "bottom", "single", 48) + &row("One", false, "top", "single", 8));
+    assert_eq!(below(&doc, "One"), Value::Null, "no header row is repeated");
+}
+
+/// Where a page break cuts a table, Word gives a row the border it would have
+/// as the table's first or last, and takes nothing from the row it is cut from.
+#[test]
+fn a_cell_reports_its_borders_at_a_page_break() {
+    let row = |text: &str, borders: &str| {
+        format!(
+            "<w:tr><w:tc><w:tcPr><w:tcBorders>{borders}</w:tcBorders></w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc></w:tr>"
+        )
+    };
+    let edge = |side: &str, size: u32| format!(r#"<w:{side} w:val="single" w:sz="{size}"/>"#);
+    let doc = Document::open(&with_body(&format!(
+        "<w:tbl><w:tblPr><w:tblBorders>{}{}{}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid>{}{}{}{}</w:tbl><w:p/>",
+        edge("top", 48),
+        edge("bottom", 24),
+        edge("insideH", 4),
+        row("First", &edge("bottom", 32)),
+        row("Plain", ""),
+        row("Own", &(edge("top", 16) + r#"<w:bottom w:val="nil"/>"#)),
+        row("Last", "")
+    )))
+    .unwrap();
+    let at_break = |text: &str| view(&doc, around(&doc, text, "cell"))["break_borders"].clone();
+    let line = |size: u32| json!({ "style": "single", "size_eighths": size });
+    assert_eq!(
+        at_break("Plain"),
+        json!({ "top": line(48), "bottom": line(24) })
+    );
+    let own = at_break("Own");
+    assert_eq!(
+        (&own["top"], &own["bottom"]["style"]),
+        (&line(16), &json!("nil"))
+    );
+}
+
+/// Word states a merged cell's top border on its first part and its bottom
+/// border on its last. A page break between them shows neither.
+#[test]
+fn a_merged_cell_reports_the_borders_of_its_middle_rows() {
+    let edge = |side: &str, size: u32| format!(r#"<w:{side} w:val="single" w:sz="{size}"/>"#);
+    let row = |text: &str, header: &str, part: &str| {
+        format!(
+            "<w:tr><w:trPr>{header}</w:trPr><w:tc><w:tcPr>{part}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc></w:tr>"
+        )
+    };
+    let doc = Document::open(&with_body(&format!(
+        "<w:tbl><w:tblPr><w:tblBorders>{}{}{}</w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid>{}{}{}{}</w:tbl><w:p/>",
+        edge("top", 16),
+        edge("bottom", 24),
+        edge("insideH", 4),
+        row("Head", "<w:tblHeader/>", &format!("<w:tcBorders>{}</w:tcBorders>", edge("bottom", 8))),
+        row("Merged", "", &format!(r#"<w:vMerge w:val="restart"/><w:tcBorders>{}</w:tcBorders>"#, edge("top", 48))),
+        row("", "", "<w:vMerge/>"),
+        row("", "", &format!("<w:vMerge/><w:tcBorders>{}</w:tcBorders>", edge("bottom", 48))),
+    )))
+    .unwrap();
+    let merged = view(&doc, around(&doc, "Merged", "cell"));
+    let line = |size: u32| json!({ "style": "single", "size_eighths": size });
+    assert_eq!(
+        merged["middle_borders"],
+        json!({ "top": line(16), "bottom": line(24), "header": line(8) })
+    );
+    assert_eq!(merged["break_borders"]["top"], line(48));
+    assert_eq!(
+        view(&doc, around(&doc, "Head", "cell")).get("middle_borders"),
+        None
+    );
 }
 
 /// Each expectation is what Word for Mac 16.109.1 drew for the fixture's

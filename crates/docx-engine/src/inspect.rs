@@ -114,17 +114,52 @@ pub enum Resolved {
     },
     Table {
         cells: BTreeMap<NodeId, CellPlacement>,
-        indent_twips: i32,
+        /// None when neither the table nor its style states one, which Word
+        /// does not treat as zero.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        indent_twips: Option<i32>,
         alignment: &'static str,
     },
     Cell {
+        /// The borders drawn around the cell. Where it meets one neighbour, the
+        /// stronger of the two cells' borders is on both.
         borders: Edges<Border>,
+        /// The borders the cell itself states, whatever its neighbours state.
+        own_borders: Box<Edges<Border>>,
+        /// The top and bottom borders the cell has where a page break cuts its
+        /// table there: the ones it would state in the table's first or last row.
+        break_borders: Box<Edges<Border>>,
+        /// The border on the cell's top where its table continues on a new page
+        /// with its header rows repeated above the cell: the stronger of the
+        /// header's and its own.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        header_border: Option<Box<Border>>,
+        /// Only on a cell merged over several rows.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        middle_borders: Option<Box<MiddleBorders>>,
         #[serde(skip_serializing_if = "Option::is_none")]
         shading: Option<String>,
         /// All four sides.
         margins_twips: Edges<i32>,
         vertical_align: &'static str,
     },
+}
+
+/// The borders a merged cell has where a page break cuts it between its own
+/// top and bottom. Word states a merged cell's top border on its first part
+/// and its bottom border on its last, so these take neither.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Serialize)]
+pub struct MiddleBorders {
+    /// Above the part that goes on at the top of a page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top: Option<Border>,
+    /// Below the part that ends at the foot of a page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<Border>,
+    /// Above the part that goes on below repeated header rows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<Border>,
 }
 
 /// Position on the displayed grid. Zero rows means a continuation covered by a visible start.
@@ -290,6 +325,8 @@ struct TableStyle<'a> {
     rows: usize,
     /// The header rows at the top, at least one.
     header: usize,
+    /// The rows at the top that repeat on each page, if any.
+    repeated: usize,
     row_band: usize,
     column_band: usize,
 }
@@ -427,6 +464,19 @@ impl<'a> Grid<'a> {
         end: usize,
         side: Side,
     ) -> Option<Border> {
+        self.stated_within(own, 0..self.style.rows, row, start, end, side)
+    }
+
+    /// The border a cell states on `side`, as if the table were only `rows`.
+    fn stated_within(
+        &self,
+        own: &Edges<Border>,
+        rows: std::ops::Range<usize>,
+        row: usize,
+        start: usize,
+        end: usize,
+        side: Side,
+    ) -> Option<Border> {
         let columns = self.rows[row].columns;
         let pick = |borders: &TableBorders, area: Area| match side {
             Side::Top if row == area.top => borders.outer.top.clone(),
@@ -437,8 +487,8 @@ impl<'a> Grid<'a> {
             Side::Left | Side::Right => borders.inside_v.clone(),
         };
         let whole = Area {
-            top: 0,
-            bottom: self.style.rows,
+            top: rows.start,
+            bottom: rows.end,
             start: 0,
             end: columns,
         };
@@ -931,7 +981,7 @@ impl Document {
             .collect();
         if let Some(grid) = grid {
             view.resolved = Some(Resolved::Table {
-                indent_twips: grid.props.indent.unwrap_or(0),
+                indent_twips: grid.props.indent,
                 alignment: match grid.props.alignment.as_deref() {
                     Some("center") => "center",
                     Some("right" | "end") => "right",
@@ -1272,8 +1322,8 @@ impl Document {
             for s in &chain {
                 props.overlay(&s.table);
             }
-            // Only margins take the implicit default table style here. The other properties
-            // still use the explicit style chain.
+            // Only the indent and margins take the implicit default table style here. The other
+            // properties still use the explicit style chain.
             if chain.last().is_none_or(|s| s.kind != "table") {
                 chain = self
                     .styles
@@ -1281,6 +1331,7 @@ impl Document {
                     .map(|style| self.styles.chain(&style.id))
                     .unwrap_or_default();
             }
+            props.indent = None;
             props.cell_margins = Edges::default();
             for s in chain {
                 if s.kind != "table" {
@@ -1290,7 +1341,9 @@ impl Document {
                     .as_deref()
                     .is_some_and(|name| name.eq_ignore_ascii_case("Normal Table"))
                 {
-                    // Word uses the built-in margins even if its saved style definition differs.
+                    // Word uses the built-in indent and margins even if its saved style
+                    // definition differs.
+                    props.indent = Some(0);
                     props.cell_margins = Edges {
                         top: Some(0),
                         left: Some(108),
@@ -1298,6 +1351,7 @@ impl Document {
                         right: Some(108),
                     };
                 } else {
+                    props.indent = s.table.indent.or(props.indent);
                     props.cell_margins.overlay(&s.table.cell_margins);
                 }
             }
@@ -1327,6 +1381,7 @@ impl Document {
             look: info.look,
             rows: self.rows(table).count(),
             header: header.max(1),
+            repeated: header,
             row_band: band(|s| s.row_band),
             column_band: band(|s| s.column_band),
             chain,
@@ -1409,6 +1464,41 @@ impl Document {
             grid.stated(&own, row, slot.start, slot.start + slot.span, side)
         };
         let mine = |row: usize, side: Side| grid.stated(&own, row, start, end, side);
+        let own_borders = Edges {
+            top: mine(top, Side::Top),
+            left: mine(top, Side::Left),
+            bottom: mine(bottom, Side::Bottom),
+            right: mine(top, Side::Right),
+        };
+        let at_break =
+            |row: usize, side: Side| grid.stated_within(&own, row..row + 1, row, start, end, side);
+        let break_borders = Edges {
+            top: at_break(top, Side::Top),
+            bottom: at_break(bottom, Side::Bottom),
+            left: None,
+            right: None,
+        };
+        let repeated = grid.style.repeated;
+        let below_header = |own: Option<Border>| {
+            (repeated > 0 && top >= repeated).then(|| {
+                let header = neighbour(repeated - 1, Side::Bottom, &|s| {
+                    s.start <= start && end <= s.start + s.span
+                });
+                settle(header, own)
+            })
+        };
+        let header_border = below_header(own_borders.top.clone());
+        let middle_borders = (bottom > top).then(|| {
+            let row = top + 1;
+            let none = Edges::default();
+            let at_break =
+                |side: Side| grid.stated_within(&none, row..row + 1, row, start, end, side);
+            Box::new(MiddleBorders {
+                top: at_break(Side::Top),
+                bottom: at_break(Side::Bottom),
+                header: below_header(grid.stated(&none, row, start, end, Side::Top)).flatten(),
+            })
+        });
         // A side across several cells keeps the cell's own border, and each of
         // those cells settles its part of the edge with it.
         let spans = |s: &CellSlot| s.start <= start && end <= s.start + s.span;
@@ -1417,20 +1507,20 @@ impl Document {
             top: settle(
                 top.checked_sub(1)
                     .and_then(|above| neighbour(above, Side::Bottom, &spans)),
-                mine(top, Side::Top),
+                own_borders.top.clone(),
             ),
             bottom: settle(
-                mine(bottom, Side::Bottom),
+                own_borders.bottom.clone(),
                 neighbour(bottom + 1, Side::Top, &spans),
             ),
             left: settle(
                 one_row
                     .then(|| neighbour(top, Side::Right, &|s| s.start + s.span == start))
                     .flatten(),
-                mine(top, Side::Left),
+                own_borders.left.clone(),
             ),
             right: settle(
-                mine(top, Side::Right),
+                own_borders.right.clone(),
                 one_row
                     .then(|| neighbour(top, Side::Left, &|s| s.start == end))
                     .flatten(),
@@ -1458,6 +1548,10 @@ impl Document {
         margins.overlay(&info.props.margins);
         Resolved::Cell {
             borders,
+            own_borders: Box::new(own_borders),
+            break_borders: Box::new(break_borders),
+            header_border: header_border.flatten().map(Box::new),
+            middle_borders,
             shading: shading.filter(|fill| fill != "auto"),
             margins_twips: margins,
             vertical_align: match info.props.vertical_align.as_deref() {

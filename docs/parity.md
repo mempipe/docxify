@@ -42,13 +42,19 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | Balanced columns | ✓ | ✗ | ? | #20 |
 | Headers and footers, first page and odd and even | ✓ | ✓ | ✓ | |
 | Footnotes and endnotes | ✓ | ✓ | ✓ | |
-| Keep rules, widows and orphans | ✓ | ✓ | ? | |
+| Keep rules, widows and orphans | ✓ | ◐ "Keep with next" and "Keep lines together" not inside table cells | ? | |
 | Tables: borders, fills, merged cells, repeated header rows | ✓ | ✓ | ✓ | |
 | Conditional table formatting | ✓ | ✓ | ? | 00008 |
 | Automatic-colour text on a dark fill | ✓ white | ✗ black | ? | #33 |
 | Borders where a merged cell meets several cells | ✓ | ◐ two lines can show | ? | #34 |
 | Thin double borders | ✓ | ✓ | ? | 00012 |
 | Nested tables | ✓ | ✓ | ? | 00015 |
+| Room for table borders, and one top margin for a row's cells | ✓ | ✓ | ? | 00027 (#85, #49, #86) |
+| Triple, thin-thick and other border styles | ✓ | ◐ waves straight, bevels flat, dash patterns approximate | ? | #90 |
+| Table borders joined at corners | ✓ | ✗ lines cross | ? | #91 |
+| Merged cells whose parts state different margins or borders | ✓ | ✗ the first part's margins | ? | #92 |
+| A table's outside border around each part at a page break | ✓ | ✓ | ? | 00027 |
+| A table's place across the page, by compatibility mode | ✓ | ✓ | ? | 00027 (#54) |
 | Table columns sized to their content | ✓ | ✗ stored widths | ? | #55 |
 | Cell margins when no table style sets them | ✓ none; Normal Table supplies 5.4pt | ✓ named and default style margins | ? | 00025 (#56) |
 | Cell margin edges that state no width in twips, such as `nil` | ✓ zero on a table or its style; on a cell, zero only without `w:w` | ✓ | ? | 00026 (#83) |
