@@ -1061,6 +1061,24 @@ test("rows joined by a merged cell with a footnote split where the break's borde
   for (let room = 30; room < 60; room++) assert.deepEqual(first(room), ["m", "a0"], `room ${room}`);
 });
 
+test("rows joined by a merged cell with a footnote break inside the last row rather than above it where both fit", () => {
+  const notes = new Map([["footnote:1", many(4, "n")]]);
+  const outer: Border = { style: "single", size_eighths: 8 };
+  const inner: Border = { style: "single", size_eighths: 96 };
+  const line = (text: string, points: number, note?: string) =>
+    para("", { spacing: { ...PROPS.spacing, line: points * 20, line_rule: "exact" } }, { inlines: [{ kind: "text", text, style, source: { at: 0, atom: false }, note }] });
+  const box = (blocks: Block[], column: number, top: Border, bottom: Border, rowspan = 1): Cell =>
+    ({ ...cell(blocks, rowspan, column), borders: { top, bottom }, ownBorders: { top, bottom }, breakBorders: { top: outer, bottom: outer } });
+  const merged: Cell = { ...box([line("m", 12)], 0, outer, outer, 2), margins: { top: 30, left: 0, bottom: 0, right: 0 }, middleBorders: { top: outer, bottom: outer } };
+  const rows = [[merged, box([line("a0", 12)], 1, outer, inner)], [box([line("b0", 10), line("b1", 14, "footnote:1")], 1, inner, outer)]];
+  const joined = table(rows, 0, [90, 90]);
+  joined.rows[0].cantSplit = true;
+  const section = { ...SMALL, page_height: 320 / TWIP };
+  const lead = para("lead", { spacing: { ...PROPS.spacing, line: (320 - 1 - 120) * 20, line_rule: "exact" } });
+  const [first] = layout([lead, joined], { notes, section, settings: { default_tab_stop_twips: 720, even_and_odd_headers: false, update_fields: false, compatibility_mode: 15 } });
+  assert.deepEqual(texts(first).filter((text) => /^[mab]\d?$/.test(text)), ["m", "a0", "b0"]);
+});
+
 test("a row with a footnote splits where only a narrow range of room lets each cell start above the break", () => {
   const notes = new Map([["footnote:1", [para("note one"), para("note two")]]]);
   const exact = (text: string, twips: number, note?: string) =>

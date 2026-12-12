@@ -1206,17 +1206,19 @@ export class Paginator {
    * Divides a group so its first part fits in `room`, in the last row that
    * starts above the break, or between two rows. Header rows joined by a
    * merged cell stay together. There is no second part where Word drew nothing
-   * for what is left.
+   * for what is left. With `fits`, the first part must also pass it.
    */
-  private split(group: Group, room: number, how: Break = {}): [Group, Group | null] | null {
+  private split(group: Group, room: number, how: Break = {}, fits?: (parts: [Group, Group | null]) => boolean): [Group, Group | null] | null {
     const { heights, bands, header } = group;
     const least = header === heights.length ? 0 : header;
     if (header > 1 && !least && !this.modern()) return null;
     let last = 0;
     for (let y = heights[0] + bands[1]; last < heights.length - 1 && y <= room + SLACK; y += heights[last] + bands[last + 1]) last++;
     for (let row = last; row >= least; row--) {
-      const parts = this.splitInside(group, row, room, how) ?? (row ? this.splitAbove(group, row, room, how) : null);
-      if (parts) return parts;
+      const inside = fits ? this.splitInsideFitting(group, row, room, how, fits) : this.splitInside(group, row, room, how);
+      if (inside) return inside;
+      const above = row ? this.splitAbove(group, row, room, how) : null;
+      if (above && (!fits || fits(above))) return above;
     }
     return how.loose && heights.length > 1 ? this.splitAbove(group, Math.max(1, least), Infinity, how) : null;
   }
@@ -1225,29 +1227,27 @@ export class Paginator {
   private splitAboveNotes(group: Group, room: number, others: string[], how: Break = {}): [Group, Group | null] | null {
     const spare = (notes: string[]) => room - this.noteGrowth([...others, ...notes]);
     const fits = ([head]: [Group, Group | null]) => head.height <= spare(head.notes) + SLACK;
-    let high = spare([]);
-    const most = this.split(group, high, how);
-    if (!group.notes.length) return most;
-    const whole = atBreak(group, "bottom").height;
-    const kept = most && fits(most) ? most : null;
-    if (kept && whole > high + SLACK) return kept;
-    // Where the whole group fits, a split ends it between rows, though a break in its last row may fit in less room.
-    high = Math.min(high, whole);
-    // The more rows stay, the more room their notes take, so the break is where both just fit. Where
-    // nothing is divided, the group fits whole with the border of a break below it, or nothing of it does.
+    return this.split(group, spare([]), how, group.notes.length ? fits : undefined);
+  }
+
+  /** The latest cut inside a row whose first part passes `fits`. */
+  private splitInsideFitting(group: Group, row: number, room: number, how: Break, fits: (parts: [Group, Group | null]) => boolean) {
+    const most = this.splitInside(group, row, room, how);
+    if (most === null || (most && fits(most))) return most;
+    // Within a row, more room keeps more of each cell and so more of its notes: the cut is where both just fit.
+    // Below some room no cut has something of each cell above it, and above some room all of the row fits.
     let best: [Group, Group | null] | null = null;
-    // Where no break fits, one may still lie in a range of room narrower than the usual half point.
-    for (let low = 0; high - low > (best ? 0.5 : SLACK); ) {
+    // A cut may fit only in a range of room narrower than the usual half point.
+    for (let low = 0, high = room; high - low > (best ? 0.5 : SLACK); ) {
       const middle = (low + high) / 2;
-      const parts = this.split(group, middle, how);
-      if (parts ? !fits(parts) : whole <= middle + SLACK) high = middle;
+      const parts = this.splitInside(group, row, middle, how);
+      if (parts === undefined || (parts && !fits(parts))) high = middle;
       else {
         low = middle;
         best = parts ?? best;
       }
     }
-    const rest = (parts: [Group, Group | null]) => parts[1]?.height ?? 0;
-    return kept && (!best || rest(kept) < rest(best)) ? kept : best;
+    return best;
   }
 
   /**
@@ -1259,8 +1259,11 @@ export class Paginator {
    *
    * A merged cell that goes on below the row is cut where the cells that end
    * in the row are, not at the page's foot.
+   *
+   * There is no cut where nothing of a cell can be above it (null), or where
+   * all of the row is (undefined).
    */
-  private splitInside(group: Group, row: number, room: number, how: Break): [Group, Group | null] | null {
+  private splitInside(group: Group, row: number, room: number, how: Break): [Group, Group | null] | null | undefined {
     const rule = group.rules[row];
     const top = !!how.fresh && row === 0;
     const must = how.forced || group.cantSplit[row];
@@ -1292,7 +1295,8 @@ export class Paginator {
     for (const i of started.keys()) if (past(i) > 0) cut(i, reach);
     const ends = [...left.values()].every((tail) => !tail.items.length);
     // Every line is above the break only where a nested row's height was cut to the page.
-    if (!cells.some((c, i) => left.has(started[i]) && c.stack.items.length) || (ends && (whole || row < group.rules.length - 1))) return null;
+    if (ends && (whole || row < group.rules.length - 1)) return undefined;
+    if (!cells.some((c, i) => left.has(started[i]) && c.stack.items.length)) return null;
     if (!(top && this.modern()) && cells.some((c, i) => c.row === row && started[i].rows === 1 && !c.stack.items.length && left.get(started[i])?.items.length)) return null;
     // Each part keeps the row's minimum height, the first as far as its page has room.
     const rules = group.rules.slice(0, row + 1).with(row, rule && { ...rule, value: Math.min(rule.value, fit) });
