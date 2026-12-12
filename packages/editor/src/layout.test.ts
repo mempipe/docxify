@@ -1034,6 +1034,33 @@ test("more room above a row with a footnote never moves the row's first line to 
   assert.deepEqual(rooms.slice(from).filter((room) => !first(room)), []);
 });
 
+test("more room above rows joined by a merged cell with a footnote never puts fewer of their lines on the page", () => {
+  const notes = new Map([["footnote:1", [para("note one")]], ["footnote:2", [para("note two")]]]);
+  const noted = (text: string, note: string) => para("", {}, { inlines: [{ kind: "text", text, style, source: { at: 0, atom: false }, note }] });
+  const merged = [noted("m0", "footnote:1"), para("m1"), noted("m2", "footnote:2"), para("m3"), para("m4")];
+  const rows = [[cell(merged, 2), cell("a0", 1, 1)], [cell("b0", 1, 1)]];
+  const section = { ...SMALL, page_height: 120 / TWIP };
+  const kept = (room: number) => {
+    const lead = para("lead", { spacing: { ...PROPS.spacing, line: (120 - room) * 20, line_rule: "exact" } });
+    return texts(layout([lead, table(rows, 0, [30, 30])], { notes, section })[0]).filter((text) => /^[mab]\d/.test(text)).length;
+  };
+  const counts = Array.from({ length: 80 }, (_, i) => kept(12 + i));
+  assert.deepEqual(counts.filter((count, i) => i && count < counts[i - 1]), []);
+});
+
+test("a row with a footnote splits where only a narrow range of room lets each cell start above the break", () => {
+  const notes = new Map([["footnote:1", [para("note one"), para("note two")]]]);
+  const exact = (text: string, twips: number, note?: string) =>
+    para("", { spacing: { ...PROPS.spacing, line: twips, line_rule: "exact" } }, { inlines: [{ kind: "text", text, style, source: { at: 0, atom: false }, note }] });
+  const rows = [[cell([exact("l0", 600)]), cell([exact("r0", 300), exact("r1", 301, "footnote:1")], 1, 1)]];
+  const section = { ...SMALL, page_height: 120 / TWIP };
+  const first = (room: number) => {
+    const lead = para("lead", { spacing: { ...PROPS.spacing, line: (120 - room) * 20, line_rule: "exact" } });
+    return texts(layout([lead, table(rows, 0, [30, 30])], { notes, section })[0]).filter((text) => /^[lr]\d/.test(text));
+  };
+  for (let room = 32; room <= 60; room++) assert.deepEqual(first(room), ["l0", "r0"], `room ${room}`);
+});
+
 test("a page break inside a merged cell gives it the borders of its middle rows, not those it starts and ends with", () => {
   const edge = (size_eighths: number): Border => ({ style: "single", size_eighths });
   const merged: Cell = { ...cell("m", 8), breakBorders: { top: edge(48), bottom: edge(48) }, middleBorders: { top: edge(8), bottom: edge(8), header: edge(16) } };
