@@ -1061,6 +1061,19 @@ test("rows joined by a merged cell with a footnote split where the break's borde
   for (let room = 30; room < 60; room++) assert.deepEqual(first(room), ["m", "a0"], `room ${room}`);
 });
 
+test("a row with a footnote keeps a later cut that fits only in a narrow range of room", () => {
+  const notes = new Map([["footnote:1", [para("note one"), para("note two")]]]);
+  const exact = (text: string, twips: number, note?: string) =>
+    para("", { spacing: { ...PROPS.spacing, line: twips, line_rule: "exact" } }, { inlines: [{ kind: "text", text, style, source: { at: 0, atom: false }, note }] });
+  const rows = [[cell([exact("l0", 300), exact("l1", 320)]), cell([exact("r0", 300), exact("r1", 321, "footnote:1")], 1, 1)]];
+  const section = { ...SMALL, page_height: 120 / TWIP };
+  const first = (room: number) => {
+    const lead = para("lead", { spacing: { ...PROPS.spacing, line: (120 - room) * 20, line_rule: "exact" } });
+    return texts(layout([lead, table(rows, 0, [30, 30])], { notes, section })[0]).filter((text) => /^[lr]\d/.test(text)).join(",");
+  };
+  for (let room = 31; room < 68; room++) assert.equal(first(room), "l0,l1,r0", `room ${room}`);
+});
+
 test("rows joined by a merged cell with a footnote break inside the last row rather than above it where both fit", () => {
   const notes = new Map([["footnote:1", many(4, "n")]]);
   const outer: Border = { style: "single", size_eighths: 8 };

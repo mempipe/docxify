@@ -1208,17 +1208,21 @@ export class Paginator {
    * merged cell stay together. There is no second part where Word drew nothing
    * for what is left. With `fits`, the first part must also pass it.
    */
-  private split(group: Group, room: number, how: Break = {}, fits?: (parts: [Group, Group | null]) => boolean): [Group, Group | null] | null {
+  private split(group: Group, room: number, how: Break = {}, fits?: (height: number, notes: string[]) => boolean): [Group, Group | null] | null {
     const { heights, bands, header } = group;
     const least = header === heights.length ? 0 : header;
     if (header > 1 && !least && !this.modern()) return null;
     let last = 0;
     for (let y = heights[0] + bands[1]; last < heights.length - 1 && y <= room + SLACK; y += heights[last] + bands[last + 1]) last++;
+    const passes = (parts: [Group, Group | null]) => !fits || fits(parts[0].height, parts[0].notes);
     for (let row = last; row >= least; row--) {
-      const inside = fits ? this.splitInsideFitting(group, row, room, how, fits) : this.splitInside(group, row, room, how);
+      // A break in or above this row keeps the rows before the one above it whole, and each cell that ends above it.
+      // Where those alone fail, it is not worth trying. A cut changes only the row it falls in.
+      if (fits && !fits(sum(heights.slice(0, Math.max(0, row - 1))) + sum(bands.slice(1, Math.max(1, row - 1))), group.cells.filter((c) => c.row + c.rows <= row).flatMap((c) => c.stack.notes))) continue;
+      const inside = fits ? this.splitInsideFitting(group, row, room, how, passes) : this.splitInside(group, row, room, how);
       if (inside) return inside;
       const above = row ? this.splitAbove(group, row, room, how) : null;
-      if (above && (!fits || fits(above))) return above;
+      if (above && passes(above)) return above;
     }
     return how.loose && heights.length > 1 ? this.splitAbove(group, Math.max(1, least), Infinity, how) : null;
   }
@@ -1226,7 +1230,7 @@ export class Paginator {
   /** Divides a group as `split` does, with room left for the footnotes of its first part and of `others`. */
   private splitAboveNotes(group: Group, room: number, others: string[], how: Break = {}): [Group, Group | null] | null {
     const spare = (notes: string[]) => room - this.noteGrowth([...others, ...notes]);
-    const fits = ([head]: [Group, Group | null]) => head.height <= spare(head.notes) + SLACK;
+    const fits = (height: number, notes: string[]) => height <= spare(notes) + SLACK;
     return this.split(group, spare([]), how, group.notes.length ? fits : undefined);
   }
 
@@ -1237,8 +1241,8 @@ export class Paginator {
     // Within a row, more room keeps more of each cell and so more of its notes: the cut is where both just fit.
     // Below some room no cut has something of each cell above it, and above some room all of the row fits.
     let best: [Group, Group | null] | null = null;
-    // A cut may fit only in a range of room narrower than the usual half point.
-    for (let low = 0, high = room; high - low > (best ? 0.5 : SLACK); ) {
+    // A later cut may fit only in a range of room narrower than half a point.
+    for (let low = 0, high = room; high - low > SLACK; ) {
       const middle = (low + high) / 2;
       const parts = this.splitInside(group, row, middle, how);
       if (parts === undefined || (parts && !fits(parts))) high = middle;
