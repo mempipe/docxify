@@ -543,3 +543,19 @@ fn content_nested_far_past_the_limit_is_refused_without_overflowing_the_stack() 
         .join()
         .unwrap();
 }
+
+#[test]
+fn the_deepest_allowed_content_is_edited_and_exported_on_a_small_stack() {
+    // Half the stack Rust gives a spawned thread. A walk that grows its frames
+    // enough to eat that margin fails here, before it aborts a real process.
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(|| {
+            let editor = docx_engine::editing::Editor::open(&nested_tables(32)).unwrap();
+            editor.view().unwrap().inspect_json();
+            editor.export().unwrap();
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
