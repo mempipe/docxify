@@ -13,6 +13,7 @@ These are not the builder's to change.
 - 2026-12-13, differences: "we try to follow spec, and if spec differ, we decide if we prefer interop with word or not." Each such choice is a compatibility exception under D1.
 - 2026-12-13, the release that carries the notices (D5) comes later.
 - 2026-12-13, the Rust standard library's own crates.io dependencies stay out of the notices for now.
+- 2026-12-13, the Symbol bytes that `symbol.txt` maps to private use cite the Unicode Character Database for their characters. Each takes the character named for its glyph, with values unchanged.
 
 ## The standard
 
