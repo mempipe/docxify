@@ -4,8 +4,6 @@ Measurements are from `main` at `57c4b3f` and this branch, built with Rust 1.100
 
 ### D1 — Refuse deep nesting when opening, instead of walking with explicit stacks
 
-Proposed: awaiting operator approval.
-
 Binding: a later pipeline that adds a command able to nest content, such as inserting a table into a cell or pasting.
 
 `Document::open` refuses a part whose nodes nest more than `MAX_DEPTH` levels. It returns `OpenError::Unsupported`, naming the part, with the reason "content nested more than 100 levels deep". The importer checks the depth of each node it adds. Once one is too deep it stops reading the story, so the import itself stays shallow.
@@ -18,11 +16,11 @@ What would overturn this: real documents that nest deeper than the limit, or a c
 
 ### D2 — The limit is 100 nodes deep, counting the story
 
-Proposed: awaiting operator approval.
-
 The limit is on node depth, not on tables or controls. The stack each walk uses grows with node depth, whichever kind of node nests. A table costs 3 levels (table, row and cell), so 32 nested tables fit, with the paragraph, run and text inside the innermost.
 
-The deepest of the 44 fixtures is 13 nodes deep. How deep Word lets tables nest was not measured.
+The deepest of the 44 fixtures is 13 nodes deep.
+
+Word has no such limit. Word 16.115.3 for Mac opened 10, 32, 33, 50, 63, 64, 65, 100, 200 and 1,000 nested tables. In each, the table around the first character, in the innermost cell, reported that many levels through AppleScript's `nesting level`. So the engine refuses documents Word opens. Matching Word would need every walk to use an explicit stack, which D1 rejected. Deep content controls and links were not measured: Word stopped answering AppleScript on 2,000 nested links.
 
 Before the change, on a 2 MiB thread, these depths aborted:
 
@@ -45,8 +43,6 @@ Rust's spawned threads, Tokio's workers and the test harness default to 2 MiB.
 What would overturn this: a real document that nests deeper, or a host whose stack is smaller than 512 KiB.
 
 ### D3 — A part that is too deep fails the whole open
-
-Proposed: awaiting operator approval.
 
 Headers, footers, notes and comments are refused as the body is. This matches how `open` already treats a story it cannot model, such as Strict Open XML. Skipping only that story would show the document without part of its content, without telling the reader.
 
