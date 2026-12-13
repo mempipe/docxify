@@ -23,11 +23,16 @@ pub fn root() -> PathBuf {
 pub fn generate() -> String {
     let root = root();
     let mut out = String::from(
-        "# Third-party notices\n\nThe docxify WebAssembly module and the `@mempipe/docxify-editor` package contain the following third-party work, each with the notice its license asks to go with every copy. Each is licensed under its own terms, given here. The Mempipe Source License in `LICENSE.md` does not apply to it.\n",
+        "# Third-party notices\n\nThe docxify WebAssembly module and the `@mempipe/docxify-editor` package are built from the following third-party work, each with the notice its license asks to go with every copy. The crates are listed for every platform their dependencies support, so the list can name a crate that a browser build leaves out. Each is licensed under its own terms, given here. The Mempipe Source License in `LICENSE.md` does not apply to it.\n",
     );
     for (file, notice) in EMBEDDED {
         out += &format!("\n## {file}\n\n{}", read(&root.join(notice)));
     }
+    out += &format!(
+        "\n## Rust standard library {}\n\nLicense: MIT OR Apache-2.0\n\nThe module links `core`, `alloc` and `std` from this Rust release.\n\n{}",
+        toolchain(),
+        read(&root.join("crates/docx-engine-wasm/notices/rust.txt"))
+    );
     for package in linked() {
         let name = package["name"].as_str().unwrap();
         let version = package["version"].as_str().unwrap();
@@ -96,8 +101,8 @@ fn linked() -> Vec<Value> {
 
 /// The license texts a package's notice carries: its license files, or the
 /// text kept in `notices/` for a package that ships none. Where the license
-/// is a choice, each choice here includes MIT, and the notice takes that one,
-/// leaving out the texts of the others.
+/// is a choice, the Apache-2.0, CC0-1.0 and Unlicense texts are left out, so
+/// the notice carries the remaining choice, such as MIT or MIT-0.
 fn texts(name: &str, license: &str, dir: &Path) -> Vec<String> {
     let choice = license.contains(" OR ");
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -125,6 +130,14 @@ fn texts(name: &str, license: &str, dir: &Path) -> Vec<String> {
         files.push(kept);
     }
     files.iter().map(|path| read(path)).collect()
+}
+
+/// The Rust release `rust-toolchain.toml` pins, whose standard library the
+/// module links.
+fn toolchain() -> String {
+    let file = read(&root().join("rust-toolchain.toml"));
+    let line = file.lines().find(|l| l.starts_with("channel")).unwrap();
+    line.split('"').nth(1).unwrap().to_string()
 }
 
 fn read(path: &Path) -> String {

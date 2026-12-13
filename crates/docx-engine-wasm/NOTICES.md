@@ -1,6 +1,6 @@
 # Third-party notices
 
-The docxify WebAssembly module and the `@mempipe/docxify-editor` package contain the following third-party work, each with the notice its license asks to go with every copy. Each is licensed under its own terms, given here. The Mempipe Source License in `LICENSE.md` does not apply to it.
+The docxify WebAssembly module and the `@mempipe/docxify-editor` package are built from the following third-party work, each with the notice its license asks to go with every copy. The crates are listed for every platform their dependencies support, so the list can name a crate that a browser build leaves out. Each is licensed under its own terms, given here. The Mempipe Source License in `LICENSE.md` does not apply to it.
 
 ## packages/editor/src/symbols.ts
 
@@ -17,6 +17,38 @@ Copyright (c) 1991-2011 Unicode, Inc. All Rights reserved.
 This file is provided as-is by Unicode, Inc. (The Unicode Consortium). No claims are made as to fitness for any particular purpose. No warranties of any kind are expressed or implied. The recipient agrees to determine applicability of information provided. If this file has been provided on magnetic media by Unicode, Inc., the sole remedy for any claim will be exchange of defective media within 90 days of receipt.
 
 Unicode, Inc. hereby grants the right to freely use the information supplied in this file in the creation of products supporting the Unicode Standard, and to make copies of this file in any form for internal or external distribution as long as this notice remains attached.
+
+## Rust standard library 1.100.0
+
+License: MIT OR Apache-2.0
+
+The module links `core`, `alloc` and `std` from this Rust release.
+
+Copyright (c) The Rust Project Contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 ## arc-swap 1.9.5
 

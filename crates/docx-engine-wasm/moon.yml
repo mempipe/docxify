@@ -2,10 +2,12 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 tasks:
-  # The notices test reads the editor's notice for its symbol tables.
+  # The notices test reads the editor's notice for its symbol tables, and the
+  # Rust release whose standard library the module links.
   test:
     inputs:
       - '/packages/editor/src/symbols-NOTICE.md'
+      - '/rust-toolchain.toml'
 
   deny:
     # Cargo skips this when cargo-deny is installed at this version.
