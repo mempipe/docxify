@@ -32,7 +32,7 @@ Word is the target. Docxodus is a measure of what an open engine already offers,
 | --- | --- | --- | --- | --- |
 | Open `.docx`, `.dotx`, `.docm`, `.dotm` | ✓ | ✓ | ✓ | |
 | Open Strict Open XML | ✓ | ✗ refused | ? | |
-| Open content nested more than 100 levels deep | ✓ | ✗ refused | ? | 00028 |
+| Open more than 32 tables inside one another, or other content more than 100 levels deep | ✓ in 16.115.3 | ✗ refused | ? | 00028 |
 | Save keeps what was not edited | ✓ | ✓ | ✓ | |
 
 ## What the pages show

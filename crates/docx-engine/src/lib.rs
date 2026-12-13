@@ -250,7 +250,7 @@ impl Document {
             if importer.too_deep {
                 return Err(OpenError::Unsupported {
                     part: part.to_string(),
-                    reason: format!("content nested more than {} levels deep", import::MAX_DEPTH),
+                    reason: import::TOO_DEEP.to_string(),
                 });
             }
             self.source_ids.read(&parsed);
