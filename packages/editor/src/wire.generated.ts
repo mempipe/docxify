@@ -530,8 +530,8 @@ export interface Settings {
   default_tab_stop_twips: number;
   even_and_odd_headers: boolean;
   /**
-   * `w:updateFields` (ECMA-376 Part 1, §17.15.1.90): the application that
-   * opens the file updates its fields.
+   * `w:updateFields` (ECMA-376 Part 1, §17.15.1.90): asks the application
+   * that opens the file to update its fields.
    */
   update_fields: boolean;
 }

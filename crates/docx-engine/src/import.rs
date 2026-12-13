@@ -1618,8 +1618,8 @@ impl Theme {
 pub struct Settings {
     pub default_tab_stop_twips: u32,
     pub even_and_odd_headers: bool,
-    /// `w:updateFields` (ECMA-376 Part 1, §17.15.1.90): the application that
-    /// opens the file updates its fields.
+    /// `w:updateFields` (ECMA-376 Part 1, §17.15.1.90): asks the application
+    /// that opens the file to update its fields.
     pub update_fields: bool,
     /// The `compatibilityMode` custom compatibility setting (ECMA-376 Part 1,
     /// §17.15.3.4, whose meaning the standard leaves to implementations): the
