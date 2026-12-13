@@ -26,6 +26,13 @@ function open() {
   return { session, leaf, type, text: () => session.replica.text(leaf) };
 }
 
+test("the engine gives the third-party notices the package ships", () => {
+  const notices = engine.notices();
+  assert.match(notices, /^# Third-party notices\n/);
+  assert.match(notices, /\n## roxmltree /);
+  assert.equal(notices, readFileSync(new URL("../NOTICES.md", import.meta.url), "utf8"));
+});
+
 test("a view-only session refuses an edit and leaves the document as it was", () => {
   const { session, type, text } = open();
   const before = text();

@@ -1,5 +1,6 @@
-//! `SetUpdateFields`: whether Word updates the document's fields when it
-//! opens the file, the settings part's `w:updateFields`.
+//! `SetUpdateFields`: the settings part's `w:updateFields` (ECMA-376 Part 1,
+//! §17.15.1.90), which asks the application that opens the file to update its
+//! fields.
 //!
 //! Export rewrites only that element, and only when the command left it
 //! other than the file had it. A document without a settings part gets one

@@ -496,7 +496,7 @@ export interface Editor {
   startComment(): void;
   /** Replies to the comment with this ID, as `by`. */
   reply(comment: string, text: string, by: Track): boolean;
-  /** Asks Word to update the document's fields when it opens the file, or stops asking. */
+  /** Sets or clears `w:updateFields` (ECMA-376 Part 1, §17.15.1.90), which asks the application that opens the file to update its fields. */
   updateFields(on: boolean): void;
   /** Fills the content control with this ID as a form does. */
   fill(control: NodeId, fill: Fill): boolean;

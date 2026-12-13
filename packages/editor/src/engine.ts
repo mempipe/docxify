@@ -1,7 +1,7 @@
 // A typed facade over the wasm-bindgen output in ./pkg. The same module runs
 // in Node and in the browser; only how the .wasm bytes are obtained differs.
 
-import init, { DocxDocument, DocxReplica, initSync, sharedFormat, validate } from "./pkg/docx_engine_wasm.js";
+import init, { DocxDocument, DocxReplica, initSync, notices, sharedFormat, validate } from "./pkg/docx_engine_wasm.js";
 import type {
   Resolution,
   Command,
@@ -69,6 +69,12 @@ export interface DocxEngine {
   validate(bytes: Uint8Array): ValidationReport;
 }
 
+/** The engine `loadDocxEngine` gives. */
+export interface LoadedDocxEngine extends DocxEngine {
+  /** The third-party notices of the module and this package, as Markdown, for a host to show its users. */
+  notices(): string;
+}
+
 function shared(replica: DocxReplica): DocxShared {
   return {
     inspect: () => JSON.parse(replica.inspect()) as Inspection,
@@ -106,7 +112,7 @@ function shared(replica: DocxReplica): DocxShared {
  */
 export async function loadDocxEngine(
   wasm?: BufferSource | URL,
-): Promise<DocxEngine> {
+): Promise<LoadedDocxEngine> {
   if (wasm instanceof URL || wasm === undefined) {
     await init(wasm ? { module_or_path: wasm } : undefined);
   } else {
@@ -114,6 +120,7 @@ export async function loadDocxEngine(
   }
   return {
     roomPrefix: `yrs-v${sharedFormat().split("/").at(-1)}:`,
+    notices,
     open(bytes) {
       const doc = DocxDocument.open(bytes);
       return {

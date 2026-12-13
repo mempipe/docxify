@@ -447,7 +447,7 @@ export class Surface {
     return true;
   }
 
-  /** Asks Word to update the document's fields when it opens the file, or stops asking. */
+  /** Sets or clears `w:updateFields` (ECMA-376 Part 1, §17.15.1.90), which asks the application that opens the file to update its fields. */
   updateFields(on: boolean) {
     this.active.editor.updateFields(on);
   }

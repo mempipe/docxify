@@ -2,8 +2,9 @@
 // characters. Unicode fonts need the glyph each byte represents.
 
 // Symbol: https://www.unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt
-// Modern equivalents for former corporate-use glyphs: Apple SYMBOL.TXT.
-// https://www.unicode.org/Public/MAPPINGS/VENDORS/APPLE/SYMBOL.TXT
+// Bytes it maps to the Corporate Use Subarea take the character the Unicode
+// Character Database names for the same glyph, such as U+239B LEFT
+// PARENTHESIS UPPER HOOK: https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt
 /*
  Copyright (c) 1991-2011 Unicode, Inc. All Rights reserved.
 

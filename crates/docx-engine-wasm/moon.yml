@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://moonrepo.dev/schemas/project.json
+$schema: 'https://moonrepo.dev/schemas/project.json'
+
+tasks:
+  # The notices test reads the editor's notice for its symbol tables.
+  test:
+    inputs:
+      - '/packages/editor/src/symbols-NOTICE.md'
+
+  deny:
+    # Cargo skips this when cargo-deny is installed at this version.
+    command: 'cargo install --locked cargo-deny --version 0.22.3'
+    inputs:
+      - '/deny.toml'
+
+  licenses:
+    # The licenses of everything the workspace links, checked once here
+    # rather than in every crate.
+    command: 'cargo deny check licenses'
+    deps:
+      - 'deny'
+    inputs:
+      - '/deny.toml'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/crates/*/Cargo.toml'

@@ -100,7 +100,7 @@ pub struct Document {
     theme: Theme,
     /// The settings part, if the document has one.
     settings_part: Option<String>,
-    /// Whether the file asked Word to update its fields on open.
+    /// Whether the file asked for its fields to be updated on open.
     opened_update_fields: bool,
     fields: fields::FieldIndex,
     parsed_parts: Vec<String>,

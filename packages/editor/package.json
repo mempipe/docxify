@@ -1,7 +1,7 @@
 {
   "name": "@mempipe/docxify-editor",
   "version": "0.2.1",
-  "description": "A browser editor and viewer for DOCX, on pages laid out as Word lays them out.",
+  "description": "A browser editor and viewer for DOCX, laid out on pages.",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
     "type": "git",
@@ -10,7 +10,8 @@
   },
   "files": [
     "dist",
-    "LICENSE.md"
+    "LICENSE.md",
+    "NOTICES.md"
   ],
   "publishConfig": {
     "access": "public"

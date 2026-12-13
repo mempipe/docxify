@@ -1,0 +1,14 @@
+# `cargo deny check licenses` fails when a dependency's license is not one of
+# these. Each is permissive, so it can ship inside the WebAssembly module with
+# its notice (see crates/docx-engine-wasm/NOTICES.md). Adding a license here is
+# a decision: a copyleft one would change what the module's license can be.
+
+[graph]
+# Dev-dependencies build the tests and are not shipped.
+exclude-dev = true
+
+[licenses]
+allow = ["Apache-2.0", "CC0-1.0", "MIT", "MIT-0", "Unicode-3.0", "Unlicense", "Zlib"]
+# The workspace's own crates are not published, and carry the Mempipe Source
+# License in LICENSE.md.
+private = { ignore = true }
