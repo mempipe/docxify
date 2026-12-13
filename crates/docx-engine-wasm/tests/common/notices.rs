@@ -29,9 +29,10 @@ pub fn generate() -> String {
         out += &format!("\n## {file}\n\n{}", read(&root.join(notice)));
     }
     out += &format!(
-        "\n## Rust standard library {}\n\nLicense: MIT OR Apache-2.0\n\nThe module links `core`, `alloc` and `std` from this Rust release.\n\n{}",
+        "\n## Rust standard library {}\n\nLicense: MIT OR Apache-2.0, and Unicode-3.0 for the Unicode tables in `core`\n\nThe module links `core`, `alloc` and `std` from this Rust release.\n\n{}\n{}",
         toolchain(),
-        read(&root.join("crates/docx-engine-wasm/notices/rust.txt"))
+        read(&root.join("crates/docx-engine-wasm/notices/rust.txt")),
+        read(&root.join("crates/docx-engine-wasm/notices/rust-unicode.txt"))
     );
     for package in linked() {
         let name = package["name"].as_str().unwrap();
@@ -136,7 +137,10 @@ fn texts(name: &str, license: &str, dir: &Path) -> Vec<String> {
 /// module links.
 fn toolchain() -> String {
     let file = read(&root().join("rust-toolchain.toml"));
-    let line = file.lines().find(|l| l.starts_with("channel")).unwrap();
+    let line = file
+        .lines()
+        .find(|l| l.trim_start().starts_with("channel"))
+        .unwrap();
     line.split('"').nth(1).unwrap().to_string()
 }
 
