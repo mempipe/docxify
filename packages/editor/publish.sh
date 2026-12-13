@@ -24,7 +24,9 @@ if npm view "$name@$version" version >/dev/null 2>&1; then
 fi
 
 # Build, then run every check the package has, so what is published passed them.
-moon run editor:test editor:types
+# The module's notices are checked against the generator, and its dependencies'
+# licenses against the allow list, in the crate that builds it.
+moon run editor:test editor:types docx-engine-wasm:test docx-engine-wasm:licenses
 
 # npm, not pnpm: npm makes the exchange with GitHub that trusted publishing needs.
 echo "Publishing $name@$version with npm $(npm --version)"
