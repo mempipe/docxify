@@ -1,6 +1,6 @@
 # @mempipe/docxify-editor
 
-The browser editor for DOCX, as a package. It wraps the engine's WebAssembly module, lays a document out on pages as Word does, and lets people edit on the pages, alone or together.
+The browser editor for DOCX, as a package. It wraps the engine's WebAssembly module, lays a document out on pages, and lets people edit on the pages, alone or together.
 
 It is published to npm:
 
