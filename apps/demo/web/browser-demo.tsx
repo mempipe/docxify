@@ -411,6 +411,11 @@ function App() {
                 ))}
               </section>
             )}
+            <section>
+              <a className="demo-row" href="./dist/NOTICES.txt" target="_blank" rel="noreferrer">
+                Licenses and notices
+              </a>
+            </section>
           </nav>
         )}
         <main className="demo-main" id="view">

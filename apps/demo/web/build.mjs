@@ -4,19 +4,22 @@
 //
 // Needs a built @mempipe/docxify-editor. Writes web/dist/: the page's script
 // bundled with the editor, and the WebAssembly module beside it, where the
-// engine looks for it.
+// engine looks for it, and NOTICES.txt: the licenses of the third-party work
+// the page serves.
 
-import { copyFileSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
+import { loadDocxEngine } from "@mempipe/docxify-editor/engine";
 
 const web = dirname(fileURLToPath(import.meta.url));
 const dist = join(web, "dist");
 
 rmSync(dist, { recursive: true, force: true });
-await build({
+const { metafile } = await build({
+  metafile: true,
   // The browser checks import ./dist/editor.js in the page to call one of the
   // editor's functions, so the editor is an entry too. Splitting gives the
   // two entries one copy of everything they share.
@@ -37,10 +40,44 @@ await build({
   loader: { ".woff2": "file", ".woff": "file" },
   logLevel: "warning",
 });
-copyFileSync(
-  fileURLToPath(import.meta.resolve("@mempipe/docxify-editor/docx_engine_wasm_bg.wasm")),
-  join(dist, "docx_engine_wasm_bg.wasm"),
+const wasm = join(dist, "docx_engine_wasm_bg.wasm");
+copyFileSync(fileURLToPath(import.meta.resolve("@mempipe/docxify-editor/docx_engine_wasm_bg.wasm")), wasm);
+
+// The packages bundled into the page, and the fonts the editor loads at run
+// time from node_modules. esbuild's legal comments alone omit licenses kept in
+// package files.
+const packages = new Set();
+for (const output of Object.values(metafile.outputs)) {
+  for (const input of Object.keys(output.inputs)) {
+    const dir = input.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0];
+    if (dir) packages.add(join(web, dir));
+  }
+}
+const { dependencies } = JSON.parse(readFileSync(join(web, "package.json"), "utf8"));
+for (const name of Object.keys(dependencies).filter((name) => name.startsWith("@fontsource/"))) {
+  packages.add(join(web, "node_modules", name));
+}
+// Each is permissive. Adding one is a decision: a copyleft license would change
+// what the page's license can be.
+const allowed = new Set(["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "OFL-1.1"]);
+const notices = [(await loadDocxEngine(readFileSync(wasm))).notices()];
+for (const dir of [...packages].sort()) {
+  const { name, version, license } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  if (!allowed.has(license)) throw new Error(`${name} ${version} is licensed ${license}, which is not in the allowed list`);
+  const files = readdirSync(dir).filter((file) => /^(licen[cs]e|copying|notice)\b/i.test(file));
+  if (!files.some((file) => /^(licen[cs]e|copying)\b/i.test(file))) throw new Error(`${name} ${version} ships no license file`);
+  notices.push(`## ${name} ${version}\n\nLicense: ${license}`, ...files.map((file) => readFileSync(join(dir, file), "utf8").trimEnd()));
+}
+const samples = join(web, "../../../fixtures/real-world");
+notices.push(
+  "## Sample documents\n\nSee fixtures/real-world/README.md for their sources.",
+  "### opc-*.docx (Open-Xml-PowerTools)",
+  readFileSync(join(samples, "OPEN-XML-POWERTOOLS-LICENSE"), "utf8").trimEnd(),
+  "### python-docx.docx (python-docx 1.2.0)",
+  readFileSync(join(samples, "PYTHON-DOCX-LICENSE"), "utf8").trimEnd(),
+  readFileSync(join(web, "../../../LICENSE.md"), "utf8").trimEnd(),
 );
+writeFileSync(join(dist, "NOTICES.txt"), `${notices.join("\n\n")}\n`);
 
 const size = (path) => {
   const bytes = readFileSync(path);
