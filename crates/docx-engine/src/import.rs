@@ -27,7 +27,8 @@ pub(crate) struct Importer<'a> {
     /// Open move ranges as (ID, name), innermost last; they can span paragraphs too.
     moves: Vec<(Option<String>, Option<String>)>,
     /// A node is nested deeper than `MAX_DEPTH`. Every nesting passes through
-    /// `block` or `inline`, which then return at once, so reading goes no deeper.
+    /// `block` or `inline`, which then return at once, so reading goes at most
+    /// a table's row and cell deeper.
     pub too_deep: bool,
 }
 
@@ -35,10 +36,6 @@ pub(crate) struct Importer<'a> {
 /// inspecting and exporting recurse once for each level, so deeper content
 /// could overflow the stack, which aborts the process.
 pub(crate) const MAX_DEPTH: usize = 100;
-/// Why `open` refuses such content. A table takes 3 levels, and the innermost
-/// one's paragraph, run and text 3 more.
-pub(crate) const TOO_DEEP: &str =
-    "content nested more than 100 levels deep, such as more than 32 tables inside one another";
 
 /// A field being read: its begin character or simple field, its instruction
 /// so far, and whether its separator is past, so that text is its result.
