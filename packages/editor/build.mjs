@@ -29,6 +29,8 @@ cpSync(join(here, "src/pkg"), join(here, "dist/pkg"), { recursive: true });
 cpSync(join(here, "src/ui/styles.css"), join(here, "dist/ui/styles.css"));
 // The published package carries the repository's license beside its files.
 cpSync(join(root, "LICENSE.md"), join(here, "LICENSE.md"));
+// And the third-party notices the WebAssembly module embeds, as a file too.
+cpSync(join(root, "crates/docx-engine-wasm/NOTICES.md"), join(here, "NOTICES.md"));
 
 const size = (path) => {
   const bytes = readFileSync(path);

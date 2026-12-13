@@ -44,6 +44,7 @@ tasks:
       - 'dist'
       - 'src/pkg'
       - 'LICENSE.md'
+      - 'NOTICES.md'
 
   test:
     command: 'pnpm run test'

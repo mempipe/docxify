@@ -10,7 +10,8 @@
   },
   "files": [
     "dist",
-    "LICENSE.md"
+    "LICENSE.md",
+    "NOTICES.md"
   ],
   "publishConfig": {
     "access": "public"

@@ -7,6 +7,13 @@ use docx_engine::{validate_package, Command, Document, NodeId, Point};
 use docx_engine_yrs::Replica;
 use wasm_bindgen::prelude::*;
 
+/// The third-party notices of the module and the editor package, which travel
+/// inside the module even when a host moves or renames it.
+#[wasm_bindgen]
+pub fn notices() -> String {
+    include_str!("../NOTICES.md").to_owned()
+}
+
 #[wasm_bindgen(js_name = formatNumber)]
 pub fn format_number(n: u32, format: &str) -> String {
     docx_engine::format_number(n, format)
