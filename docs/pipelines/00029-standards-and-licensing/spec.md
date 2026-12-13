@@ -9,6 +9,10 @@ These are not the builder's to change.
 - 2026-12-13, direction: ECMA-376 / ISO/IEC 29500 is the primary specification, and Word is an interoperability test. Notices travel with every distribution.
 - 2026-12-13, wording: describe docxify by the standard first, then its interoperability with Word. "mentioning word for interoperability is ok, but focus is on standard ecma. do not mention parent company".
 - 2026-12-13, the layout comparison script `apps/demo/scripts/compare-with-word.mjs` stays as it is.
+- 2026-12-13, approval: every decision in this spec is approved.
+- 2026-12-13, differences: "we try to follow spec, and if spec differ, we decide if we prefer interop with word or not." Each such choice is a compatibility exception under D1.
+- 2026-12-13, the release that carries the notices (D5) comes later.
+- 2026-12-13, the Rust standard library's own crates.io dependencies stay out of the notices for now.
 
 ## The standard
 
@@ -17,8 +21,6 @@ These are not the builder's to change.
 Binding: later pipelines that decide how docxify reads, lays out or writes DOCX.
 
 Overturns: 00004 D1, only its bullets that make Word the measure and the source of what the engine resolves. Its other bullets stand.
-
-Proposed: awaiting operator approval.
 
 The reference is [ECMA-376](https://ecma-international.org/publications-and-standards/standards/ecma-376/), in these editions:
 
@@ -44,14 +46,12 @@ What would overturn this: an operator decision to adopt a different primary spec
 
 ### D2 — The module and the package carry the notices of what they include
 
-Proposed: awaiting operator approval.
-
 The WebAssembly module links Rust crates under permissive licenses that ask for their notice to go with every copy. The editor package embeds Unicode mapping data in `symbols.ts`. So:
 
 - **One generated file.** `crates/docx-engine-wasm/NOTICES.md` is written from `cargo metadata` by `cargo run -p docx-engine-wasm --example make_notices`. It follows the module's normal dependencies on any platform, without proc macros, which run at compile time and are not linked. It is deckify's 00010 D2 method.
 - **Every platform, not only the browser's.** Filtering to `wasm32-unknown-unknown` would drop about ten crates, `r-efi` among them, and its kept text. The list stays on every platform, as deckify's notices do, so both projects generate notices the same way and the generator needs no build flags. Listing a crate the build leaves out costs nothing, and the header says the list can. The cost is keeping `r-efi`'s text current.
 - **Each crate's own text.** A crate's license files are copied as they are. Where a crate offers a choice of licenses, the Apache-2.0, CC0-1.0 and Unlicense texts are left out, and the notice carries the remaining choice, MIT or MIT-0. A crate that ships no license file has its upstream text kept in `crates/docx-engine-wasm/notices/`, from the commit its published version records.
-- **The Rust standard library.** The module links `core`, `alloc` and `std`, which `cargo metadata` does not list. The notice adds Rust's MIT text and the Unicode License v3 that Rust applies to `core`'s Unicode tables, kept in `notices/`, under the release `rust-toolchain.toml` pins, so a toolchain change makes the file stale. The standard library's own crates.io dependencies, which Rust lists in the toolchain's `COPYRIGHT-library.html`, are not listed; that is the operator's call.
+- **The Rust standard library.** The module links `core`, `alloc` and `std`, which `cargo metadata` does not list. The notice adds Rust's MIT text and the Unicode License v3 that Rust applies to `core`'s Unicode tables, kept in `notices/`, under the release `rust-toolchain.toml` pins, so a toolchain change makes the file stale. The standard library's own crates.io dependencies, which Rust lists in the toolchain's `COPYRIGHT-library.html`, are not listed, as the operator accepted.
 - **Data tables beside the code.** `packages/editor/src/symbols-NOTICE.md` names the sources of the symbol tables and carries the Unicode notice. The generator includes it.
 - **Inside the module.** `notices()` returns the file from the module, so a host that moves or renames the module still has them. The engine `loadDocxEngine` gives exposes it as `notices()`, on a `LoadedDocxEngine` type that extends `DocxEngine`. `DocxEngine` itself is unchanged, so a host's own engine adapter still type-checks.
 - **In the package.** The editor's build copies the file to `NOTICES.md`, and `package.json` `files` lists it.
@@ -62,8 +62,6 @@ Rejected: a hand-kept list. It goes stale on the first dependency update.
 
 ### D3 — Checks fail on a disallowed license or a stale notice
 
-Proposed: awaiting operator approval.
-
 - **Rust.** `moon run docx-engine-wasm:licenses` runs `cargo deny check licenses` against the allow list in `deny.toml`: Apache-2.0, CC0-1.0, MIT, MIT-0, Unicode-3.0, Unlicense and Zlib. Development dependencies are left out, since they are not shipped.
 - **Stale notices.** A test in `crates/docx-engine-wasm/tests/notices.rs` fails when `NOTICES.md` differs from what the generator writes. `packages/editor/src/session.test.ts` checks that `engine.notices()` matches the packed file.
 - **Before publishing.** `packages/editor/publish.sh` runs both Rust checks with the package's own, since the package's test alone compares two copies of the same file.
@@ -72,8 +70,6 @@ Proposed: awaiting operator approval.
 Adding a license to either list is a decision. A copyleft license would change what the distribution's license can be.
 
 ### D4 — The demo links its notices
-
-Proposed: awaiting operator approval.
 
 The demo's build writes `web/dist/NOTICES.txt`, in this order:
 
@@ -87,8 +83,6 @@ The demo's build writes `web/dist/NOTICES.txt`, in this order:
 
 ### D5 — Published versions without notices are fixed by the next release
 
-Proposed: awaiting operator approval.
-
 The published versions 0.1.0 to 0.2.1 of `@mempipe/docxify-editor` include the module without its third-party notices. 0.1.1 and later keep the Unicode notice inside `dist/symbols.js`.
 
 Recommended, after the operator approves a release:
@@ -101,8 +95,6 @@ This pipeline publishes nothing.
 ## Gaps against the standard
 
 ### D6 — Divergences go to their own pipelines
-
-Proposed: awaiting operator approval.
 
 The earlier decisions that interpret markup were read against ECMA-376 5th edition. Clauses are in Part 1 unless named otherwise. Behavior is unchanged here. Each item below needs its own pipeline, which either follows the clause or records a compatibility exception under D1.
 
