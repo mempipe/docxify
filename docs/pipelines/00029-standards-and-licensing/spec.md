@@ -13,6 +13,7 @@ These are not the builder's to change.
 - 2026-12-13, differences: "we try to follow spec, and if spec differ, we decide if we prefer interop with word or not." Each such choice is a compatibility exception under D1.
 - 2026-12-13, the release that carries the notices (D5) comes later.
 - 2026-12-13, the Rust standard library's own crates.io dependencies stay out of the notices for now.
+- 2026-12-13, the update-fields menu item reads "Mark fields to update on open".
 - 2026-12-13, the Symbol bytes that `symbol.txt` maps to private use cite the Unicode Character Database for their characters. Each takes the character named for its glyph, with values unchanged.
 
 ## The standard
@@ -137,7 +138,7 @@ The earlier decisions that interpret markup were read against ECMA-376 5th editi
 
 Not checked: Part 2 against 00001's package rules, §17.4.84 `vMerge`, and the layout code behind 00014, 00015 and 00027, which was taken from their specs.
 
-Recommended order: the four small gaps first (toggle properties, the last default style, `w:temporary` and `mc:Ignorable`), then the table-style choices as one pipeline, since they share fixtures and checks.
+Tracked in issue #98. Recommended order: the four small gaps first (toggle properties, the last default style, `w:temporary` and `mc:Ignorable`), then the table-style choices as one pipeline, since they share fixtures and checks.
 
 ## What stays
 
