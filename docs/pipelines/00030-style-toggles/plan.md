@@ -3,10 +3,11 @@
 - [x] Reproduce the hidden run and cover all three levels, document defaults, direct formatting and export.
 - [x] Combine the resolved levels in the engine. Other properties keep their existing precedence.
 - [x] Check the editor and the repository.
+- [x] Match Word when a toggle is on by default and verify both default settings.
 
 ## Verification
 
-Both new toggle tests failed before the change. `cargo test -p docx-engine --test codec -- toggles_ last_default table_styles_format_the_parts` passed all five checks, including the header and first column overlap in table A of `table-styles.docx`.
+Before D2, the regression test failed when the character style turned off hidden text. `cargo test -p docx-engine --test codec -- toggles_ last_default table_styles_format_the_parts` passed all six checks, including the header and first column overlap in table A of `table-styles.docx`.
 
 A Node 26.13.1 check opened a temporary DOCX in the built WebAssembly module and passed the body through the editor's Blocks and LineBreaker. A run hidden at both paragraph and character levels appeared. Runs hidden only by a paragraph style, by a parent and child paragraph style, or by direct formatting stayed hidden.
 
@@ -14,17 +15,22 @@ With Rust 1.100.0 from rustup, `moon check --all` passed 23 tasks. `node apps/de
 
 ## Word interoperability
 
-On 2026-12-13, `node apps/demo/scripts/compare-with-word.mjs` compared the editor at `0a16e96` with Word 16.115.3 for Mac. The comparison scores lines. For formatting, compare `pdftohtml -xml -zoom 1 -stdout -i` on Word's PDF with the effective run properties. The local inputs and PDFs are under `target/word-compare/verify98--*`.
+On 2026-12-13, `node apps/demo/scripts/compare-with-word.mjs` compared the editor with Word 16.115.3 for Mac. The script scores lines. A separate check compared the visible text, bold and italic from `pdftohtml -xml -zoom 1 -stdout -i` on Word's PDFs with the WebAssembly inspection. Local inputs and PDFs are under `target/word-compare/interop98--*` and `target/word-compare/verify98--*`.
 
 With no document default, Word and the editor agreed on bold and italic for a parent and child paragraph style, two and three style levels, and direct on and off. Both showed text hidden by both a paragraph and a character style.
 
 To test bold and hidden text, independently vary the paragraph and character settings between omitted, off and on. Give each pair two runs. Force the second visible by direct formatting to read its bold value. Keep paragraph marks visible. The counts below apply separately to each property.
 
-| Document default | Matches with Word on `main` (`2a3fda5`) | Matches on `0a16e96` |
-| --- | --- | --- |
-| Omitted | 7 of 9 | 9 of 9 |
-| On | 7 of 9 | 5 of 9 |
+| Document default | Matches on `main` (`2a3fda5`) | Matches under §17.7.3 (`0a16e96`) | Matches with D2 |
+| --- | --- | --- | --- |
+| Omitted | 7 of 9 | 9 of 9 | 9 of 9 |
+| On | 7 of 9 | 5 of 9 | 9 of 9 |
 
-With the default on, Word turned the property off when exactly one style specified off. [D1](spec.md) keeps it on under §17.7.3. For example, with hidden text on by default and a character style setting `w:vanish w:val="0"`, Word and `main` show the text. This branch hides it. None of the 44 fixtures enables either document default.
+With the default on, Word turned the property off when exactly one of the two styles specified off. The [interoperability exception](spec.md) preserves this behavior. With bold and italic on by default, all 27 combinations of table, paragraph and character settings also matched Word for both properties.
 
-Separately, Word joins two paragraphs when the first paragraph mark is hidden. A two-paragraph probe with only `w:pPr/w:rPr/w:vanish` on the first mark printed as one line in Word. Both engine versions gave the unchanged editor two lines. Setting only that mark to visible gave two lines in both applications.
+With caps, small caps or single strike enabled by default, all nine paragraph and character combinations matched Word for each property. For caps and small caps, check the case and font size in Word's PDF. For strike, check the line positions with `pdftocairo -svg`. The line scorer matched only four of nine small caps labels because it compares the editor's lowercase source text with the uppercase glyphs extracted from the PDF. The editor applies small caps through CSS.
+
+## Separate layout differences
+
+- In the three-level check, Word moved the final two of 27 lines to page two. The editor kept them on page one. Removing all bold and italic settings reproduced the same difference. With the editor's fixed measurer, both `2a3fda5` and the updated engine produced one page.
+- Word joins two paragraphs when the first paragraph mark is hidden. A two-paragraph probe with only `w:pPr/w:rPr/w:vanish` on the first mark printed as one line in Word. The editor gave two lines on both `2a3fda5` and `0a16e96`. Setting only that mark to visible gave two lines in both applications.

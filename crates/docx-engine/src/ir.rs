@@ -184,10 +184,10 @@ impl RunProps {
         for layer in layers {
             level.overlay(layer);
         }
-        // ECMA-376 Part 1 §17.7.3 combines the resolved levels. An enabled
-        // document default stays on until direct formatting overrides it.
-        let toggle = |base, current: Option<bool>, next: Option<bool>| {
-            next.map(|on| base == Some(true) || (current.unwrap_or(false) ^ on))
+        // For Word interoperability a style toggles when it differs from the
+        // document default, even when that default is on (00030 D2).
+        let toggle = |base: Option<bool>, current: Option<bool>, next: Option<bool>| {
+            next.map(|on| current.unwrap_or(false) ^ (on != base.unwrap_or(false)))
         };
         level.bold = toggle(defaults.bold, self.bold, level.bold);
         level.italic = toggle(defaults.italic, self.italic, level.italic);

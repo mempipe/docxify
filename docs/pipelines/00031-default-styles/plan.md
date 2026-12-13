@@ -6,7 +6,7 @@
 
 ## Verification
 
-Both new default style tests failed before the change. `cargo test -p docx-engine --test codec -- toggles_ last_default table_styles_format_the_parts` passed all five checks. The link test checks the live document and the reopened export.
+Both default style tests failed before the change and passed in the [shared checks](../00030-style-toggles/plan.md#verification). The link test checks the live document and the reopened export.
 
 ## Word interoperability
 

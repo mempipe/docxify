@@ -369,7 +369,7 @@ fn toggles_respect_document_defaults_and_explicit_false() {
     );
     let doc = Document::open(&bytes).unwrap();
     let run = &view(&doc, around(&doc, "styled", "run"))["effective"];
-    assert_eq!(run["bold"], true);
+    assert_eq!(run["bold"], false);
     assert_eq!(run["italic"], true);
     assert_eq!(run["small_caps"], false);
     assert_eq!(run["strike"], true);
@@ -377,6 +377,41 @@ fn toggles_respect_document_defaults_and_explicit_false() {
         view(&doc, around(&doc, "direct", "run"))["effective"]["bold"],
         false
     );
+}
+
+#[test]
+fn toggles_with_enabled_document_defaults_match_word() {
+    let mut styles = String::from(
+        "<w:docDefaults><w:rPrDefault><w:rPr><w:b/><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>",
+    );
+    for (suffix, props) in [
+        ("N", ""),
+        ("F", r#"<w:b w:val="0"/><w:vanish w:val="0"/>"#),
+        ("T", "<w:b/><w:vanish/>"),
+    ] {
+        styles.push_str(&format!(
+            r#"<w:style w:type="paragraph" w:styleId="P{suffix}"><w:rPr>{props}</w:rPr></w:style>
+               <w:style w:type="character" w:styleId="C{suffix}"><w:rPr>{props}</w:rPr></w:style>"#
+        ));
+    }
+    // Word 16.115.3 for Mac. Rows and columns are omitted, off and on.
+    let expected = [
+        [true, false, true],
+        [false, true, false],
+        [true, false, true],
+    ];
+    for (p, row) in ["N", "F", "T"].into_iter().zip(expected) {
+        for (c, on) in ["N", "F", "T"].into_iter().zip(row) {
+            let body = format!(
+                r#"<w:p><w:pPr><w:pStyle w:val="P{p}"/></w:pPr>
+                   <w:r><w:rPr><w:rStyle w:val="C{c}"/></w:rPr><w:t>sample</w:t></w:r></w:p>"#
+            );
+            let doc = Document::open(&styled_body(&body, &styles)).unwrap();
+            let run = first_run(&doc, doc.blocks()[0]);
+            assert_eq!(run["hidden"], on, "P{p} C{c}");
+            assert_eq!(run["bold"], on, "P{p} C{c}");
+        }
+    }
 }
 
 #[test]
