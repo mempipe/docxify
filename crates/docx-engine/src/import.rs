@@ -1618,10 +1618,13 @@ impl Theme {
 pub struct Settings {
     pub default_tab_stop_twips: u32,
     pub even_and_odd_headers: bool,
-    /// `w:updateFields`: Word updates the fields when it opens the file.
+    /// `w:updateFields` (ECMA-376 Part 1, §17.15.1.90): the application that
+    /// opens the file updates its fields.
     pub update_fields: bool,
-    /// The version of Word whose layout the document asks for: 15 for Word
-    /// 2013 and later, and 12 when it names none, as Word reads it.
+    /// The `compatibilityMode` custom compatibility setting (ECMA-376 Part 1,
+    /// §17.15.3.4, whose meaning the standard leaves to implementations): the
+    /// Word layout version the document asks for, 15 for Word 2013 and later,
+    /// and 12 when it names none, as Word reads it.
     pub compatibility_mode: u32,
     #[serde(skip)]
     pub footnotes: NoteNumbering,

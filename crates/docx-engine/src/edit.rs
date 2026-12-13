@@ -260,8 +260,8 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
     },
-    /// Ask Word to update the document's fields when it opens the file,
-    /// or stop asking.
+    /// Set or clear `w:updateFields` (ECMA-376 Part 1, §17.15.1.90), which
+    /// asks the application that opens the file to update its fields.
     SetUpdateFields { on: bool },
     /// Fill content control `control` as a form does. One that is data-bound,
     /// locked against editing, or inside other content the engine keeps
