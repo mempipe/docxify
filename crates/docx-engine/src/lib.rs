@@ -247,6 +247,12 @@ impl Document {
                 story,
             );
             let root = importer.story(root_el, kind);
+            if importer.too_deep {
+                return Err(OpenError::Unsupported {
+                    part: part.to_string(),
+                    reason: format!("content nested more than {} levels deep", import::MAX_DEPTH),
+                });
+            }
             self.source_ids.read(&parsed);
             root
         };

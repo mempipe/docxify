@@ -1,0 +1,16 @@
+# Nesting depth
+
+- [x] Reproduce the abort for each kind of nesting and each operation, in release, debug and WebAssembly.
+- [x] Write tests for the limit and for nesting far past it, and see them fail.
+- [x] Refuse content nested past the limit while importing.
+- [x] Record the decisions and the parity row, and run all checks.
+
+## Verification
+
+- `cargo test -p docx-engine --test import content_nested`: both tests pass. Against the code before the change, the limit test failed its assertion and the far-past test aborted the test process with a stack overflow.
+- `moon check --all`: 21 tasks passed.
+- The probe in D2 at 20,000 levels, for every kind and operation, in release and debug: each was refused or opened, and nothing aborted.
+- The WebAssembly module in Node 26.13.1: 33 nested tables, 200, 1,000, 3,000 block controls and 5,000 inline controls each returned an `Error`. 32 nested tables opened, drew and inspected.
+- `cargo run --release -p docx-engine --example bench 50000`: opening took 166 to 178 ms on `main` and 170 to 177 ms on the branch, three runs each.
+
+Not verified: drawing 32 nested tables in the editor in a browser. A browser's stack was not measured.

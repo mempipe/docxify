@@ -26,7 +26,15 @@ pub(crate) struct Importer<'a> {
     fields: Vec<OpenField>,
     /// Open move ranges as (ID, name), innermost last; they can span paragraphs too.
     moves: Vec<(Option<String>, Option<String>)>,
+    /// A node is nested deeper than `MAX_DEPTH`. Every nesting passes through
+    /// `block` or `inline`, which then return at once, so reading stops there.
+    pub too_deep: bool,
 }
+
+/// How deep a story's nodes may nest, counting the story itself. Importing,
+/// inspecting and exporting recurse once for each level, so deeper content
+/// could overflow the stack, which aborts the process.
+pub(crate) const MAX_DEPTH: usize = 100;
 
 /// A field being read: its begin character or simple field, its instruction
 /// so far, and whether its separator is past, so that text is its result.
@@ -71,10 +79,27 @@ impl<'a> Importer<'a> {
             story,
             fields: Vec::new(),
             moves: Vec::new(),
+            too_deep: false,
         }
     }
 
+    /// The node's depth, counting the story, up to one past `MAX_DEPTH`.
+    fn depth(&self, mut id: NodeId) -> usize {
+        let mut depth = 1;
+        while let Some(parent) = self.nodes[id.index()].parent {
+            depth += 1;
+            if depth > MAX_DEPTH {
+                break;
+            }
+            id = parent;
+        }
+        depth
+    }
+
     fn push(&mut self, parent: Option<NodeId>, kind: NodeKind, support: Support, el: X) -> NodeId {
+        if parent.is_some_and(|p| self.depth(p) >= MAX_DEPTH) {
+            self.too_deep = true;
+        }
         let id = NodeId(self.nodes.len() as u32);
         let range = el.range();
         let lead = parent
@@ -151,6 +176,9 @@ impl<'a> Importer<'a> {
     }
 
     fn block(&mut self, parent: NodeId, el: X, ro: Option<&'static str>) {
+        if self.too_deep {
+            return;
+        }
         if el.tag_name().namespace() == Some(W) {
             match el.tag_name().name() {
                 "p" => return self.paragraph(parent, el, ro),
@@ -226,6 +254,9 @@ impl<'a> Importer<'a> {
     }
 
     fn inline(&mut self, parent: NodeId, el: X, ro: Option<&'static str>) {
+        if self.too_deep {
+            return;
+        }
         if el.tag_name().namespace() != Some(W) {
             return self.opaque(parent, el);
         }
