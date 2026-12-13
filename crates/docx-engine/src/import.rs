@@ -1111,11 +1111,13 @@ fn is_marker(el: X) -> bool {
 }
 
 pub(crate) fn run_props(rpr: X, theme: &Theme) -> RunProps {
+    let double_strike = on_off(rpr, "dstrike");
     RunProps {
         bold: on_off(rpr, "b"),
         italic: on_off(rpr, "i"),
         underline: w_val(rpr, "u").map(str::to_string),
-        strike: on_off(rpr, "strike").or(on_off(rpr, "dstrike")),
+        strike: on_off(rpr, "strike").or(double_strike),
+        strike_is_double: double_strike.is_some(),
         caps: on_off(rpr, "caps"),
         small_caps: on_off(rpr, "smallCaps"),
         hidden: on_off(rpr, "vanish"),

@@ -1279,22 +1279,21 @@ impl Document {
         table: &[Layer<'d>],
         run: Option<&RunInfo>,
     ) -> RunProps {
-        let mut props = self.styles.default_run.clone();
+        let defaults = &self.styles.default_run;
+        let mut props = defaults.clone();
         if let Some(layers) = paragraph.map(|p| self.layers(p, table)) {
-            for s in layers
-                .before
-                .iter()
-                .chain(&layers.chain)
-                .chain(&layers.after)
-            {
-                props.overlay(s.run);
+            for level in [&layers.before, &layers.chain, &layers.after] {
+                if !level.is_empty() {
+                    props.apply_style(defaults, level.iter().map(|s| s.run));
+                }
             }
         }
         if let Some(run) = run {
             if let Some(style) = &run.style {
-                for s in self.styles.chain(style) {
-                    props.overlay(&s.run);
-                }
+                props.apply_style(
+                    defaults,
+                    self.styles.chain(style).into_iter().map(|s| &s.run),
+                );
             }
             props.overlay(&run.props);
         }

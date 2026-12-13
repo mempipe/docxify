@@ -122,6 +122,9 @@ pub struct RunProps {
     pub underline: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub strike: Option<bool>,
+    /// Inspection shows both strikes as one line. Only w:strike toggles.
+    #[serde(skip)]
+    pub strike_is_double: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caps: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -147,12 +150,13 @@ pub struct RunProps {
 }
 
 impl RunProps {
-    /// Later layers override earlier ones property by property. Word's toggle
-    /// properties (bold, italic, caps, strike) XOR across style levels instead;
-    /// that subtlety is not modelled yet.
+    /// Direct formatting and inheritance within one style level use overrides.
     pub fn overlay(&mut self, top: &RunProps) {
         macro_rules! take {
             ($($f:ident),*) => { $( if top.$f.is_some() { self.$f = top.$f.clone(); } )* };
+        }
+        if top.strike.is_some() {
+            self.strike_is_double = top.strike_is_double;
         }
         take!(
             bold,
@@ -169,6 +173,31 @@ impl RunProps {
             high_ansi_font,
             vert_align
         );
+    }
+
+    pub(crate) fn apply_style<'a>(
+        &mut self,
+        defaults: &RunProps,
+        layers: impl Iterator<Item = &'a RunProps>,
+    ) {
+        let mut level = RunProps::default();
+        for layer in layers {
+            level.overlay(layer);
+        }
+        // ECMA-376 Part 1 §17.7.3 combines the resolved levels. An enabled
+        // document default stays on until direct formatting overrides it.
+        let toggle = |base, current: Option<bool>, next: Option<bool>| {
+            next.map(|on| base == Some(true) || (current.unwrap_or(false) ^ on))
+        };
+        level.bold = toggle(defaults.bold, self.bold, level.bold);
+        level.italic = toggle(defaults.italic, self.italic, level.italic);
+        level.hidden = toggle(defaults.hidden, self.hidden, level.hidden);
+        level.caps = toggle(defaults.caps, self.caps, level.caps);
+        level.small_caps = toggle(defaults.small_caps, self.small_caps, level.small_caps);
+        if !level.strike_is_double && !self.strike_is_double {
+            level.strike = toggle(defaults.strike, self.strike, level.strike);
+        }
+        self.overlay(&level);
     }
 
     pub fn is_empty(&self) -> bool {
