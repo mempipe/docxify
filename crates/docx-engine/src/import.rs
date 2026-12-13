@@ -1383,19 +1383,28 @@ impl Styles {
         if let Some(ppr) = default("pPrDefault", "pPr") {
             styles.default_paragraph = para_props(ppr);
         }
+        let mut default_ids = BTreeMap::new();
         for el in elements(root).filter(|e| is(*e, W, "style")) {
             let Some(id) = w_attr(el, "styleId") else {
                 continue;
             };
+            let kind = w_attr(el, "type").unwrap_or("paragraph");
+            let is_default = matches!(w_attr(el, "default"), Some("1" | "true" | "on"));
+            if is_default {
+                // Only the last declaration per type is effective (ECMA-376 Part 1 §17.7.4.17).
+                if let Some(previous) = default_ids.insert(kind, id) {
+                    styles.styles.get_mut(previous).unwrap().is_default = false;
+                }
+            }
             styles.styles.insert(
                 id.to_string(),
                 Style {
                     id: id.to_string(),
-                    kind: w_attr(el, "type").unwrap_or("paragraph").to_string(),
+                    kind: kind.to_string(),
                     name: w_val(el, "name").map(str::to_string),
                     based_on: w_val(el, "basedOn").map(str::to_string),
                     next: w_val(el, "next").map(str::to_string),
-                    is_default: matches!(w_attr(el, "default"), Some("1" | "true" | "on")),
+                    is_default,
                     run: child(el, W, "rPr")
                         .map(|r| run_props(r, theme))
                         .unwrap_or_default(),

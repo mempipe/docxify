@@ -380,6 +380,43 @@ fn toggles_respect_document_defaults_and_explicit_false() {
 }
 
 #[test]
+fn last_default_style_wins_per_type_in_document_order() {
+    let body = r#"<w:p><w:r><w:t>implicit</w:t></w:r></w:p>
+        <w:p><w:pPr><w:pStyle w:val="AP"/></w:pPr><w:r><w:t>explicit</w:t></w:r></w:p>
+        <w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#;
+    let pair = |id, width| {
+        format!(
+            r#"<w:style w:type="paragraph" w:styleId="{id}P" w:default="1"><w:pPr><w:ind w:left="{width}"/></w:pPr></w:style>
+           <w:style w:type="table" w:styleId="{id}T" w:default="true"><w:tblPr><w:tblCellMar>
+           <w:left w:type="dxa" w:w="{width}"/></w:tblCellMar></w:tblPr></w:style>"#
+        )
+    };
+    let (a, z) = (pair("A", 240), pair("Z", 960));
+    for (styles, id, width) in [
+        (format!("{a}{z}"), "ZP", 960),
+        (format!("{z}{a}"), "AP", 240),
+    ] {
+        let bytes = styled_body(body, &styles);
+        let doc = Document::open(&bytes).unwrap();
+        assert_eq!(effective(&doc, "implicit")["indent"]["left_twips"], width);
+        assert_eq!(effective(&doc, "explicit")["indent"]["left_twips"], 240);
+        assert_eq!(
+            view(&doc, cell_at(&doc, 0, 1, 1))["margins_twips"]["left"],
+            width
+        );
+        let defaults: Vec<_> = doc
+            .styles()
+            .styles
+            .values()
+            .filter(|s| s.kind == "paragraph" && s.is_default)
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(defaults, [id]);
+        assert!(doc.export().unwrap() == bytes);
+    }
+}
+
+#[test]
 fn runs_and_marks_resolve_theme_fonts_and_word_defaults() {
     let doc = Document::open(&generated("paragraph-layout")).unwrap();
     let run = |needle: &str| view(&doc, around(&doc, needle, "run"))["effective"].clone();
