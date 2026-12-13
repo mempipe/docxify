@@ -62,13 +62,17 @@ export interface DocxShared {
 
 export interface DocxEngine {
   readonly roomPrefix: string;
-  /** The third-party notices of the module and this package, as Markdown, for a host to show its users. */
-  notices(): string;
   open(bytes: Uint8Array): DocxDoc;
   /** Start a shared state from a DOCX. Exactly one participant seeds; the rest join its state. */
   seed(clientId: number, base: Uint8Array): DocxShared;
   join(clientId: number, base: Uint8Array, state: Uint8Array): DocxShared;
   validate(bytes: Uint8Array): ValidationReport;
+}
+
+/** The engine `loadDocxEngine` gives. */
+export interface LoadedDocxEngine extends DocxEngine {
+  /** The third-party notices of the module and this package, as Markdown, for a host to show its users. */
+  notices(): string;
 }
 
 function shared(replica: DocxReplica): DocxShared {
@@ -108,7 +112,7 @@ function shared(replica: DocxReplica): DocxShared {
  */
 export async function loadDocxEngine(
   wasm?: BufferSource | URL,
-): Promise<DocxEngine> {
+): Promise<LoadedDocxEngine> {
   if (wasm instanceof URL || wasm === undefined) {
     await init(wasm ? { module_or_path: wasm } : undefined);
   } else {
