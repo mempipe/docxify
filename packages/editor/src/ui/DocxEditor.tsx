@@ -629,7 +629,7 @@ function Editor({ session, user, notice, ...props }: DocxEditorProps & { notice(
                     <Menu.CheckboxItemIndicator className="docxify-menu-check">
                       <Check aria-hidden />
                     </Menu.CheckboxItemIndicator>
-                    Ask Word to update fields on open
+                    Update fields when opened
                   </Menu.CheckboxItem>
                 </Menu.Popup>
               </Menu.Positioner>
