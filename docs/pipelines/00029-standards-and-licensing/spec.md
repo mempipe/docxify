@@ -49,9 +49,11 @@ Proposed: awaiting operator approval.
 The WebAssembly module links Rust crates under permissive licenses that ask for their notice to go with every copy. The editor package embeds Unicode mapping data in `symbols.ts`. So:
 
 - **One generated file.** `crates/docx-engine-wasm/NOTICES.md` is written from `cargo metadata` by `cargo run -p docx-engine-wasm --example make_notices`. It follows the module's normal dependencies on any platform, without proc macros, which run at compile time and are not linked. It is deckify's 00010 D2 method.
-- **Each crate's own text.** A crate's license files are copied as they are. Where a crate offers a choice of licenses, each choice includes MIT, and the notice takes MIT. A crate that ships no license file has its upstream text kept in `crates/docx-engine-wasm/notices/`, from the commit its published version records.
+- **Every platform, not only the browser's.** Filtering to `wasm32-unknown-unknown` would drop about ten crates, `r-efi` among them, and its kept text. It is rejected because `cargo metadata` evaluates only a target's built-in `cfg`s: a crate the build links through a custom `cfg`, as `getrandom` selects its browser backend, could drop out unnoticed. Listing a crate the build leaves out costs nothing, and the header says the list can.
+- **Each crate's own text.** A crate's license files are copied as they are. Where a crate offers a choice of licenses, the Apache-2.0, CC0-1.0 and Unlicense texts are left out, and the notice carries the remaining choice, MIT or MIT-0. A crate that ships no license file has its upstream text kept in `crates/docx-engine-wasm/notices/`, from the commit its published version records.
+- **The Rust standard library.** The module links `core`, `alloc` and `std`, which `cargo metadata` does not list. The notice adds Rust's MIT text, kept in `notices/rust.txt`, under the release `rust-toolchain.toml` pins, so a toolchain change makes the file stale.
 - **Data tables beside the code.** `packages/editor/src/symbols-NOTICE.md` names the sources of the symbol tables and carries the Unicode notice. The generator includes it.
-- **Inside the module.** `notices()` returns the file from the module, so a host that moves or renames the module still has them. The editor's `engine.notices()` exposes it.
+- **Inside the module.** `notices()` returns the file from the module, so a host that moves or renames the module still has them. The engine `loadDocxEngine` gives exposes it as `notices()`, on a `LoadedDocxEngine` type that extends `DocxEngine`. `DocxEngine` itself is unchanged, so a host's own engine adapter still type-checks.
 - **In the package.** The editor's build copies the file to `NOTICES.md`, and `package.json` `files` lists it.
 
 The package's own npm dependencies install as separate packages, each with its own license. A host that bundles them includes their notices, as the editor's README says.
@@ -63,7 +65,8 @@ Rejected: a hand-kept list. It goes stale on the first dependency update.
 Proposed: awaiting operator approval.
 
 - **Rust.** `moon run docx-engine-wasm:licenses` runs `cargo deny check licenses` against the allow list in `deny.toml`: Apache-2.0, CC0-1.0, MIT, MIT-0, Unicode-3.0, Unlicense and Zlib. Development dependencies are left out, since they are not shipped.
-- **Stale notices.** A test in `crates/docx-engine-wasm/tests/notices.rs` fails when `NOTICES.md` differs from what the generator writes. Another checks that the module returns it, and `packages/editor/src/session.test.ts` checks that `engine.notices()` matches the packed file.
+- **Stale notices.** A test in `crates/docx-engine-wasm/tests/notices.rs` fails when `NOTICES.md` differs from what the generator writes. `packages/editor/src/session.test.ts` checks that `engine.notices()` matches the packed file.
+- **Before publishing.** `packages/editor/publish.sh` runs both Rust checks with the package's own, since the package's test alone compares two copies of the same file.
 - **npm.** The demo's build fails on a bundled or served package that has no license file, or whose license is outside its allow list: 0BSD, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, MIT and OFL-1.1.
 
 Adding a license to either list is a decision. A copyleft license would change what the distribution's license can be.
@@ -72,15 +75,13 @@ Adding a license to either list is a decision. A copyleft license would change w
 
 Proposed: awaiting operator approval.
 
-The demo's build writes `web/dist/NOTICES.txt` from:
+The demo's build writes `web/dist/NOTICES.txt`, in this order:
 
-- the module's notices, read through `engine.notices()`;
-- the license files of every package esbuild bundled, found from its metafile;
-- the Fontsource packages the editor loads fonts from at run time;
-- the licenses of the real-world sample documents;
-- the project's `LICENSE.md`.
+1. the project's `LICENSE.md`;
+2. the module's third-party notices, read through `engine.notices()`;
+3. under its own heading, the license files of every package esbuild bundled, found from its metafile, the Fontsource packages the editor loads fonts from at run time, and the licenses of the real-world sample documents.
 
-"Licenses and notices", at the foot of the panel, links to the file. `node scripts/check-browser.mjs notices` checks the link and the file.
+"Licenses and notices", at the foot of the panel, links to the file. The demo's server sends it as text, so the browser shows it rather than saving it. `node scripts/check-browser.mjs notices` checks the link, the content type and the file.
 
 ## The published package
 
