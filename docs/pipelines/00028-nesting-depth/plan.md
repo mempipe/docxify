@@ -4,6 +4,7 @@
 - [x] Write tests for the limit and for nesting far past it, and see them fail.
 - [x] Refuse content nested past the limit while importing.
 - [x] Record the decisions and the parity row, and run all checks.
+- [x] Measure how deep Word lets tables nest, as the operator asked on 2026-12-13.
 
 ## Verification
 
@@ -13,4 +14,6 @@
 - The WebAssembly module in Node 26.13.1: 33 nested tables, 200, 1,000, 3,000 block controls and 5,000 inline controls each returned an `Error`. 32 nested tables opened, drew and inspected.
 - `cargo run --release -p docx-engine --example bench 50000`: opening took 166 to 178 ms on `main` and 170 to 177 ms on the branch, three runs each.
 
-Not verified: drawing 32 nested tables in the editor in a browser. A browser's stack was not measured.
+- Word 16.115.3 for Mac, through AppleScript: it opened 10 to 1,000 nested tables, each to its full depth (D2).
+
+Not verified: how deep Word lets content controls and links nest. Not verified: drawing 32 nested tables in the editor in a browser. A browser's stack was not measured.

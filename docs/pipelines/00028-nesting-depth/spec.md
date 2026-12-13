@@ -20,7 +20,7 @@ The limit is on node depth, not on tables or controls. The stack each walk uses 
 
 The deepest of the 44 fixtures is 13 nodes deep.
 
-Word has no such limit. Word 16.115.3 for Mac opened 10, 32, 33, 50, 63, 64, 65, 100, 200 and 1,000 nested tables. In each, the table around the first character, in the innermost cell, reported that many levels through AppleScript's `nesting level`. So the engine refuses documents Word opens. Matching Word would need every walk to use an explicit stack, which D1 rejected. Deep content controls and links were not measured: Word stopped answering AppleScript on 2,000 nested links.
+Word has no such limit. Word 16.115.3 for Mac opened 10, 32, 33, 50, 63, 64, 65, 100, 200 and 1,000 nested tables. In each, the table around the first character, in the innermost cell, reported that many levels through AppleScript's `nesting level`. So the engine refuses documents Word opens. Matching Word would need every walk to use an explicit stack, which D1 rejected. The operator kept the limit on 2026-12-13, with this known. Deep content controls and links were not measured: Word stopped answering AppleScript on 2,000 nested links.
 
 Before the change, on a 2 MiB thread, these depths aborted:
 
