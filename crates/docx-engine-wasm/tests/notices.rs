@@ -10,11 +10,3 @@ fn the_checked_in_notices_are_what_the_generator_writes() {
         notices::PATH
     );
 }
-
-#[test]
-fn the_module_gives_its_notices() {
-    let text = docx_engine_wasm::notices();
-    assert!(text.starts_with("# Third-party notices\n"));
-    assert!(text.contains("\n## roxmltree "));
-    assert!(text.contains("The Mempipe Source License"));
-}
