@@ -7,7 +7,7 @@ The docxify WebAssembly module and the `@mempipe/docxify-editor` package are bui
 `symbols.ts` maps the byte codes of the Symbol and Wingdings fonts to Unicode characters. The tables come from these sources:
 
 - **Symbol:** Unicode, Inc.'s mapping file `symbol.txt` (Adobe Symbol Encoding to Unicode, table version 1.0, 2011 July 12), https://www.unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt. Its notice follows.
-- **Symbol characters that `symbol.txt` maps to the Corporate Use Subarea:** the Unicode characters Apple's mapping file `SYMBOL.TXT` gives for them (version c02, 2005-Apr-05), https://www.unicode.org/Public/MAPPINGS/VENDORS/APPLE/SYMBOL.TXT. That file states "Copyright: (c) 1994-2002, 2005 by Apple Computer, Inc., all rights reserved."
+- **Symbol bytes that `symbol.txt` maps to the Corporate Use Subarea:** the character the Unicode Character Database names for the same glyph, in Unicode 18.0.0's `UnicodeData.txt`, https://www.unicode.org/Public/UCD/latest/ucd/UnicodeData.txt. The left parenthesis top is U+239B LEFT PARENTHESIS UPPER HOOK, for example. The sans-serif registered, copyright and trade mark signs take U+00AE, U+00A9 and U+2122. The radical extender has no such character and is not drawn.
 - **Wingdings:** the character table of Unicode WG2 document N4384, section 7, references 1033 to 1254, https://www.unicode.org/L2/L2012/12368-n4384.pdf.
 
 The notice of `symbol.txt`:
