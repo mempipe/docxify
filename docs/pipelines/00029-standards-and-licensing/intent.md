@@ -6,7 +6,7 @@ status: in-progress
 
 ## Problem
 
-docxify aims to follow the standard that defines DOCX: ECMA-376 / ISO/IEC 29500. Its docs and decisions do not yet say so, or cite it.
+docxify aims to follow the standard that defines DOCX: ECMA-376 / ISO/IEC 29500. It also aims to interoperate with Microsoft Word. Its docs and decisions do not yet put the standard first, or cite it.
 
 The WebAssembly module, the npm package `@mempipe/docxify-editor` and the browser demo include open-source work under its own licenses. Nothing yet ships those licenses with each distribution or checks that they stay complete.
 
@@ -18,9 +18,9 @@ On 2026-12-13 the operator approved this direction and asked for a dedicated bra
 
 The outcome is true when:
 
-- **ECMA-376 is the reference.** A binding decision records ECMA-376 / ISO/IEC 29500 as the specification docxify follows. Citations give the part, edition and clause. Any deliberate departure is recorded separately, with its reason.
+- **ECMA-376 is the reference.** A binding decision records ECMA-376 / ISO/IEC 29500 as the specification docxify follows. Citations give the part, edition and clause. Interoperability with Microsoft Word is tested, not treated as the reference. A departure from the standard for interoperability is recorded separately, with its evidence and reason.
 - **Gaps against the standard are identified,** each with recommended follow-up work. Existing document behavior does not change silently.
-- **The docs describe docxify by the standard** it follows.
+- **The docs describe docxify by the standard first,** then state its interoperability with Microsoft Word.
 - **Every distribution carries the licenses of the open-source work it includes:** the WebAssembly module, the npm package, the browser demo and the fixtures.
   - The notices are generated from dependency and build metadata, using each project's own license text.
   - The WebAssembly module embeds them. The npm package includes them and gives them to host applications.
