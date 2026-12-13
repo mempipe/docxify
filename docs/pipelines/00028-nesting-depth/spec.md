@@ -6,7 +6,7 @@ Measurements are from `main` at `57c4b3f` and this branch, built with Rust 1.100
 
 Binding: a later pipeline that adds a command able to nest content, such as inserting a table into a cell or pasting.
 
-`Document::open` refuses a part whose nodes nest more than `MAX_DEPTH` levels. It returns `OpenError::Unsupported`, naming the part, with the reason "content nested more than 100 levels deep, such as more than 32 tables inside one another". The importer checks the depth of each node it adds. Once one is too deep, it reads at most a table's row and cell further, so the import itself stays shallow.
+`Document::open` refuses a part whose nodes nest more than `MAX_DEPTH` levels. It returns `OpenError::Unsupported`, naming the part, with the reason "content nested more than 100 levels deep, such as more than 32 tables inside one another". The importer checks the depth of each node it adds. Once one is too deep, it reads only a few fixed levels further, so the import itself stays shallow.
 
 The alternative was to make every walk iterative. Every walk over the node tree recurses once per level: the importer, `inspect` and its `NodeView` tree, export, the editor's projection and the replica, and the editor's layout in JavaScript. Converting them all touches most of the engine, and every walk written later would have to remember. One check at the entry bounds them all. No command today adds more than a level or two: a link or a tracked change wraps runs, and inserted rows and columns sit beside existing ones.
 

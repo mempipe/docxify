@@ -27,8 +27,8 @@ pub(crate) struct Importer<'a> {
     /// Open move ranges as (ID, name), innermost last; they can span paragraphs too.
     moves: Vec<(Option<String>, Option<String>)>,
     /// A node is nested deeper than `MAX_DEPTH`. Every nesting passes through
-    /// `block` or `inline`, which then return at once, so reading goes at most
-    /// a table's row and cell deeper.
+    /// `block` or `inline`, which then return at once, so reading goes only a
+    /// few fixed levels deeper.
     pub too_deep: bool,
 }
 
