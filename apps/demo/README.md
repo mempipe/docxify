@@ -35,7 +35,7 @@ Open `http://127.0.0.1:8766/`. The page opens a sample alone. Type in the text, 
 - Open takes a DOCX file from your computer.
 - `?mode=view` opens a document view-only.
 - Shared, in the panel, shares the open document. [Editing together](#editing-together) says how.
-- Licenses and notices, at the foot of the panel, opens `web/dist/NOTICES.txt`. The build writes it from the module's notices, the license files of every package it bundles or serves, and the samples' licenses. The build fails on a package with no license file or with a license outside its allowed list.
+- Licenses and notices, at the foot of the panel, opens `web/dist/NOTICES.txt` as text. The build writes it from the project's license, the module's notices, the license files of every package it bundles or serves, and the samples' licenses. The build fails on a package with no license file or with a license outside its allowed list.
 
 ## The interface
 

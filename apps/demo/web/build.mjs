@@ -60,7 +60,12 @@ for (const name of Object.keys(dependencies).filter((name) => name.startsWith("@
 // Each is permissive. Adding one is a decision: a copyleft license would change
 // what the page's license can be.
 const allowed = new Set(["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "OFL-1.1"]);
-const notices = [(await loadDocxEngine(readFileSync(wasm))).notices()];
+// The project's own license first, then the third-party work, kept apart from it.
+const notices = [
+  readFileSync(join(web, "../../../LICENSE.md"), "utf8").trimEnd(),
+  (await loadDocxEngine(readFileSync(wasm))).notices().trimEnd(),
+  "# Other third-party work this page serves\n\nThe packages bundled into the page, the fonts it loads and the sample documents it offers, each under its own license, given here.",
+];
 for (const dir of [...packages].sort()) {
   const { name, version, license } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   if (!allowed.has(license)) throw new Error(`${name} ${version} is licensed ${license}, which is not in the allowed list`);
@@ -70,12 +75,11 @@ for (const dir of [...packages].sort()) {
 }
 const samples = join(web, "../../../fixtures/real-world");
 notices.push(
-  "## Sample documents\n\nSee fixtures/real-world/README.md for their sources.",
-  "### opc-*.docx (Open-Xml-PowerTools)",
+  "## Sample documents",
+  "### opc-*.docx, from Open-Xml-PowerTools, https://github.com/OfficeDev/Open-Xml-PowerTools",
   readFileSync(join(samples, "OPEN-XML-POWERTOOLS-LICENSE"), "utf8").trimEnd(),
-  "### python-docx.docx (python-docx 1.2.0)",
+  "### python-docx.docx, made with python-docx 1.2.0, https://github.com/python-openxml/python-docx",
   readFileSync(join(samples, "PYTHON-DOCX-LICENSE"), "utf8").trimEnd(),
-  readFileSync(join(web, "../../../LICENSE.md"), "utf8").trimEnd(),
 );
 writeFileSync(join(dist, "NOTICES.txt"), `${notices.join("\n\n")}\n`);
 

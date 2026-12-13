@@ -19,8 +19,10 @@ export async function run(mode, a) {
   await a.paint();
   const link = await a.ev(`(() => { const e = noticesLink(); if (!e) return null; e.focus(); return { href: e.href, focused: document.activeElement === e, shown: e.getBoundingClientRect().height > 0 }; })()`);
   check("the panel has a focusable, visible Licenses and notices link", link?.focused && link.shown, link);
-  const text = await a.ev(`fetch(${JSON.stringify(link?.href ?? "")}).then((r) => r.ok ? r.text() : "")`);
-  check("the link opens the notices of the module", text.startsWith("# Third-party notices\n") && text.includes("\n## roxmltree "), text.slice(0, 80));
+  const { type, text } = await a.ev(`fetch(${JSON.stringify(link?.href ?? "")}).then(async (r) => ({ type: r.headers.get("content-type"), text: r.ok ? await r.text() : "" }))`);
+  // A browser shows text it is told is text, and saves anything else as a download.
+  check("the link's file is served as text, so the browser shows it", type === "text/plain; charset=utf-8", type);
+  check("the notices give the project's license, then the module's third-party notices", text.startsWith("# Mempipe Source License") && text.includes("\n# Third-party notices\n") && text.includes("\n## roxmltree "), text.slice(0, 80));
   check("the notices cover the bundled packages and served fonts", ["## react ", "## prosemirror-view ", "## @fontsource/arimo "].every((s) => text.includes(s)));
-  check("the notices cover the sample documents and the project's license", text.includes("### python-docx.docx") && text.includes("# Mempipe Source License"));
+  check("the notices cover the sample documents", text.includes("### python-docx.docx"));
 }
