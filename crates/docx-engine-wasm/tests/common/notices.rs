@@ -141,7 +141,7 @@ fn toolchain() -> String {
         .lines()
         .find(|l| l.trim_start().starts_with("channel"))
         .unwrap();
-    line.split('"').nth(1).unwrap().to_string()
+    line.split(['"', '\'']).nth(1).unwrap().to_string()
 }
 
 fn read(path: &Path) -> String {
