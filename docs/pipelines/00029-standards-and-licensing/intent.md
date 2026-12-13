@@ -38,15 +38,12 @@ The outcome is true when:
 
 ## Constraints
 
-- Do not publish a new version or change the project's own license without the operator's explicit approval.
-- Do not merge the pull request.
-- Preserve historical intents and factual investigation records.
-- Do not claim full standards compliance without evidence.
-- Do not copy proprietary implementation code, branding or assets without appropriate permission.
-- Do not automate third-party software unless its license permits that use.
-- Do not assume that publicly accessible material is licensed for redistribution.
-- Preserve existing functionality, public contracts and supported document behavior.
-- Keep the work to standards, interoperability and licensing. Add only necessary complexity: no duplicate license inventories, unnecessary abstractions, speculative compatibility layers or redundant checks.
+- Releases and the project's own license change only with the operator's approval. The pull request is not merged here.
+- Historical intents and investigation records stay as written.
+- Claims about the standard rest on evidence.
+- Third-party code, assets and tools are used within their licenses. Material whose terms are unclear is flagged, not assumed.
+- Existing behavior and public contracts stay as they are.
+- The work stays on standards and licensing, with only the complexity it needs.
 
 ## Open questions
 
