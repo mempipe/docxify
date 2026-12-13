@@ -4,7 +4,7 @@
 // Symbol: https://www.unicode.org/Public/MAPPINGS/VENDORS/ADOBE/symbol.txt
 // Bytes it maps to the Corporate Use Subarea take the character the Unicode
 // Character Database names for the same glyph, such as U+239B LEFT
-// PARENTHESIS UPPER HOOK: https://www.unicode.org/Public/UCD/latest/ucd/UnicodeData.txt
+// PARENTHESIS UPPER HOOK: https://www.unicode.org/Public/18.0.0/ucd/UnicodeData.txt
 /*
  Copyright (c) 1991-2011 Unicode, Inc. All Rights reserved.
 
