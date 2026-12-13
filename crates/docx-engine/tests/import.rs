@@ -486,3 +486,76 @@ fn table_placements_keep_an_orphan_and_leave_a_wrappers_columns_occupied() {
         );
     }
 }
+
+fn nested_tables(levels: usize) -> Vec<u8> {
+    let open = "<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>";
+    let paragraph = "<w:p><w:r><w:t>x</w:t></w:r></w:p>";
+    let close = "</w:tc></w:tr></w:tbl>";
+    with_body(&format!(
+        "{}{paragraph}{}",
+        open.repeat(levels),
+        close.repeat(levels)
+    ))
+}
+
+fn nested_inline_controls(levels: usize) -> Vec<u8> {
+    with_body(&format!(
+        "<w:p>{}<w:r><w:t>x</w:t></w:r>{}</w:p>",
+        "<w:sdt><w:sdtContent>".repeat(levels),
+        "</w:sdtContent></w:sdt>".repeat(levels)
+    ))
+}
+
+fn refused_as_too_deep(bytes: &[u8]) -> bool {
+    matches!(
+        Document::open(bytes),
+        Err(docx_engine::OpenError::Unsupported { part, reason })
+            if part == "word/document.xml" && reason.contains("nested")
+    )
+}
+
+#[test]
+fn content_nested_up_to_the_limit_opens_and_one_level_more_is_refused() {
+    // The story, 3 nodes for each table, then the paragraph, run and text.
+    let deepest = Document::open(&nested_tables(32)).unwrap();
+    assert!(deepest.export().is_ok());
+    let inspection = deepest.inspect_json();
+    let (mut node, mut depth) = (&inspection["stories"][0], 1);
+    while let Some(child) = node["children"].get(0) {
+        (node, depth) = (child, depth + 1);
+    }
+    assert_eq!((depth, &node["text"]), (100, &serde_json::json!("x")));
+    assert!(refused_as_too_deep(&nested_tables(33)));
+    // The story, then the paragraph, a node for each control, the run and text.
+    assert!(Document::open(&nested_inline_controls(96)).is_ok());
+    assert!(refused_as_too_deep(&nested_inline_controls(97)));
+}
+
+#[test]
+fn content_nested_far_past_the_limit_is_refused_without_overflowing_the_stack() {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(|| {
+            assert!(refused_as_too_deep(&nested_tables(5_000)));
+            assert!(refused_as_too_deep(&nested_inline_controls(5_000)));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn the_deepest_allowed_content_is_edited_and_exported_on_a_small_stack() {
+    // Half the stack Rust gives a spawned thread. A walk that grows its frames
+    // enough to eat that margin fails here, before it aborts a real process.
+    std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(|| {
+            let editor = docx_engine::editing::Editor::open(&nested_tables(32)).unwrap();
+            editor.view().unwrap().inspect_json();
+            editor.export().unwrap();
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

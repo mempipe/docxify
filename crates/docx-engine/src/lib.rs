@@ -247,6 +247,18 @@ impl Document {
                 story,
             );
             let root = importer.story(root_el, kind);
+            if importer.too_deep {
+                // The story, 3 levels for each table, then the innermost
+                // paragraph, run and text.
+                let tables = (import::MAX_DEPTH - 4) / 3;
+                return Err(OpenError::Unsupported {
+                    part: part.to_string(),
+                    reason: format!(
+                        "content nested more than {} levels deep, such as more than {tables} tables inside one another",
+                        import::MAX_DEPTH
+                    ),
+                });
+            }
             self.source_ids.read(&parsed);
             root
         };
