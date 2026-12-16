@@ -1111,11 +1111,13 @@ fn is_marker(el: X) -> bool {
 }
 
 pub(crate) fn run_props(rpr: X, theme: &Theme) -> RunProps {
+    let double_strike = on_off(rpr, "dstrike");
     RunProps {
         bold: on_off(rpr, "b"),
         italic: on_off(rpr, "i"),
         underline: w_val(rpr, "u").map(str::to_string),
-        strike: on_off(rpr, "strike").or(on_off(rpr, "dstrike")),
+        strike: on_off(rpr, "strike").or(double_strike),
+        strike_is_double: double_strike.is_some(),
         caps: on_off(rpr, "caps"),
         small_caps: on_off(rpr, "smallCaps"),
         hidden: on_off(rpr, "vanish"),
@@ -1385,15 +1387,23 @@ impl Styles {
             let Some(id) = w_attr(el, "styleId") else {
                 continue;
             };
+            let kind = w_attr(el, "type").unwrap_or("paragraph");
+            let is_default = matches!(w_attr(el, "default"), Some("1" | "true" | "on"));
+            if is_default {
+                // Only the last declaration per type is effective (ECMA-376 Part 1 §17.7.4.17).
+                for earlier in styles.styles.values_mut().filter(|s| s.kind == kind) {
+                    earlier.is_default = false;
+                }
+            }
             styles.styles.insert(
                 id.to_string(),
                 Style {
                     id: id.to_string(),
-                    kind: w_attr(el, "type").unwrap_or("paragraph").to_string(),
+                    kind: kind.to_string(),
                     name: w_val(el, "name").map(str::to_string),
                     based_on: w_val(el, "basedOn").map(str::to_string),
                     next: w_val(el, "next").map(str::to_string),
-                    is_default: matches!(w_attr(el, "default"), Some("1" | "true" | "on")),
+                    is_default,
                     run: child(el, W, "rPr")
                         .map(|r| run_props(r, theme))
                         .unwrap_or_default(),
@@ -1418,7 +1428,8 @@ impl Styles {
     }
 
     /// The style and its `basedOn` ancestors, root first. Cycles stop at the
-    /// first repeat.
+    /// first repeat. A parent of another type is ignored (ECMA-376 Part 1
+    /// §17.7.4.3).
     pub fn chain(&self, id: &str) -> Vec<&Style> {
         let mut chain = Vec::new();
         let mut next = Some(id);
@@ -1426,7 +1437,10 @@ impl Styles {
             let Some(style) = self.styles.get(id) else {
                 break;
             };
-            if chain.iter().any(|s: &&Style| s.id == style.id) {
+            if chain
+                .iter()
+                .any(|s: &&Style| s.id == style.id || s.kind != style.kind)
+            {
                 break;
             }
             chain.push(style);

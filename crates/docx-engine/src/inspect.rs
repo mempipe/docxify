@@ -13,7 +13,7 @@ use crate::diagnostics::Diagnostic;
 use crate::import::{Level, Settings, Style};
 use crate::ir::{
     Border, Edges, Look, NodeId, NodeKind, ParaProps, Part, PartProps, RunInfo, RunProps,
-    StoryKind, TableBorders, TableProps,
+    StoryKind, TableBorders, TableInfo, TableProps,
 };
 use crate::tables::CellSlot;
 use crate::Document;
@@ -1198,7 +1198,8 @@ impl Document {
             .collect();
         let table = table.to_vec();
         // A table style applies before the paragraph style, except that Word
-        // lets it override the default paragraph style.
+        // lets it override the default paragraph style. Toggle properties
+        // combine across the two levels in either order.
         let default = self.styles.default_paragraph_style().map(|s| s.id.as_str());
         if style.is_some() && style == default {
             Layers {
@@ -1279,21 +1280,19 @@ impl Document {
         table: &[Layer<'d>],
         run: Option<&RunInfo>,
     ) -> RunProps {
-        let mut props = self.styles.default_run.clone();
+        let defaults = &self.styles.default_run;
+        let mut props = defaults.clone();
         if let Some(layers) = paragraph.map(|p| self.layers(p, table)) {
-            for s in layers
-                .before
-                .iter()
-                .chain(&layers.chain)
-                .chain(&layers.after)
-            {
-                props.overlay(s.run);
+            for level in [&layers.before, &layers.chain, &layers.after] {
+                props.apply_style(defaults, level.iter().map(|s| s.run));
             }
         }
         if let Some(run) = run {
             if let Some(style) = &run.style {
-                for s in self.styles.chain(style) {
-                    props.overlay(&s.run);
+                // Word applies nothing when a run names a style of another type.
+                let chain = self.styles.chain(style);
+                if chain.last().is_some_and(|s| s.kind == "character") {
+                    props.apply_style(defaults, chain.into_iter().map(|s| &s.run));
                 }
             }
             props.overlay(&run.props);
@@ -1310,21 +1309,27 @@ impl Document {
         props
     }
 
+    /// The chain of the style a table names. Word applies no table style when
+    /// the table names a style of another type.
+    fn named_table_style(&self, info: &TableInfo) -> Vec<&Style> {
+        info.style
+            .as_deref()
+            .map(|style| self.styles.chain(style))
+            .filter(|chain| chain.last().is_some_and(|s| s.kind == "table"))
+            .unwrap_or_default()
+    }
+
     /// A table's properties over its style chain's.
     fn table_props(&self, table: NodeId) -> TableProps {
         let mut props = TableProps::default();
         if let NodeKind::Table(info) = &self.nodes[table.index()].kind {
-            let mut chain = info
-                .style
-                .as_deref()
-                .map(|style| self.styles.chain(style))
-                .unwrap_or_default();
+            let mut chain = self.named_table_style(info);
             for s in &chain {
                 props.overlay(&s.table);
             }
             // Only the indent and margins take the implicit default table style here. The other
             // properties still use the explicit style chain.
-            if chain.last().is_none_or(|s| s.kind != "table") {
+            if chain.is_empty() {
                 chain = self
                     .styles
                     .default_table_style()
@@ -1334,9 +1339,6 @@ impl Document {
             props.indent = None;
             props.cell_margins = Edges::default();
             for s in chain {
-                if s.kind != "table" {
-                    continue;
-                }
                 if s.name
                     .as_deref()
                     .is_some_and(|name| name.eq_ignore_ascii_case("Normal Table"))
@@ -1365,11 +1367,7 @@ impl Document {
         let NodeKind::Table(info) = &self.n(table).kind else {
             unreachable!("a table");
         };
-        let chain = info
-            .style
-            .as_deref()
-            .map(|s| self.styles.chain(s))
-            .unwrap_or_default();
+        let chain = self.named_table_style(info);
         let header = self
             .rows(table)
             .take_while(|&r| matches!(&self.n(r).kind, NodeKind::Row(row) if row.header))

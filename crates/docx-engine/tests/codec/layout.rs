@@ -306,6 +306,182 @@ fn an_undefined_paragraph_style_uses_the_default_paragraph_styles_run_formatting
     assert_eq!(run("Undefined style."), default);
 }
 
+fn styled_body(body: &str, styles: &str) -> Vec<u8> {
+    let xml = format!(
+        r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">{styles}</w:styles>"#
+    );
+    rewrite(&with_body(body), "word/styles.xml", Some(xml.as_bytes()))
+}
+
+#[test]
+fn toggles_combine_across_style_levels_only() {
+    let toggles = "<w:b/><w:i/><w:vanish/><w:caps/><w:strike/>";
+    let styles = format!(
+        r#"<w:style w:type="paragraph" w:styleId="Base"><w:rPr>{toggles}</w:rPr></w:style>
+           <w:style w:type="paragraph" w:styleId="P"><w:basedOn w:val="Base"/><w:rPr><w:b/><w:vanish/></w:rPr></w:style>
+           <w:style w:type="character" w:styleId="C"><w:rPr>{toggles}</w:rPr></w:style>
+           <w:style w:type="character" w:styleId="W"><w:basedOn w:val="P"/></w:style>
+           <w:style w:type="table" w:styleId="T"><w:rPr>{toggles}</w:rPr></w:style>"#
+    );
+    let body = r#"<w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
+        <w:r><w:t>one</w:t></w:r>
+        <w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>two</w:t></w:r>
+        <w:r><w:rPr><w:rStyle w:val="P"/></w:rPr><w:t>wrong type</w:t></w:r>
+        <w:r><w:rPr><w:rStyle w:val="W"/></w:rPr><w:t>wrong base</w:t></w:r></w:p>
+        <w:tbl><w:tblPr><w:tblStyle w:val="T"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>
+        <w:tr><w:tc><w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
+        <w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>three</w:t></w:r>
+        </w:p></w:tc></w:tr></w:tbl>
+        <w:tbl><w:tblPr><w:tblStyle w:val="P"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>
+        <w:tr><w:tc><w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
+        <w:r><w:t>wrong table</w:t></w:r>
+        </w:p></w:tc></w:tr></w:tbl>"#;
+    let bytes = styled_body(body, &styles);
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    assert!(doc.export().unwrap() == bytes);
+    for (text, on) in [
+        ("one", true),
+        ("two", false),
+        ("wrong type", true),
+        ("wrong base", true),
+        ("three", true),
+        ("wrong table", true),
+    ] {
+        let run = view(&doc, around(&doc, text, "run"));
+        for key in ["bold", "italic", "hidden", "caps", "strike"] {
+            assert_eq!(run["effective"][key], on, "{text} {key}");
+        }
+    }
+    let p = view(&doc, around(&doc, "three", "paragraph"));
+    assert_eq!(p["mark"]["bold"], false);
+    let node = text_node(&doc, "two");
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from: at(node, 0),
+            to: at(node, 3),
+            format: docx_engine::Format {
+                bold: Some(true),
+                ..Default::default()
+            },
+        },
+    );
+    let saved = Document::open(&doc.export().unwrap()).unwrap();
+    let run = &view(&saved, around(&saved, "two", "run"))["effective"];
+    assert_eq!(run["bold"], true);
+    assert_eq!(run["hidden"], false);
+}
+
+#[test]
+fn toggles_respect_document_defaults_and_explicit_false() {
+    let bytes = styled_body(
+        r#"<w:p><w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>styled</w:t></w:r>
+           <w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>direct</w:t></w:r></w:p>
+           <w:tbl><w:tblPr><w:tblStyle w:val="T"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>
+           <w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
+        r#"<w:docDefaults><w:rPrDefault><w:rPr><w:b/></w:rPr></w:rPrDefault></w:docDefaults>
+           <w:style w:type="paragraph" w:styleId="P" w:default="1"><w:rPr><w:i/><w:smallCaps/><w:dstrike/></w:rPr></w:style>
+           <w:style w:type="character" w:styleId="C"><w:rPr><w:b w:val="0"/><w:i w:val="0"/><w:smallCaps/><w:dstrike/></w:rPr></w:style>
+           <w:style w:type="table" w:styleId="T"><w:rPr><w:i/></w:rPr></w:style>"#,
+    );
+    let doc = Document::open(&bytes).unwrap();
+    let run = &view(&doc, around(&doc, "styled", "run"))["effective"];
+    assert_eq!(run["bold"], false);
+    assert_eq!(run["italic"], true);
+    assert_eq!(run["small_caps"], false);
+    assert_eq!(run["strike"], true);
+    assert_eq!(
+        view(&doc, around(&doc, "direct", "run"))["effective"]["bold"],
+        false
+    );
+    // Word combines the default paragraph style with a table style too.
+    assert_eq!(
+        view(&doc, around(&doc, "cell", "run"))["effective"]["italic"],
+        false
+    );
+}
+
+#[test]
+fn toggles_with_enabled_document_defaults_match_word() {
+    let mut styles = String::from(
+        "<w:docDefaults><w:rPrDefault><w:rPr><w:b/><w:vanish/></w:rPr></w:rPrDefault></w:docDefaults>",
+    );
+    for (suffix, props) in [
+        ("N", ""),
+        ("F", r#"<w:b w:val="0"/><w:vanish w:val="0"/>"#),
+        ("T", "<w:b/><w:vanish/>"),
+    ] {
+        styles.push_str(&format!(
+            r#"<w:style w:type="paragraph" w:styleId="P{suffix}"><w:rPr>{props}</w:rPr></w:style>
+               <w:style w:type="character" w:styleId="C{suffix}"><w:rPr>{props}</w:rPr></w:style>"#
+        ));
+    }
+    // Word 16.115.3 for Mac. Rows and columns are omitted, off and on.
+    let expected = [
+        [true, false, true],
+        [false, true, false],
+        [true, false, true],
+    ];
+    for (p, row) in ["N", "F", "T"].into_iter().zip(expected) {
+        for (c, on) in ["N", "F", "T"].into_iter().zip(row) {
+            let body = format!(
+                r#"<w:p><w:pPr><w:pStyle w:val="P{p}"/></w:pPr>
+                   <w:r><w:rPr><w:rStyle w:val="C{c}"/></w:rPr><w:t>sample</w:t></w:r></w:p>"#
+            );
+            let doc = Document::open(&styled_body(&body, &styles)).unwrap();
+            let run = first_run(&doc, doc.blocks()[0]);
+            assert_eq!(run["hidden"], on, "P{p} C{c}");
+            assert_eq!(run["bold"], on, "P{p} C{c}");
+        }
+    }
+}
+
+#[test]
+fn last_default_style_wins_per_type_in_document_order() {
+    let body = r#"<w:p><w:r><w:t>implicit</w:t></w:r></w:p>
+        <w:p><w:pPr><w:pStyle w:val="AP"/></w:pPr><w:r><w:t>explicit</w:t></w:r></w:p>
+        <w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl>"#;
+    let pair = |id, width| {
+        format!(
+            r#"<w:style w:type="paragraph" w:styleId="{id}P" w:default="1"><w:pPr><w:ind w:left="{width}"/></w:pPr></w:style>
+           <w:style w:type="table" w:styleId="{id}T" w:default="true"><w:tblPr><w:tblCellMar>
+           <w:left w:type="dxa" w:w="{width}"/></w:tblCellMar></w:tblPr></w:style>"#
+        )
+    };
+    let (a, z) = (pair("A", 240), pair("Z", 960));
+    for (styles, id, width) in [
+        (format!("{a}{z}"), "ZP", 960),
+        (format!("{z}{a}"), "AP", 240),
+    ] {
+        let bytes = styled_body(body, &styles);
+        let doc = Document::open(&bytes).unwrap();
+        assert_eq!(effective(&doc, "implicit")["indent"]["left_twips"], width);
+        assert_eq!(effective(&doc, "explicit")["indent"]["left_twips"], 240);
+        assert_eq!(
+            view(&doc, cell_at(&doc, 0, 1, 1))["margins_twips"]["left"],
+            width
+        );
+        let defaults: Vec<_> = doc
+            .styles()
+            .styles
+            .values()
+            .filter(|s| s.kind == "paragraph" && s.is_default)
+            .map(|s| s.id.as_str())
+            .collect();
+        assert_eq!(defaults, [id]);
+        assert!(doc.export().unwrap() == bytes);
+    }
+    let reused_id = r#"<w:style w:type="paragraph" w:styleId="T" w:default="1"/>
+        <w:style w:type="table" w:styleId="T" w:default="1"><w:tblPr><w:tblCellMar>
+        <w:left w:type="dxa" w:w="960"/></w:tblCellMar></w:tblPr></w:style>
+        <w:style w:type="paragraph" w:styleId="P" w:default="1"/>"#;
+    let doc = Document::open(&styled_body(body, reused_id)).unwrap();
+    assert_eq!(
+        view(&doc, cell_at(&doc, 0, 1, 1))["margins_twips"]["left"],
+        960
+    );
+}
+
 #[test]
 fn runs_and_marks_resolve_theme_fonts_and_word_defaults() {
     let doc = Document::open(&generated("paragraph-layout")).unwrap();
@@ -579,6 +755,24 @@ fn table_cell_margins_fall_back_when_a_table_names_a_paragraph_style() {
 }
 
 #[test]
+fn a_table_takes_no_table_properties_from_a_paragraph_style() {
+    let styles = r#"<w:style w:type="paragraph" w:styleId="P"><w:tblPr><w:jc w:val="center"/></w:tblPr>
+        <w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="FFAACC"/></w:tcPr></w:style>"#;
+    let table = |style| {
+        format!(
+            "<w:tbl><w:tblPr>{style}</w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>\
+             <w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"
+        )
+    };
+    let body = table(r#"<w:tblStyle w:val="P"/>"#) + &table("");
+    let doc = Document::open(&styled_body(&body, styles)).unwrap();
+    let tables = every(&doc, "table");
+    assert_eq!(tables[0]["alignment"], tables[1]["alignment"]);
+    let cells = every(&doc, "cell");
+    assert_eq!(cells[0].get("shading"), cells[1].get("shading"));
+}
+
+#[test]
 fn table_cell_margins_are_zero_in_unmarked_tables_without_a_default_style() {
     let doc = Document::open(&generated("table")).unwrap();
     for cell in every(&doc, "cell") {
@@ -841,6 +1035,11 @@ fn table_styles_format_the_parts_each_table_turns_on() {
         fill('A', 2, 1),
         "C1E4F5",
         "a row band crosses the first column"
+    );
+    assert_eq!(
+        run('A', 1, 1)["bold"],
+        true,
+        "header and first column share one style level"
     );
     assert_eq!(run('A', 3, 1)["bold"], true);
     assert_eq!(run('A', 3, 2).get("bold"), None);

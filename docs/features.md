@@ -60,7 +60,9 @@ Read in the code, the demo's README and the pipeline specs at `main` `3128958` o
 | Shapes, charts, SmartArt | ✗ empty box | #25 |
 | Equations | ✗ kept, not drawn | #26 |
 | Symbol-font bullets | ◐ private-use and legacy byte-coded Symbol and Wingdings, in the Latin font slot; approximate glyph metrics | 00023 (#68), 00024 (#79) |
-| Hidden text | ✓ | 00007 |
+| Hidden text | ✓ | 00007, 00030 |
+| Toggle properties across table, paragraph and character styles | ◐ bold, italic, caps, small caps, single strike and hidden text | 00030 (#98) |
+| Multiple defaults of one style type | ✓ last declared paragraph, table or character default wins | 00031 (#98) |
 | Tracked changes, with balloons and change bars | ✓ | |
 | Comments in balloons | ✓ | |
 | Resolved comments shown as resolved | ✗ drawn as open | #27 |

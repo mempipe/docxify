@@ -344,6 +344,31 @@ fn the_added_hyperlink_style_takes_an_id_no_style_or_run_names() {
 }
 
 #[test]
+fn the_generated_link_inherits_the_last_default_character_style() {
+    let bytes = generated("simple-paragraphs");
+    let styles = part(&bytes, STYLES).replace(
+        "</w:styles>",
+        r#"
+        <w:style w:type="character" w:default="1" w:styleId="A"/>
+        <w:style w:type="character" w:default="on" w:styleId="Z"><w:rPr><w:i/></w:rPr></w:style>
+        </w:styles>"#,
+    );
+    let bytes = rewrite(&bytes, STYLES, Some(styles.as_bytes()));
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let node = text_node(&doc, "First");
+    edit(&mut doc, set_link(at(node, 0), at(node, 5), Some("#here")));
+    let saved = Document::open(&doc.export().unwrap()).unwrap();
+    for view in [&*doc, &saved] {
+        let italic = |text| {
+            view.effective_run_props(view.node(text_node(view, text)).unwrap().parent.unwrap())
+                .italic
+        };
+        assert_eq!(italic("First"), Some(true));
+        assert_eq!(italic("Second"), None);
+    }
+}
+
+#[test]
 fn adding_a_link_preserves_inherited_and_paragraph_mark_styles() {
     let bytes = generated("simple-paragraphs");
     let styles = part(&bytes, STYLES).replace(
