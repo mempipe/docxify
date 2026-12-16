@@ -449,6 +449,15 @@ fn last_default_style_wins_per_type_in_document_order() {
         assert_eq!(defaults, [id]);
         assert!(doc.export().unwrap() == bytes);
     }
+    let reused_id = r#"<w:style w:type="paragraph" w:styleId="T" w:default="1"/>
+        <w:style w:type="table" w:styleId="T" w:default="1"><w:tblPr><w:tblCellMar>
+        <w:left w:type="dxa" w:w="960"/></w:tblCellMar></w:tblPr></w:style>
+        <w:style w:type="paragraph" w:styleId="P" w:default="1"/>"#;
+    let doc = Document::open(&styled_body(body, reused_id)).unwrap();
+    assert_eq!(
+        view(&doc, cell_at(&doc, 0, 1, 1))["margins_twips"]["left"],
+        960
+    );
 }
 
 #[test]
