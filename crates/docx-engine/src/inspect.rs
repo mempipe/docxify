@@ -1365,6 +1365,8 @@ impl Document {
             .style
             .as_deref()
             .map(|s| self.styles.chain(s))
+            // Word applies no table style when a table names a style of another type.
+            .filter(|chain| chain.last().is_some_and(|s| s.kind == "table"))
             .unwrap_or_default();
         let header = self
             .rows(table)

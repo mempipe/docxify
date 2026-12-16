@@ -331,6 +331,10 @@ fn toggles_combine_across_style_levels_only() {
         <w:tbl><w:tblPr><w:tblStyle w:val="T"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>
         <w:tr><w:tc><w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
         <w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>three</w:t></w:r>
+        </w:p></w:tc></w:tr></w:tbl>
+        <w:tbl><w:tblPr><w:tblStyle w:val="P"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>
+        <w:tr><w:tc><w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
+        <w:r><w:t>wrong table</w:t></w:r>
         </w:p></w:tc></w:tr></w:tbl>"#;
     let bytes = styled_body(body, &styles);
     let mut doc = EditingDocument::open(&bytes).unwrap();
@@ -341,6 +345,7 @@ fn toggles_combine_across_style_levels_only() {
         ("wrong type", true),
         ("wrong base", true),
         ("three", true),
+        ("wrong table", true),
     ] {
         let run = view(&doc, around(&doc, text, "run"));
         for key in ["bold", "italic", "hidden", "caps", "strike"] {
