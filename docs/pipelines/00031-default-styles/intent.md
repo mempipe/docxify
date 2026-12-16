@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Which default style applies
