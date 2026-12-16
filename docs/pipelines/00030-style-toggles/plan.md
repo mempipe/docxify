@@ -30,6 +30,10 @@ With the default on, Word turned the property off when exactly one of the two st
 
 With caps, small caps or single strike enabled by default, all nine paragraph and character combinations matched Word for each property. For caps and small caps, check the case and font size in Word's PDF. For strike, check the line positions with `pdftocairo -svg`. The line scorer matched only four of nine small caps labels because it compares the editor's lowercase source text with the uppercase glyphs extracted from the PDF. The editor applies small caps through CSS.
 
+On 2026-12-16 a further comparison covered the default paragraph style inside tables. The six `interop98--tbl-default-*` inputs vary the document default between omitted and on. They vary what the default paragraph style states between omitted, off and on. Each holds table styles that state bold and italic for the whole table or for the first row. Cell paragraphs omit the style, name the default style, or name another paragraph style. Bold and italic from `pdftohtml` on Word's PDFs were compared with `effective_run_props` from a temporary test. Word matched the engine on all 300 paragraphs. `main` (`2a3fda5`) matched 260. Word combines the default paragraph style with the table style like any other paragraph style.
+
+`interop98--wrong-type.docx` showed that Word applies nothing when `w:rStyle` names a paragraph style or `w:pStyle` names a character style.
+
 ## Separate layout differences
 
 - In the three-level check, Word moved the final two of 27 lines to page two. The editor kept them on page one. Removing all bold and italic settings reproduced the same difference. With the editor's fixed measurer, both `2a3fda5` and the updated engine produced one page.
