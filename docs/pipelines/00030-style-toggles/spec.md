@@ -23,3 +23,5 @@ The [Word comparison](plan.md#word-interoperability) covers all six supported to
 Proposed: awaiting operator approval.
 
 A `w:rStyle` that names a paragraph or table style applies nothing to the run. Paragraphs already ignore a `w:pStyle` of another type. Counting such a style as the character level would let a run that names its own paragraph style cancel that style's toggles. Word 16.115.3 ignores both wrong-type references, as the [Word comparison](plan.md#word-interoperability) records.
+
+A `w:basedOn` that names a style of another type is still followed, so such a style can count at two levels and cancel its toggles. ECMA-376 Part 1 §17.7.4.3 says to ignore that parent for paragraph, character and table styles. That wording was read in a copy of the first edition, and the 5th edition text and Word were not checked. Applying the rule where style chains are built also changes paragraph and table inheritance. It is deferred until the operator decides on that wider change.
