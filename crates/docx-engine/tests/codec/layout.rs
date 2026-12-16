@@ -371,10 +371,13 @@ fn toggles_combine_across_style_levels_only() {
 fn toggles_respect_document_defaults_and_explicit_false() {
     let bytes = styled_body(
         r#"<w:p><w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>styled</w:t></w:r>
-           <w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>direct</w:t></w:r></w:p>"#,
+           <w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t>direct</w:t></w:r></w:p>
+           <w:tbl><w:tblPr><w:tblStyle w:val="T"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>
+           <w:tr><w:tc><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#,
         r#"<w:docDefaults><w:rPrDefault><w:rPr><w:b/></w:rPr></w:rPrDefault></w:docDefaults>
            <w:style w:type="paragraph" w:styleId="P" w:default="1"><w:rPr><w:i/><w:smallCaps/><w:dstrike/></w:rPr></w:style>
-           <w:style w:type="character" w:styleId="C"><w:rPr><w:b w:val="0"/><w:i w:val="0"/><w:smallCaps/><w:dstrike/></w:rPr></w:style>"#,
+           <w:style w:type="character" w:styleId="C"><w:rPr><w:b w:val="0"/><w:i w:val="0"/><w:smallCaps/><w:dstrike/></w:rPr></w:style>
+           <w:style w:type="table" w:styleId="T"><w:rPr><w:i/></w:rPr></w:style>"#,
     );
     let doc = Document::open(&bytes).unwrap();
     let run = &view(&doc, around(&doc, "styled", "run"))["effective"];
@@ -384,6 +387,11 @@ fn toggles_respect_document_defaults_and_explicit_false() {
     assert_eq!(run["strike"], true);
     assert_eq!(
         view(&doc, around(&doc, "direct", "run"))["effective"]["bold"],
+        false
+    );
+    // Word combines the default paragraph style with a table style too.
+    assert_eq!(
+        view(&doc, around(&doc, "cell", "run"))["effective"]["italic"],
         false
     );
 }
