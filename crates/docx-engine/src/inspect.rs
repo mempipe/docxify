@@ -1290,10 +1290,11 @@ impl Document {
         if let Some(run) = run {
             if let Some(style) = &run.style {
                 // Word applies nothing when a run names a style of another type.
-                let chain = self.styles.chain(style);
-                if chain.last().is_some_and(|s| s.kind == "character") {
-                    props.apply_style(defaults, chain.into_iter().map(|s| &s.run));
-                }
+                let chain = self.styles.chain(style).into_iter();
+                props.apply_style(
+                    defaults,
+                    chain.filter(|s| s.kind == "character").map(|s| &s.run),
+                );
             }
             props.overlay(&run.props);
         }
