@@ -38,6 +38,8 @@ On 2026-12-16 a further comparison covered the default paragraph style inside ta
 
 `interop98--tbl-wrong-type.docx` holds tables whose `w:tblStyle` names a bold and italic paragraph style or character style. Word applied nothing from either to the cells. A cell paragraph in that same paragraph style stayed bold and italic. `effective_run_props` matched Word on all six paragraphs.
 
+`interop98--tbl-wrong-type-props.docx` gives a paragraph, a character and a table style the same centered alignment, left cell margin and cell fill. Each is named by one table. Word applied all three properties from the table style and none from the other two.
+
 ## Separate layout differences
 
 - In the three-level check, Word moved the final two of 27 lines to page two. The editor kept them on page one. Removing all bold and italic settings reproduced the same difference. With the editor's fixed measurer, both `2a3fda5` and the updated engine produced one page.

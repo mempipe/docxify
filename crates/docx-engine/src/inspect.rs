@@ -13,7 +13,7 @@ use crate::diagnostics::Diagnostic;
 use crate::import::{Level, Settings, Style};
 use crate::ir::{
     Border, Edges, Look, NodeId, NodeKind, ParaProps, Part, PartProps, RunInfo, RunProps,
-    StoryKind, TableBorders, TableProps,
+    StoryKind, TableBorders, TableInfo, TableProps,
 };
 use crate::tables::CellSlot;
 use crate::Document;
@@ -1309,21 +1309,27 @@ impl Document {
         props
     }
 
+    /// The chain of the style a table names. Word applies no table style when
+    /// the table names a style of another type.
+    fn named_table_style(&self, info: &TableInfo) -> Vec<&Style> {
+        info.style
+            .as_deref()
+            .map(|style| self.styles.chain(style))
+            .filter(|chain| chain.last().is_some_and(|s| s.kind == "table"))
+            .unwrap_or_default()
+    }
+
     /// A table's properties over its style chain's.
     fn table_props(&self, table: NodeId) -> TableProps {
         let mut props = TableProps::default();
         if let NodeKind::Table(info) = &self.nodes[table.index()].kind {
-            let mut chain = info
-                .style
-                .as_deref()
-                .map(|style| self.styles.chain(style))
-                .unwrap_or_default();
+            let mut chain = self.named_table_style(info);
             for s in &chain {
                 props.overlay(&s.table);
             }
             // Only the indent and margins take the implicit default table style here. The other
             // properties still use the explicit style chain.
-            if chain.last().is_none_or(|s| s.kind != "table") {
+            if chain.is_empty() {
                 chain = self
                     .styles
                     .default_table_style()
@@ -1361,13 +1367,7 @@ impl Document {
         let NodeKind::Table(info) = &self.n(table).kind else {
             unreachable!("a table");
         };
-        let chain = info
-            .style
-            .as_deref()
-            .map(|s| self.styles.chain(s))
-            // Word applies no table style when a table names a style of another type.
-            .filter(|chain| chain.last().is_some_and(|s| s.kind == "table"))
-            .unwrap_or_default();
+        let chain = self.named_table_style(info);
         let header = self
             .rows(table)
             .take_while(|&r| matches!(&self.n(r).kind, NodeKind::Row(row) if row.header))

@@ -755,6 +755,24 @@ fn table_cell_margins_fall_back_when_a_table_names_a_paragraph_style() {
 }
 
 #[test]
+fn a_table_takes_no_table_properties_from_a_paragraph_style() {
+    let styles = r#"<w:style w:type="paragraph" w:styleId="P"><w:tblPr><w:jc w:val="center"/></w:tblPr>
+        <w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="FFAACC"/></w:tcPr></w:style>"#;
+    let table = |style| {
+        format!(
+            "<w:tbl><w:tblPr>{style}</w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>\
+             <w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"
+        )
+    };
+    let body = table(r#"<w:tblStyle w:val="P"/>"#) + &table("");
+    let doc = Document::open(&styled_body(&body, styles)).unwrap();
+    let tables = every(&doc, "table");
+    assert_eq!(tables[0]["alignment"], tables[1]["alignment"]);
+    let cells = every(&doc, "cell");
+    assert_eq!(cells[0].get("shading"), cells[1].get("shading"));
+}
+
+#[test]
 fn table_cell_margins_are_zero_in_unmarked_tables_without_a_default_style() {
     let doc = Document::open(&generated("table")).unwrap();
     for cell in every(&doc, "cell") {
