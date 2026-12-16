@@ -22,4 +22,9 @@ jobs:
           # A publish builds from scratch rather than from a toolchain cache
           # that another branch's run could have written.
           cache: false
+      # The step above installs the compiler alone. Left to the publish
+      # checks, several cargo tasks would start together, each would install
+      # the components and target that rust-toolchain.toml names, and they
+      # would fail on each other's downloads.
+      - run: rustup toolchain install --no-self-update
       - run: packages/editor/publish.sh
