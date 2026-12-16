@@ -1333,9 +1333,6 @@ impl Document {
             props.indent = None;
             props.cell_margins = Edges::default();
             for s in chain {
-                if s.kind != "table" {
-                    continue;
-                }
                 if s.name
                     .as_deref()
                     .is_some_and(|name| name.eq_ignore_ascii_case("Normal Table"))

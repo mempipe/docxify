@@ -320,12 +320,14 @@ fn toggles_combine_across_style_levels_only() {
         r#"<w:style w:type="paragraph" w:styleId="Base"><w:rPr>{toggles}</w:rPr></w:style>
            <w:style w:type="paragraph" w:styleId="P"><w:basedOn w:val="Base"/><w:rPr><w:b/><w:vanish/></w:rPr></w:style>
            <w:style w:type="character" w:styleId="C"><w:rPr>{toggles}</w:rPr></w:style>
+           <w:style w:type="character" w:styleId="W"><w:basedOn w:val="P"/></w:style>
            <w:style w:type="table" w:styleId="T"><w:rPr>{toggles}</w:rPr></w:style>"#
     );
     let body = r#"<w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
         <w:r><w:t>one</w:t></w:r>
         <w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>two</w:t></w:r>
-        <w:r><w:rPr><w:rStyle w:val="P"/></w:rPr><w:t>wrong type</w:t></w:r></w:p>
+        <w:r><w:rPr><w:rStyle w:val="P"/></w:rPr><w:t>wrong type</w:t></w:r>
+        <w:r><w:rPr><w:rStyle w:val="W"/></w:rPr><w:t>wrong base</w:t></w:r></w:p>
         <w:tbl><w:tblPr><w:tblStyle w:val="T"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>
         <w:tr><w:tc><w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
         <w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>three</w:t></w:r>
@@ -337,6 +339,7 @@ fn toggles_combine_across_style_levels_only() {
         ("one", true),
         ("two", false),
         ("wrong type", true),
+        ("wrong base", true),
         ("three", true),
     ] {
         let run = view(&doc, around(&doc, text, "run"));

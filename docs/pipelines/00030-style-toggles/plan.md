@@ -34,6 +34,8 @@ On 2026-12-16 a further comparison covered the default paragraph style inside ta
 
 `interop98--wrong-type.docx` showed that Word applies nothing when `w:rStyle` names a paragraph style or `w:pStyle` names a character style.
 
+`interop98--based-on.docx` gives a paragraph, a character and a table style each a `w:basedOn` to a bold and italic style of both other types. Word applied none of the six parents. Three controls with a parent of the same type came out bold and italic. A run whose character style is based on its own paragraph's style kept that paragraph style's bold and italic. `effective_run_props` matched Word on all eleven paragraphs.
+
 ## Separate layout differences
 
 - In the three-level check, Word moved the final two of 27 lines to page two. The editor kept them on page one. Removing all bold and italic settings reproduced the same difference. With the editor's fixed measurer, both `2a3fda5` and the updated engine produced one page.

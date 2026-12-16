@@ -1428,7 +1428,8 @@ impl Styles {
     }
 
     /// The style and its `basedOn` ancestors, root first. Cycles stop at the
-    /// first repeat.
+    /// first repeat. A parent of another type is ignored (ECMA-376 Part 1
+    /// §17.7.4.3).
     pub fn chain(&self, id: &str) -> Vec<&Style> {
         let mut chain = Vec::new();
         let mut next = Some(id);
@@ -1436,7 +1437,10 @@ impl Styles {
             let Some(style) = self.styles.get(id) else {
                 break;
             };
-            if chain.iter().any(|s: &&Style| s.id == style.id) {
+            if chain
+                .iter()
+                .any(|s: &&Style| s.id == style.id || s.kind != style.kind)
+            {
                 break;
             }
             chain.push(style);

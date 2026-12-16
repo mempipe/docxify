@@ -22,4 +22,10 @@ The [Word comparison](plan.md#word-interoperability) covers all six supported to
 
 A `w:rStyle` that names a paragraph or table style applies nothing to the run. Paragraphs already ignore a `w:pStyle` of another type. Counting such a style as the character level would let a run that names its own paragraph style cancel that style's toggles. Word 16.115.3 ignores both wrong-type references, as the [Word comparison](plan.md#word-interoperability) records.
 
-A `w:basedOn` that names a style of another type is still followed, so such a style can count at two levels and cancel its toggles. ECMA-376 Part 1 §17.7.4.3 says to ignore that parent for paragraph, character and table styles. That wording was read in a copy of the first edition, and the 5th edition text and Word were not checked. Applying the rule where style chains are built also changes paragraph and table inheritance. It is deferred until the operator decides on that wider change.
+### D4 — A style inherits only from a style of its own type
+
+The operator approved this on 2026-12-16. ECMA-376 Part 1, 5th edition, §17.7.4.3 says a `w:basedOn` that names a style of another type shall be ignored for paragraph, character and table styles. The engine stops a style chain at such a parent. Before this, a character style based on a paragraph style counted that paragraph style at two levels and cancelled its toggles.
+
+The rule applies wherever the engine follows `w:basedOn`, so paragraph and table styles also stop inheriting from a parent of another type. Word 16.115.3 ignores these parents in all six combinations, as the [Word comparison](plan.md#word-interoperability) records.
+
+The same clause says a numbering style ignores `w:basedOn`. The engine resolves no formatting from numbering styles, so that part needs no code yet. It applies once a reader follows a numbering style's parent.
