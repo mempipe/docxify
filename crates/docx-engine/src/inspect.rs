@@ -1198,7 +1198,8 @@ impl Document {
             .collect();
         let table = table.to_vec();
         // A table style applies before the paragraph style, except that Word
-        // lets it override the default paragraph style.
+        // lets it override the default paragraph style. Toggle properties
+        // combine across the two levels in either order.
         let default = self.styles.default_paragraph_style().map(|s| s.id.as_str());
         if style.is_some() && style == default {
             Layers {
@@ -1283,17 +1284,16 @@ impl Document {
         let mut props = defaults.clone();
         if let Some(layers) = paragraph.map(|p| self.layers(p, table)) {
             for level in [&layers.before, &layers.chain, &layers.after] {
-                if !level.is_empty() {
-                    props.apply_style(defaults, level.iter().map(|s| s.run));
-                }
+                props.apply_style(defaults, level.iter().map(|s| s.run));
             }
         }
         if let Some(run) = run {
             if let Some(style) = &run.style {
-                props.apply_style(
-                    defaults,
-                    self.styles.chain(style).into_iter().map(|s| &s.run),
-                );
+                // Word applies nothing when a run names a style of another type.
+                let chain = self.styles.chain(style);
+                if chain.last().is_some_and(|s| s.kind == "character") {
+                    props.apply_style(defaults, chain.into_iter().map(|s| &s.run));
+                }
             }
             props.overlay(&run.props);
         }

@@ -17,3 +17,9 @@ The operator approved this exception on 2026-12-13. ECMA-376 Part 1, 5th edition
 For interoperability with Word, docxify starts with the document default. Each resolved style level flips the value only when it explicitly differs from that default. With hidden text on by default, one style setting `w:vanish w:val="0"` shows the text. Two levels setting it to zero hide it again. An omitted property leaves the current value alone. Direct formatting still wins.
 
 The [Word comparison](plan.md#word-interoperability) covers all six supported toggles. The inline fixture in `toggles_with_enabled_document_defaults_match_word` checks all nine paragraph and character combinations for bold and hidden text.
+
+### D3 — A run takes only a character style
+
+Proposed: awaiting operator approval.
+
+A `w:rStyle` that names a paragraph or table style applies nothing to the run. Paragraphs already ignore a `w:pStyle` of another type. Counting such a style as the character level would let a run that names its own paragraph style cancel that style's toggles. Word 16.115.3 ignores both wrong-type references, as the [Word comparison](plan.md#word-interoperability) records.

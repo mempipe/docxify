@@ -324,7 +324,8 @@ fn toggles_combine_across_style_levels_only() {
     );
     let body = r#"<w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
         <w:r><w:t>one</w:t></w:r>
-        <w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>two</w:t></w:r></w:p>
+        <w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>two</w:t></w:r>
+        <w:r><w:rPr><w:rStyle w:val="P"/></w:rPr><w:t>wrong type</w:t></w:r></w:p>
         <w:tbl><w:tblPr><w:tblStyle w:val="T"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>
         <w:tr><w:tc><w:p><w:pPr><w:pStyle w:val="P"/></w:pPr>
         <w:r><w:rPr><w:rStyle w:val="C"/></w:rPr><w:t>three</w:t></w:r>
@@ -332,7 +333,12 @@ fn toggles_combine_across_style_levels_only() {
     let bytes = styled_body(body, &styles);
     let mut doc = EditingDocument::open(&bytes).unwrap();
     assert!(doc.export().unwrap() == bytes);
-    for (text, on) in [("one", true), ("two", false), ("three", true)] {
+    for (text, on) in [
+        ("one", true),
+        ("two", false),
+        ("wrong type", true),
+        ("three", true),
+    ] {
         let run = view(&doc, around(&doc, text, "run"));
         for key in ["bold", "italic", "hidden", "caps", "strike"] {
             assert_eq!(run["effective"][key], on, "{text} {key}");
