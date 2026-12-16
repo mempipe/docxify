@@ -32,8 +32,6 @@ The same clause says a numbering style ignores `w:basedOn`. The engine resolves 
 
 ### D5 — A table takes only a table style
 
-Proposed: awaiting operator approval.
-
 A `w:tblStyle` that names a paragraph or character style applies no table style to the table. Counting such a style as the table level would let a cell paragraph in that same paragraph style cancel the style's toggles. The table also takes no table or cell properties from that style. Its indent and cell margins fall back to the default table style, as they do when the reference is absent.
 
 ECMA-376 Part 1, 5th edition, §17.4.62 defines `w:tblStyle` as naming a table style. It does not say what a style of another type does. Word 16.115.3 applies nothing, as the [Word comparison](plan.md#word-interoperability) records.
