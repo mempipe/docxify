@@ -23,5 +23,3 @@ The [Word comparison](plan.md#word-interoperability) covers all six supported to
 Proposed: awaiting operator approval.
 
 A `w:rStyle` that names a paragraph or table style applies nothing to the run. Paragraphs already ignore a `w:pStyle` of another type. Counting such a style as the character level would let a run that names its own paragraph style cancel that style's toggles. Word 16.115.3 ignores both wrong-type references, as the [Word comparison](plan.md#word-interoperability) records.
-
-A character style based on a paragraph or table style takes nothing from that ancestor either, for the same reason. Word's handling of that case was not checked.
