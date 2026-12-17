@@ -28,6 +28,7 @@ Read in the code, the demo's README and the pipeline specs at `main` `3128958` o
 | Open Strict Open XML | ✗ refused | |
 | Open more than 32 tables inside one another | ✗ refused | 00028 |
 | Open other content more than 100 levels deep, such as content controls or links | ✗ refused | 00028 |
+| Open and edit compatibility markup (`mc:AlternateContent`) nested at any depth | ✓ | 00032 (#102) |
 | Save keeps what was not edited | ✓ | |
 
 ## What the pages show
