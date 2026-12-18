@@ -4,8 +4,6 @@ Measurements are from `main` at `d9ae206` and this branch, built with Rust 1.100
 
 ### D1 — Walk compatibility markup with a heap stack, instead of limiting its depth
 
-Proposed: awaiting operator approval.
-
 Content controls read their type, binding and lock from every compatibility branch, `mc:Choice` and `mc:Fallback`, in any `mc:AlternateContent` around or inside `w:sdtPr`. The walk that finds them, `possible_children` in `controls.rs`, called itself once for each nested `mc:AlternateContent`. It now keeps the elements still to visit on a heap stack, in the same order, so it reads the same branches and merges the locks in the same order.
 
 The alternative was a second depth limit, on compatibility markup, refused as the #95 limit is. That limit counts document nodes, and compatibility blocks add none, so it cannot see them. A second limit would need its own threshold, its own refusal message and its own tests, and it would refuse files the engine can read. The walk is one function, and the heap it uses grows with markup that `roxmltree` has already parsed into memory.
@@ -20,8 +18,6 @@ Before the change, on a 2 MiB thread in release, a control whose properties nest
 What would overturn this: a walk over compatibility markup that needs more than a visit in document order, such as one that must know which branch a property came from.
 
 ### D2 — Edits that rewrite properties walk them with a heap stack too
-
-Proposed: awaiting operator approval.
 
 The issue names opening. Once the document opened, the first edit that rewrote the same properties aborted the process instead. `format::without` removes some elements from a properties element, at any depth, and its helper `stripped` called itself once per level of nesting. These edits use it:
 
