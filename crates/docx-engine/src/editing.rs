@@ -752,6 +752,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
     };
     let mut inline_controls = Vec::new();
     let mut control = None;
+    let mut one_time_format = None;
     let mut paragraph_format = Format::default();
     let lost = || Paragraph {
         mark: Mark::Lost,
@@ -817,6 +818,12 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
         } else if let Some(mut inline) = inline_of(unit)? {
             if let Inline::ControlEdge { id, end } = inline {
                 if incompatible.contains(&id) || removed(id) {
+                    // A one-time control's content keeps its whole-value
+                    // formatting once the control is gone.
+                    one_time_format = (!end && is_one_time(base, id))
+                        .then(|| base.node(id).and_then(|n| n.kind.plain_text_multiline()))
+                        .flatten()
+                        .map(|_| plain_format(unit));
                     inline = Inline::HiddenBoundary { owner: Some(id) };
                 } else if end {
                     if control.take().map(|(id, _)| id) != Some(id) {
@@ -833,6 +840,8 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                     inline_controls.push((id, format.unwrap_or_default()));
                 }
             } else if let Some((_, Some(format))) = control {
+                inline.plain_text(format);
+            } else if let Some(format) = one_time_format {
                 inline.plain_text(format);
             } else if paragraph_format != Format::default() {
                 inline.plain_text(paragraph_format);
