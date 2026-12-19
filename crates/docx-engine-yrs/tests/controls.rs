@@ -2448,3 +2448,27 @@ fn undo_restores_a_control_only_while_its_contents_fit() {
         }
     }
 }
+
+#[test]
+fn a_one_time_control_stays_removed_while_either_replicas_typing_stands() {
+    for (body, alias) in [(PLACEHOLDER, "Product"), (INLINE, "Name")] {
+        let tag = format!(r#"<w:alias w:val="{alias}"/>"#);
+        let bytes = with_body(&body.replace(&tag, &format!("{tag}<w:temporary/>")));
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+        type_in(&mut a, alias, "A");
+        type_in(&mut b, alias, "B");
+        sync(&mut a, &mut b);
+        let has_control =
+            |r: &mut Replica| part(&r.export().unwrap(), "word/document.xml").contains("<w:sdt>");
+        assert!(!has_control(&mut a), "{alias}");
+        let mut joined = Replica::join(3, &bytes, &a.save()).unwrap();
+        assert_eq!(joined.export().unwrap(), a.export().unwrap(), "{alias}");
+        a.undo().unwrap();
+        sync(&mut a, &mut b);
+        assert!(!has_control(&mut a), "{alias}: one typing stands");
+        b.undo().unwrap();
+        sync(&mut a, &mut b);
+        assert_eq!(a.export().unwrap(), bytes, "{alias}");
+    }
+}
