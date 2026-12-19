@@ -14,7 +14,7 @@
 - `node apps/demo/scripts/check-browser.mjs one_time` types in the inline and the block control of `fixtures/generated/control-one-time.docx`, locally and in two shared tabs. The control goes, the caret stays after the typed text, the other tab agrees, and undo restores the file. Before the editor change, the caret check failed for both controls.
 - The whole browser suite passed: 33 features, 3,050 checks, in Chrome.
 - With Rust 1.100.0 from rustup, `moon check --all` passed 23 tasks.
-- Word 16.115.3 for Mac opened two engine exports and saved them as PDF. `verify33--typed.docx` was typed into both controls of `control-one-time.docx`. `verify33--forms.docx` filled a check box, a drop-down list, a combo box, a date and a block text control, and typed in an inline rich-text control, all one-time. Word showed each value where the control was, and the typed name in the bold of the control's `w:sdtPr/w:rPr`. The inputs and PDFs are under `target/word-compare/verify33--*`.
+- Word 16.115.3 for Mac opened two engine exports and saved them as PDF. `verify33--typed.docx` filled both controls of `control-one-time.docx` with text, which the engine applies as typing. `verify33--forms.docx` filled a check box, a drop-down list, a combo box, a date and a block text control, and typed in an inline rich-text control, all one-time. Word showed each value where the control was, and the typed name in the bold of the control's `w:sdtPr/w:rPr`. The inputs and PDFs are under `target/word-compare/verify33--*`.
 
 ## Limits
 
