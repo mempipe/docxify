@@ -573,3 +573,169 @@ fn a_fill_requires_a_type_outside_compatibility_branches() {
         }
     }
 }
+
+/// `name` with `w:temporary` added to the controls with these aliases.
+fn one_time(name: &str, aliases: &[&str]) -> Vec<u8> {
+    let bytes = generated(name);
+    let mut xml = part(&bytes, DOCUMENT);
+    for alias in aliases {
+        let tag = format!(r#"<w:alias w:val="{alias}"/>"#);
+        assert_eq!(xml.matches(&tag).count(), 1, "{alias}");
+        xml = xml.replace(&tag, &format!("{tag}<w:temporary/>"));
+    }
+    rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()))
+}
+
+fn has_control(bytes: &[u8], alias: &str) -> bool {
+    part(bytes, DOCUMENT).contains(&format!(r#"<w:alias w:val="{alias}"/>"#))
+}
+
+#[test]
+fn a_fill_removes_a_one_time_control_and_keeps_what_it_put_there() {
+    for (alias, value) in fills() {
+        let base = one_time("content-controls", &[alias]);
+        let mut doc = EditingDocument::open(&base).unwrap();
+        let command = fill(&doc, alias, value.clone());
+        edit(&mut doc, command);
+        let out = doc.export().unwrap();
+        assert_valid(alias, &out);
+        assert!(!has_control(&out, alias), "{alias} stayed");
+        let kept = match &value {
+            Fill::Text(text) => text.split('\n').next().unwrap().to_string(),
+            Fill::Checked(_) => "☒".into(),
+            Fill::Item(value) => if value == "M" { "Medium" } else { "Sea green" }.into(),
+            Fill::Date(_) => "Monday, November 16, 2026".into(),
+        };
+        assert!(
+            texts(&Document::open(&out).unwrap())
+                .concat()
+                .contains(&kept),
+            "{alias}: {kept}"
+        );
+        assert_editor_undo(alias, &base, &mut doc);
+    }
+}
+
+#[test]
+fn typing_or_deleting_removes_a_one_time_control_but_formatting_does_not() {
+    let base = one_time("content-controls", &["Notes"]);
+    for name in ["typing", "deleting", "formatting"] {
+        let mut doc = EditingDocument::open(&base).unwrap();
+        let node = text_node(&doc, "West");
+        let command = match name {
+            "typing" => Command::InsertText {
+                at: at(node, 1),
+                text: "x".into(),
+            },
+            "deleting" => Command::ReplaceText {
+                node,
+                range: Some(docx_engine::TextRange { start: 0, end: 1 }),
+                text: String::new(),
+            },
+            _ => Command::FormatRange {
+                from: at(node, 0),
+                to: at(node, 4),
+                format: docx_engine::Format {
+                    bold: Some(true),
+                    ..Default::default()
+                },
+            },
+        };
+        edit(&mut doc, command);
+        let out = doc.export().unwrap();
+        assert_valid(name, &out);
+        assert_eq!(has_control(&out, "Notes"), name == "formatting", "{name}");
+        assert_editor_undo(name, &base, &mut doc);
+    }
+}
+
+#[test]
+fn a_one_time_control_does_not_come_back_when_its_contents_are_cleared() {
+    let base = one_time("content-controls", &["Notes"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let command = fill(&doc, "Notes", Fill::Text("Ada".into()));
+    edit(&mut doc, command);
+    let ada = text_node(&doc, "Ada");
+    edit(
+        &mut doc,
+        Command::ReplaceText {
+            node: ada,
+            range: None,
+            text: String::new(),
+        },
+    );
+    let out = doc.export().unwrap();
+    assert_valid("cleared", &out);
+    assert!(!has_control(&out, "Notes"));
+}
+
+#[test]
+fn typing_removes_a_one_time_control_around_a_paragraph_or_a_cell() {
+    for alias in ["Notes", "Product"] {
+        let base = one_time("control-placeholders", &[alias]);
+        let mut doc = EditingDocument::open(&base).unwrap();
+        let prompt = if alias == "Notes" {
+            "Enter notes."
+        } else {
+            "product."
+        };
+        let start = docx_engine::Point::Start {
+            start: paragraph_with(&doc, prompt),
+        };
+        edit(
+            &mut doc,
+            Command::InsertText {
+                at: start,
+                text: "Typed".into(),
+            },
+        );
+        let out = doc.export().unwrap();
+        assert_valid(alias, &out);
+        assert!(!has_control(&out, alias), "{alias} stayed");
+        let xml = part(&out, DOCUMENT);
+        assert!(xml.contains("Typed"), "{alias}");
+        assert_eq!(xml.matches("<w:tc>").count(), 2, "{alias}: the cells stay");
+        assert_editor_undo(alias, &base, &mut doc);
+    }
+}
+
+#[test]
+fn a_one_time_plain_text_control_keeps_its_formatting_when_typing_removes_it() {
+    let bytes = with_body(
+        r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#,
+    );
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let ada = text_node(&doc, "Ada");
+    let bold = docx_engine::Format {
+        bold: Some(true),
+        ..Default::default()
+    };
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from: at(ada, 0),
+            to: at(ada, 1),
+            format: bold,
+        },
+    );
+    let ada = text_node(&doc, "Ada");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at: at(ada, 3),
+            text: "x".into(),
+        },
+    );
+    let out = doc.export().unwrap();
+    assert_valid("formatted", &out);
+    let xml = part(&out, DOCUMENT);
+    assert!(!xml.contains("<w:sdt>"), "{xml}");
+    let body = &xml[xml.find("<w:body>").unwrap()..];
+    assert!(
+        body.contains("<w:b/>")
+            && texts(&Document::open(&out).unwrap())
+                .concat()
+                .contains("Adax"),
+        "{body}"
+    );
+}

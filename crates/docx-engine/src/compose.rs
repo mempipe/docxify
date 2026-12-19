@@ -14,6 +14,21 @@ use crate::structure::{fits, refuse, Leaf};
 use crate::Document;
 
 impl Document {
+    /// Puts a container's children in its place, and detaches it.
+    pub(crate) fn unwrap(&mut self, id: NodeId) -> Result<(), EditError> {
+        let Some(parent) = self.n(id).parent else {
+            return Ok(());
+        };
+        let inner = self.n(id).children.clone();
+        let children: Vec<NodeId> = (self.n(parent).children.iter())
+            .flat_map(|&child| match child == id {
+                true => inner.clone(),
+                false => vec![child],
+            })
+            .collect();
+        self.arrange(parent, &children)
+    }
+
     /// Makes `parent` hold exactly `children`, in this order. A child comes
     /// from wherever it is, in the document or out of it, and what `parent`
     /// held and `children` leaves out is left detached. A list equal to the

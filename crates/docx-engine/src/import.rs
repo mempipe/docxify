@@ -719,6 +719,7 @@ impl<'a> Importer<'a> {
             lock,
             control,
             placeholder,
+            temporary: props.and_then(|p| on_off(p, "temporary")).unwrap_or(false),
         };
         let support = match typed {
             true => Support::Editable,

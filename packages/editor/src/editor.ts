@@ -594,7 +594,13 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
     const outside = stayed ? $to.after() : before;
     return doc.content.size - ($to.doc.content.size - outside);
   }
-  const suffix = doc.content.size - ($to.doc.content.size - $to.pos);
+  let suffix = doc.content.size - ($to.doc.content.size - $to.pos);
+  // A one-time control the edit removed no longer closes after it.
+  for (let depth = $to.depth; depth > 0; depth--) {
+    const node = $to.node(depth);
+    const wraps = node.type === schema.nodes.inline_control || node.type === schema.nodes.control;
+    if (wraps && !holds(doc, node.attrs.id)) suffix++;
+  }
   if (command.command === "replace_range" && !command.text) return suffix;
   let end = suffix;
   for (let i = $to.index(); i < $to.parent.childCount; i++) {
@@ -602,6 +608,15 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
     end++;
   }
   return end;
+}
+
+function holds(doc: PMNode, id: unknown): boolean {
+  let found = false;
+  doc.descendants((node) => {
+    found ||= node.attrs.id === id;
+    return !found;
+  });
+  return found;
 }
 
 /** A copy with only node types and text: no attributes or marks. */
@@ -650,6 +665,26 @@ function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start:
   if (removed === 1 && added === 1 && block && !block.isLeaf && block.sameMarkup(want.child(head))) {
     patch(tr, block, want.child(head), fresh.child(head), from + 1);
     return;
+  }
+  // A one-time control the engine removed gives its place to its content.
+  // Lifting the content out keeps a caret in it where it was.
+  const unwrapped = removed === 1 && block?.type === schema.nodes.control && block.childCount === added &&
+    block.content.content.every((child, i) => child.sameMarkup(want.child(head + i)));
+  if (unwrapped) {
+    const range = tr.doc.resolve(from + 1).blockRange(tr.doc.resolve(from + block.nodeSize - 1));
+    if (range) {
+      tr.lift(range, range.depth - 1);
+      const starts: number[] = [];
+      let at = from;
+      block.forEach((child) => {
+        starts.push(at);
+        at += child.nodeSize;
+      });
+      for (let i = block.childCount - 1; i >= 0; i--) {
+        patch(tr, block.child(i), want.child(head + i), fresh.child(head + i), starts[i] + 1);
+      }
+      return;
+    }
   }
   let to = from;
   for (let i = head; i < head + removed; i++) to += now.child(i).nodeSize;

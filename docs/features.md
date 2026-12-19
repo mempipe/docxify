@@ -150,6 +150,7 @@ Read in the code, the demo's README and the pipeline specs at `main` `3128958` o
 | Feature | docxify | Next |
 | --- | --- | --- |
 | Fill text, check box, list and date controls | ✓ | 00006 |
+| Remove a one-time control once its contents are edited | ✓ | 00033 |
 | Repeating sections | ✗ | |
 | Insert content controls | ✗ | |
 | Document protection and editing restrictions | ✗ | |

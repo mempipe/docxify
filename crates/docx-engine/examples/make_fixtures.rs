@@ -583,6 +583,27 @@ fn control_placeholders() -> String {
     .concat()
 }
 
+/// One-time text controls (`w:temporary`) that show their placeholders: one in
+/// a line and one around a paragraph.
+fn control_one_time() -> String {
+    let placeholder = |text: &str| {
+        format!(r#"<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>{text}</w:t></w:r>"#)
+    };
+    [
+        p("A form with one-time controls."),
+        format!(
+            r#"<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:sdt><w:sdtPr><w:rPr><w:b/></w:rPr><w:alias w:val="Name"/><w:id w:val="301"/><w:temporary/><w:showingPlcHdr/><w:text/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>"#,
+            placeholder("Click to enter a name.")
+        ),
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/><w:id w:val="302"/><w:temporary/><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:p>{}</w:p></w:sdtContent></w:sdt>"#,
+            placeholder("Enter notes.")
+        ),
+        p("After the form."),
+    ]
+    .concat()
+}
+
 /// A paragraph with a hidden run after every word, so that one sits at each
 /// line wrap whatever the fonts measure, and one ends the paragraph.
 fn hidden_text() -> String {
@@ -2070,6 +2091,7 @@ fn main() {
         ("commented-pictures", commented_pictures()),
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),
         ("control-placeholders", Fixture::new(format!("{}{SECT}", control_placeholders()))),
+        ("control-one-time", Fixture::new(format!("{}{SECT}", control_one_time()))),
         ("hidden-text", Fixture::new(format!("{}{SECT}", hidden_text()))),
         ("table-styles", table_styles()),
         ("double-borders", double_borders()),

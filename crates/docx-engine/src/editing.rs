@@ -752,6 +752,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
     };
     let mut inline_controls = Vec::new();
     let mut control = None;
+    let mut one_time_format = None;
     let mut paragraph_format = Format::default();
     let lost = || Paragraph {
         mark: Mark::Lost,
@@ -817,6 +818,12 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
         } else if let Some(mut inline) = inline_of(unit)? {
             if let Inline::ControlEdge { id, end } = inline {
                 if incompatible.contains(&id) || removed(id) {
+                    // A one-time control's content keeps its whole-value
+                    // formatting once the control is gone.
+                    one_time_format = (!end && is_one_time(base, id))
+                        .then(|| base.node(id).and_then(|n| n.kind.plain_text_multiline()))
+                        .flatten()
+                        .map(|_| plain_format(unit));
                     inline = Inline::HiddenBoundary { owner: Some(id) };
                 } else if end {
                     if control.take().map(|(id, _)| id) != Some(id) {
@@ -833,6 +840,8 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                     inline_controls.push((id, format.unwrap_or_default()));
                 }
             } else if let Some((_, Some(format))) = control {
+                inline.plain_text(format);
+            } else if let Some(format) = one_time_format {
                 inline.plain_text(format);
             } else if paragraph_format != Format::default() {
                 inline.plain_text(paragraph_format);
@@ -1668,6 +1677,20 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
                 .map(|next| &next.paragraph),
         )?;
     }
+    // A removed inline control people type in is never placed. Any other
+    // removed control gives its place to its content.
+    for key in hydrated.facts().keys() {
+        let Some(id) = key
+            .strip_prefix(REMOVED_CONTROL)
+            .and_then(|k| k.split('/').next())
+        else {
+            continue;
+        };
+        let id = node(id)?;
+        if document.node(id).is_some_and(|n| n.parent.is_some()) {
+            document.unwrap(id).map_err(unbuilt)?;
+        }
+    }
     Ok(View {
         document,
         places,
@@ -1900,8 +1923,52 @@ fn value(set: Option<bool>) -> Option<&'static str> {
     set.map(|on| if on { "1" } else { "0" })
 }
 
+/// The one-time controls whose content holds any of `units`, from the inline
+/// controls they lie in.
+fn one_time_owners<'a>(
+    base: &Document,
+    units: impl Iterator<Item = &'a Unit>,
+) -> Result<HashSet<NodeId>, SessionError> {
+    let mut owners = HashSet::new();
+    for unit in units {
+        let Some(owner) = unit.one(CONTROL_OWNER) else {
+            continue;
+        };
+        let id = node(owner)?;
+        if is_one_time(base, id) {
+            owners.insert(id);
+        }
+    }
+    Ok(owners)
+}
+
+fn is_one_time(doc: &Document, id: NodeId) -> bool {
+    matches!(
+        doc.node(id).map(|n| &n.kind),
+        Some(NodeKind::ContentControl {
+            temporary: true,
+            ..
+        })
+    )
+}
+
 impl Working {
-    fn remove_inline_control(&mut self, id: NodeId) -> Result<(), SessionError> {
+    /// The one-time controls an edit from `at` changes besides the inline
+    /// controls it types in: the block and cell controls around it.
+    fn one_time_containers(&mut self, at: usize) -> Result<HashSet<NodeId>, SessionError> {
+        let view = self.built()?;
+        let Some((point, _)) = view.point_at(at) else {
+            return Ok(HashSet::new());
+        };
+        Ok(
+            std::iter::successors(Some(point), |&id| view.document.n(id).parent)
+                .filter(|id| !view.places.controls.contains_key(id))
+                .filter(|&id| is_one_time(&view.document, id))
+                .collect(),
+        )
+    }
+
+    fn remove_control(&mut self, id: NodeId) -> Result<(), SessionError> {
         let (client, clock) = self.positions.next_identity();
         self.positions.state.set_fact(
             format!("{REMOVED_CONTROL}{id}/{client}.{clock}"),
@@ -2423,8 +2490,14 @@ impl Working {
         } else {
             len
         };
-        for id in self.check_replacement(command, &units, at, len, track.is_some())? {
-            self.remove_inline_control(id)?;
+        let removed = self.check_replacement(command, &units, at, len, track.is_some())?;
+        for &id in &removed {
+            self.remove_control(id)?;
+        }
+        let mut one_time = HashSet::new();
+        if len > 0 || !text.is_empty() {
+            one_time.extend(one_time_owners(&self.base, units.range(at..at + len))?);
+            one_time.extend(self.one_time_containers(at)?);
         }
         // Use the named text/run's properties when there is a target.
         // Otherwise use the adjoining text, or the paragraph in an empty
@@ -2568,6 +2641,7 @@ impl Working {
             (HIDDEN, value(format.hidden)),
             (INSERTION, revision.as_deref()),
         ];
+        let inserted = next;
         // The new content goes in before the old comes out, so it lands
         // where a text would hold it had each change been made in turn.
         for (i, line) in lines.iter().enumerate() {
@@ -2598,6 +2672,11 @@ impl Working {
         if track.is_none() {
             self.positions.delete(next, len)?;
         }
+        let units = self.positions.reading()?;
+        one_time.extend(one_time_owners(&self.base, units.range(inserted..next))?);
+        for id in one_time.into_iter().filter(|id| !removed.contains(id)) {
+            self.remove_control(id)?;
+        }
         Ok(())
     }
 
@@ -2612,17 +2691,20 @@ impl Working {
             .block_prompt_at(start, end - start)?
             .map(|node| InsertionBasis::Source { node, leaf: None })
             .or(named);
-        for id in self.check_replacement(
-            "insert inline",
-            &self.positions.reading()?,
-            start,
-            end - start,
-            false,
-        )? {
-            self.remove_inline_control(id)?;
+        let units = self.positions.reading()?;
+        let removed = self.check_replacement("insert inline", &units, start, end - start, false)?;
+        for &id in &removed {
+            self.remove_control(id)?;
         }
+        let mut one_time = one_time_owners(&self.base, units.range(start..end))?;
+        one_time.extend(self.one_time_containers(start)?);
         self.insert_object_at(start, end - start, named, kind)?;
         self.positions.delete(start + 1, end - start)?;
+        let units = self.positions.reading()?;
+        one_time.extend(one_time_owners(&self.base, units.range(start..start + 1))?);
+        for id in one_time.into_iter().filter(|id| !removed.contains(id)) {
+            self.remove_control(id)?;
+        }
         Ok(())
     }
 
@@ -3036,6 +3118,9 @@ impl Working {
                         serde_json::to_vec(&value).expect("control serializes"),
                         false,
                     )?;
+                    if is_one_time(&self.base, *control) {
+                        self.remove_control(*control)?;
+                    }
                 }
             }
             Command::SetFieldResult { field, text } => self.field_value(*field, text)?,
