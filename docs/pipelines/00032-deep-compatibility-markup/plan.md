@@ -11,6 +11,7 @@
 - `cargo test --release -p docx-engine --test deep_markup`: both tests pass. They run in their own test binary, so an abort does not hide the results of other tests. With `controls.rs` as on `main`, the opening test aborted the binary with a stack overflow. With `format.rs` as on `main`, the filling test did.
 - The opening test opens, inspects and exports a control whose properties nest 100,000 compatibility blocks, and opens it in the editor. It checks that the lock at the innermost level is read, then opens an ordinary document in the same process.
 - The filling test fills a control whose properties nest 100,000 compatibility blocks, and checks that the export keeps them and drops the placeholder flag.
+- `format::tests::removal_reaches_into_nested_compatibility_markup_and_keeps_the_rest` checks the exact output of `without` when it removes elements inside nested compatibility markup, next to a comment and a processing instruction. It passes with the old `stripped`, and fails when an emptied element is cut at the wrong point.
 - `cargo test --release -p docx-engine`: every test passes, including the #95 tests in `import.rs` and the compatibility branch tests in `codec/controls.rs`.
 - `moon check --all`: 23 tasks passed.
 - The old and new `stripped` gave equal output on every element of every fixture part (D2).

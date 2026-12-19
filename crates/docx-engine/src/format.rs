@@ -1069,4 +1069,28 @@ mod tests {
             Some("<w:rPr><w:b/></w:rPr>")
         );
     }
+
+    #[test]
+    fn removal_reaches_into_nested_compatibility_markup_and_keeps_the_rest() {
+        let scope = Scope::default().within(&format!(
+            r#"<w:sdt xmlns:w="{W}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:x">"#
+        ));
+        let properties = concat!(
+            "<w:sdtPr><mc:AlternateContent>",
+            r#"<mc:Choice Requires="w14"><!--a--><?b c?><w:showingPlcHdr/><w:lock w:val="contentLocked"/></mc:Choice>"#,
+            r#"<mc:Fallback><mc:AlternateContent><mc:Choice Requires="w15"> <w:showingPlcHdr/> </mc:Choice></mc:AlternateContent></mc:Fallback>"#,
+            "</mc:AlternateContent><x:showingPlcHdr/><w:temporary></w:temporary></w:sdtPr>",
+        );
+
+        let stripped = without(properties, &scope, &["showingPlcHdr"]).unwrap();
+        assert_eq!(
+            stripped,
+            concat!(
+                "<w:sdtPr><mc:AlternateContent>",
+                r#"<mc:Choice Requires="w14"><!--a--><?b c?><w:lock w:val="contentLocked"/></mc:Choice>"#,
+                "<mc:Fallback><mc:AlternateContent></mc:AlternateContent></mc:Fallback>",
+                "</mc:AlternateContent><x:showingPlcHdr/><w:temporary></w:temporary></w:sdtPr>",
+            )
+        );
+    }
 }
