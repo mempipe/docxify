@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Deeply nested compatibility markup aborts the process
