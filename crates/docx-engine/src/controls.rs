@@ -36,12 +36,19 @@ const OTHER: [&str; 9] = [
 /// Visit children in every possible compatibility branch, without descending
 /// into unrelated properties or into the contents of a nested control.
 fn possible_children<'a, 'i>(parent: X<'a, 'i>, visit: &mut impl FnMut(X<'a, 'i>)) {
-    for node in elements(parent) {
+    // A heap stack, in document order once reversed: compatibility blocks can
+    // nest without bound, and they add no node for the depth limit to refuse.
+    let mut pending: Vec<_> = elements(parent).collect();
+    pending.reverse();
+    while let Some(node) = pending.pop() {
         if is(node, MC, "AlternateContent") {
-            for branch in elements(node).filter(|b| is(*b, MC, "Choice") || is(*b, MC, "Fallback"))
-            {
-                possible_children(branch, visit);
-            }
+            let at = pending.len();
+            pending.extend(
+                elements(node)
+                    .filter(|b| is(*b, MC, "Choice") || is(*b, MC, "Fallback"))
+                    .flat_map(elements),
+            );
+            pending[at..].reverse();
         } else {
             visit(node);
         }

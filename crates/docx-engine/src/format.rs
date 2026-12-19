@@ -868,32 +868,64 @@ pub(crate) fn without(element: &str, scope: &Scope, locals: &[&str]) -> Result<S
 
 /// `node` of `markup`, as [`without`] leaves it.
 fn stripped(markup: &str, node: roxmltree::Node, offset: usize, locals: &[&str]) -> String {
-    let element = &markup[node.range().start - offset..node.range().end - offset];
-    let start = node.range().start - offset;
-    let Some(inner) = inner(element) else {
-        return element.to_string();
-    };
-    let mut children = xml::elements(node).peekable();
-    if children.peek().is_none() {
-        return element.to_string();
+    /// An element whose children are being written.
+    struct Open<'a, 'i> {
+        children: roxmltree::Children<'a, 'i>,
+        /// The end tag, in `markup`.
+        close: Range<usize>,
+        /// Where the element and its content start in `out`.
+        written: usize,
+        content: usize,
+        /// Where the markup not yet written starts.
+        last: usize,
+        any: bool,
     }
-    let mut kept = String::with_capacity(element.len());
-    let mut last = start + inner.start;
-    let mut any = false;
-    for child in children {
-        kept.push_str(&markup[last..child.range().start - offset]);
-        last = child.range().end - offset;
-        if w_local(child).is_some_and(|local| locals.contains(&local)) {
+    // A heap stack and one output, because the properties may nest markup
+    // without bound, and copying each level's result into its parent would
+    // take time quadratic in the depth.
+    let mut out = String::with_capacity(node.range().len());
+    let mut stack: Vec<Open> = Vec::new();
+    let mut next = Some(node);
+    loop {
+        if let Some(node) = next.take() {
+            let start = node.range().start - offset;
+            let element = &markup[start..node.range().end - offset];
+            match inner(element) {
+                Some(inner) if xml::elements(node).next().is_some() => {
+                    let written = out.len();
+                    out.push_str(&element[..inner.start]);
+                    stack.push(Open {
+                        children: node.children(),
+                        close: start + inner.end..start + element.len(),
+                        written,
+                        content: out.len(),
+                        last: start + inner.start,
+                        any: false,
+                    });
+                }
+                _ => out.push_str(element),
+            }
+        }
+        let Some(top) = stack.last_mut() else {
+            return out;
+        };
+        if let Some(child) = top.children.find(|c| c.is_element()) {
+            out.push_str(&markup[top.last..child.range().start - offset]);
+            top.last = child.range().end - offset;
+            if !w_local(child).is_some_and(|local| locals.contains(&local)) {
+                top.any = true;
+                next = Some(child);
+            }
             continue;
         }
-        any = true;
-        kept.push_str(&stripped(markup, child, offset, locals));
+        let done = stack.pop().expect("the stack holds the element");
+        out.push_str(&markup[done.last..done.close.start]);
+        if !done.any && out[done.content..].trim().is_empty() {
+            out.truncate(done.written);
+        } else {
+            out.push_str(&markup[done.close]);
+        }
     }
-    kept.push_str(&markup[last..start + inner.end]);
-    if !any && kept.trim().is_empty() {
-        return String::new();
-    }
-    format!("{}{kept}{}", &element[..inner.start], &element[inner.end..])
 }
 
 /// Where a node's start tag ends in its head, and where its WordprocessingML
@@ -1035,6 +1067,30 @@ mod tests {
         assert_eq!(
             found.1.map(|range| &head[range]),
             Some("<w:rPr><w:b/></w:rPr>")
+        );
+    }
+
+    #[test]
+    fn removal_reaches_into_nested_compatibility_markup_and_keeps_the_rest() {
+        let scope = Scope::default().within(&format!(
+            r#"<w:sdt xmlns:w="{W}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:x">"#
+        ));
+        let properties = concat!(
+            "<w:sdtPr><mc:AlternateContent>",
+            r#"<mc:Choice Requires="w14"><!--a--><?b c?><w:showingPlcHdr/><w:lock w:val="contentLocked"/></mc:Choice>"#,
+            r#"<mc:Fallback><mc:AlternateContent><mc:Choice Requires="w15"> <w:showingPlcHdr/> </mc:Choice></mc:AlternateContent></mc:Fallback>"#,
+            "</mc:AlternateContent><x:showingPlcHdr/><w:temporary></w:temporary></w:sdtPr>",
+        );
+
+        let stripped = without(properties, &scope, &["showingPlcHdr"]).unwrap();
+        assert_eq!(
+            stripped,
+            concat!(
+                "<w:sdtPr><mc:AlternateContent>",
+                r#"<mc:Choice Requires="w14"><!--a--><?b c?><w:lock w:val="contentLocked"/></mc:Choice>"#,
+                "<mc:Fallback><mc:AlternateContent></mc:AlternateContent></mc:Fallback>",
+                "</mc:AlternateContent><x:showingPlcHdr/><w:temporary></w:temporary></w:sdtPr>",
+            )
         );
     }
 }
