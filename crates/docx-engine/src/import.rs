@@ -714,9 +714,14 @@ impl<'a> Importer<'a> {
         // A lock against deletion wins over removal once edited, as in Word,
         // which keeps such a control and drops its `w:temporary`. Removal
         // also drops the control's tags, and a namespace one declares.
+        let bindings = |e: X| {
+            (e.namespaces()
+                .map(|ns| (ns.name().map(str::to_owned), ns.uri().to_owned())))
+            .collect::<BTreeSet<_>>()
+        };
         let declares = |e: X| {
-            let tag = &e.document().input_text()[e.range()];
-            tag[..tag.find('>').unwrap_or(tag.len())].contains("xmlns")
+            e.parent_element()
+                .is_some_and(|p| bindings(e) != bindings(p))
         };
         let temporary = props.and_then(|p| on_off(p, "temporary")).unwrap_or(false)
             && !crate::controls::deletion_locked(lock.as_deref())
