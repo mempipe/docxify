@@ -4,8 +4,6 @@ Word evidence is from Word 16.115.3 for Mac on 2026-12-19. The probe document ho
 
 ### D1 — Typing and deleting remove the control; formatting does not
 
-Proposed: awaiting operator approval.
-
 > Which edits count as changing the contents: typing and deleting, a fill of a check box, list or date, and formatting the value?
 
 Typing and deleting in a one-time control remove it. That covers a text fill, which the engine already treats as typing, and tracked typing. Formatting the value keeps the control. A fill of a check box, list or date also removes it.
@@ -24,8 +22,6 @@ Word's scripting interface does not reach content controls, and the host does no
 
 ### D2 — Every control the engine edits is in scope
 
-Proposed: awaiting operator approval.
-
 > Which controls are in scope: inline, block and cell controls, of every type the engine edits?
 
 All of them: inline, block and cell controls, of every type the engine fills or types in. Word removed the inline, block and cell controls it was given, of both text types. The clause does not distinguish them.
@@ -33,8 +29,6 @@ All of them: inline, block and cell controls, of every type the engine fills or 
 Not checked: a one-time control that is also locked against deletion (`w:lock` of `sdtLocked`). It follows the same rule.
 
 ### D3 — The removal is part of the edit
-
-Proposed: awaiting operator approval.
 
 The edit that changes the contents also records the removal, in the same step. So:
 
