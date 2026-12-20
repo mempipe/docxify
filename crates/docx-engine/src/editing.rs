@@ -763,6 +763,9 @@ fn control_removed(state: &State, id: NodeId) -> bool {
 fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
     let incompatible = incompatible_controls(base, units)?;
     let removed = |id| control_removed(state, id);
+    // A paragraph split from one of a removed plain-text control keeps the
+    // whole-value format of the paragraph it came from.
+    let mut removed_formats = HashMap::new();
     let mut inline_controls = Vec::new();
     let mut control = None;
     let mut one_time_format = None;
@@ -828,6 +831,18 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
             in_removed = (mark.like())
                 .and_then(|p| base.ancestor(p, |k| matches!(k, NodeKind::ContentControl { .. })))
                 .is_some_and(removed);
+            match (&mark, mark.like()) {
+                (Mark::Base(id), _) if in_removed => {
+                    removed_formats.insert(*id, paragraph_format);
+                }
+                (_, Some(like)) if in_removed => {
+                    paragraph_format = removed_formats
+                        .get(&like)
+                        .copied()
+                        .unwrap_or(paragraph_format);
+                }
+                _ => {}
+            }
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),

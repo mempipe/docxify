@@ -971,6 +971,52 @@ fn a_one_time_control_that_declares_a_namespace_stays_and_exports_valid() {
 }
 
 #[test]
+fn a_paragraph_split_from_a_removed_plain_text_control_keeps_its_format() {
+    let base = one_time("content-controls", &["Address"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let paragraph = paragraph_with(&doc, "1 Old Street");
+    let (from, to) = (
+        docx_engine::Point::Start { start: paragraph },
+        docx_engine::Point::End { end: paragraph },
+    );
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from,
+            to,
+            format: Format {
+                bold: Some(true),
+                ..Default::default()
+            },
+        },
+    );
+    let at = at_start(&doc, "1 Old");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "X".into(),
+        },
+    );
+    let at = docx_engine::Point::Text {
+        node: text_node(&doc, "X1 Old"),
+        offset: 3,
+    };
+    edit(&mut doc, Command::SplitParagraph { at });
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(
+        run_with(&xml, "X1 ").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "X1 ")
+    );
+    assert!(
+        run_with(&xml, "Old Street").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "Old Street")
+    );
+}
+
+#[test]
 fn filling_a_control_inside_a_one_time_control_removes_the_outer_one() {
     let bytes = generated("control-one-time");
     let xml = part(&bytes, DOCUMENT);
