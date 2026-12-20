@@ -1,7 +1,7 @@
 // Types in one-time text controls (w:temporary), in a line and around a
-// paragraph, locally and in two shared tabs. Checks that typing removes the
-// control and keeps the text where it was typed, that the caret stays after
-// it, and that undo brings the control back.
+// paragraph, locally and in two shared tabs, and joins the two paragraphs of
+// another. Checks that the edit removes the control and keeps the text where
+// it was, that the caret stays in place, and that undo brings the control back.
 //
 //   node scripts/check-browser.mjs one_time
 
@@ -23,6 +23,14 @@ export const helpers = `(() => {
       return false;
     });
     return { to };
+  };
+  window.startOf = (needle) => {
+    let at = null;
+    pm().state.doc.descendants((n, pos) => {
+      if (at === null && n.isTextblock && n.textContent.includes(needle)) at = pos + 1;
+      return at === null;
+    });
+    return at;
   };
   window.paragraphWith = (needle) => {
     let found = null;
@@ -57,4 +65,23 @@ export async function run(mode, a, b) {
     }
     check(`${mode} undo brings ${alias} back with its prompt`, (await a.digest()) === original);
   }
+
+  await a.ev('select(startOf("Second step"), startOf("Second step")); key("Backspace")');
+  await a.paint();
+  check(`${mode} joining the paragraphs of the one-time Steps removes the control`, await a.ev('field("Steps") === null'));
+  await a.send("Input.insertText", { text: "|" });
+  await a.paint();
+  const joined = await a.ev('paragraphWith("step")');
+  check(`${mode} the caret stays where the Steps paragraphs joined`, joined === "First step|Second step", joined);
+  if (b) {
+    await b.front(a);
+    check(`${mode} the other tab shows Steps removed and joined`,
+      await b.ev('field("Steps") === null && paragraphWith("step") === "First step|Second step"'));
+    await a.front(b);
+  }
+  for (let i = 0; i < 4 && (await a.digest()) !== original; i++) {
+    await a.ev('key("z", { metaKey: true })');
+    await a.paint();
+  }
+  check(`${mode} undo brings Steps back with both paragraphs`, (await a.digest()) === original);
 }

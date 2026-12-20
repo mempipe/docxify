@@ -599,6 +599,7 @@ fn control_one_time() -> String {
             r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/><w:id w:val="302"/><w:temporary/><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:p>{}</w:p></w:sdtContent></w:sdt>"#,
             placeholder("Enter notes.")
         ),
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Steps"/><w:id w:val="303"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>First step</w:t></w:r></w:p><w:p><w:r><w:t>Second step</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
         p("After the form."),
     ]
     .concat()

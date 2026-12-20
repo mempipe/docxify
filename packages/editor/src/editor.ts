@@ -594,13 +594,8 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
     const outside = stayed ? $to.after() : before;
     return doc.content.size - ($to.doc.content.size - outside);
   }
-  let suffix = doc.content.size - ($to.doc.content.size - $to.pos);
   // A one-time control the edit removed no longer closes after it.
-  for (let depth = $to.depth; depth > 0; depth--) {
-    const node = $to.node(depth);
-    const wraps = node.type === schema.nodes.inline_control || node.type === schema.nodes.control;
-    if (wraps && !holds(doc, node.attrs.id)) suffix++;
-  }
+  const suffix = doc.content.size - ($to.doc.content.size - $to.pos) + removedAround($to, doc);
   if (command.command === "replace_range" && !command.text) return suffix;
   let end = suffix;
   for (let i = $to.index(); i < $to.parent.childCount; i++) {
@@ -608,6 +603,17 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
     end++;
   }
   return end;
+}
+
+/** How many one-time controls around `$pos` the edit that made `doc` removed. */
+function removedAround($pos: ResolvedPos, doc: PMNode): number {
+  let removed = 0;
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const node = $pos.node(depth);
+    const wraps = node.type === schema.nodes.inline_control || node.type === schema.nodes.control;
+    if (wraps && !holds(doc, node.attrs.id)) removed++;
+  }
+  return removed;
 }
 
 function holds(doc: PMNode, id: unknown): boolean {
@@ -1325,11 +1331,14 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         events.refused(CONTROL);
       } else if (neighbour.type !== schema.nodes.paragraph) {
         events.refused(TABLE);
-      } else if (forward) {
-        run({ command: "merge_paragraphs", paragraph: $cursor.parent.attrs.id }, $cursor.pos);
-      } else {
-        // The caret ends up where the previous paragraph's text ended.
-        run({ command: "merge_paragraphs", paragraph: neighbour.attrs.id }, $cursor.pos - 2);
+      } else if (untracked()) {
+        // The caret ends up where the first paragraph's text ended, which a
+        // one-time control the join removed no longer opens before.
+        const paragraph = forward ? $cursor.parent.attrs.id : neighbour.attrs.id;
+        const end = forward ? $cursor.pos : $cursor.pos - 2;
+        if (apply([{ command: "merge_paragraphs", paragraph }])) {
+          placeCaret(end - removedAround($cursor, view.state.doc));
+        }
       }
       return true;
     };
