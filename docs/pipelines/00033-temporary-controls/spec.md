@@ -72,8 +72,8 @@ Proposed: awaiting operator approval.
 
 A one-time control stays when its contents change if its `w:sdt` or `w:sdtContent` start tag declares a namespace binding its container does not have. The engine treats it as a control that is not one-time.
 
-- Removing the control drops both tags. Content that uses a prefix one of them declares would then name an undeclared prefix, and the export would be malformed XML.
-- Word does not write such declarations, so this changes nothing for files Word saved.
+- Removing the control drops both tags. Content that uses a prefix one of them declares would then name an undeclared prefix, and the export would be malformed XML. A prefix one of them binds again would take its container's meaning instead.
+- None of the files Word saved in the probes had such declarations. Whether Word ever writes them is not established.
 - The engine compares the bindings the XML parser reports on the tag and on its container. Text that merely contains `xmlns` does not count.
 - It also counts a declaration nothing inside uses.
-- The alternative is to carry each binding onto the moved content, as other moves in the engine do. That content is rebuilt from the file on every later edit of its paragraph, so the declarations would have to be applied again on each rebuild, and to paragraphs split from it. That is more machinery than this case warrants.
+- The alternative is to carry each binding onto the moved content. A removed inline control's content already keeps its bindings, since its text is rewritten in its paragraph. A removed block, cell or form control's content is lifted out instead, and is rebuilt from the file on every later edit of its paragraph. The declarations would have to be applied again on each rebuild, and to paragraphs split from it. That is more machinery than this case warrants.
