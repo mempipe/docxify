@@ -325,6 +325,24 @@ impl Shape {
     ) -> Result<(), SessionError> {
         // Table policy is checked before recording any fact. The resolver
         // reruns this explicitly ordered structural intent, never text edits.
+        if let Command::InsertColumn { table, .. } | Command::RemoveColumn { table, .. } = command {
+            let removed_cell_control = (base.node(*table).is_some())
+                .then(|| base.descendants(*table))
+                .into_iter()
+                .flatten()
+                .any(|id| {
+                    matches!(base.n(id).kind, NodeKind::ContentControl { .. })
+                        && control_removed(store, id)
+                });
+            // The source grid still has the control, so the column would
+            // wait for it as for a real obstruction.
+            if removed_cell_control {
+                return Err(SessionError::Unsupported {
+                    command: command.name(),
+                    reason: "a removed control around a cell keeps the table's columns until the file is reopened",
+                });
+            }
+        }
         if let Command::RemoveNode { node } = command {
             if base.node(*node).is_none() && !self.rows.contains_key(node) {
                 return Err(SessionError::Unsupported {

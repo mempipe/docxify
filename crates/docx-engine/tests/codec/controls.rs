@@ -1017,6 +1017,53 @@ fn a_paragraph_split_from_a_removed_plain_text_control_keeps_its_format() {
 }
 
 #[test]
+fn a_removed_cell_control_refuses_column_edits_until_reopened() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    let cell = |text: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"#
+        )
+    };
+    let table = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:sdt><w:sdtPr><w:alias w:val="Cell"/><w:id w:val="401"/><w:temporary/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+        cell("A1"),
+        cell("B1"),
+        cell("KeepA"),
+        cell("KeepB")
+    );
+    let base = rewrite(
+        &bytes,
+        DOCUMENT,
+        Some(format!("{}{table}{}", &xml[..start], &xml[end..]).as_bytes()),
+    );
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let at = at_start(&doc, "A1");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "x".into(),
+        },
+    );
+    assert!(!has_control(&doc.export().unwrap(), "Cell"));
+    let table = (doc
+        .descendants(doc.stories().next().unwrap().id)
+        .into_iter())
+    .find(|&id| matches!(doc.node(id).unwrap().kind, NodeKind::Table(_)))
+    .unwrap();
+    let refused = doc.run(Command::RemoveColumn { table, index: 0 });
+    assert!(
+        matches!(refused, Err(SessionError::Unsupported { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn filling_a_control_inside_a_one_time_control_removes_the_outer_one() {
     let bytes = generated("control-one-time");
     let xml = part(&bytes, DOCUMENT);
