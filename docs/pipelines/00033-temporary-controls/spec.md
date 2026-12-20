@@ -65,3 +65,15 @@ A one-time control whose `w:lock` is `sdtLocked` or `sdtContentLocked` stays whe
 - Word lets the lock win. Typing in an inline and a block one-time control locked against deletion kept both controls, and Word dropped their `w:temporary`.
 - The engine keeps `w:temporary` in the file it writes. Word's dropping it changes nothing a reader sees, since the lock keeps the control either way.
 - `contentLocked` forbids the edit itself. Word refused to type in such a control, and the engine already refuses to fill it or type in it.
+
+### D5 — A control whose tags declare a namespace stays
+
+Proposed: awaiting operator approval.
+
+A one-time control stays when its contents change if its `w:sdt` or `w:sdtContent` start tag declares a namespace binding its container does not have. The engine treats it as a control that is not one-time.
+
+- Removing the control drops both tags. Content that uses a prefix one of them declares would then name an undeclared prefix, and the export would be malformed XML.
+- Word does not write such declarations, so this changes nothing for files Word saved.
+- The engine compares the bindings the XML parser reports on the tag and on its container. Text that merely contains `xmlns` does not count.
+- It also counts a declaration nothing inside uses.
+- The alternative is to carry each binding onto the moved content, as other moves in the engine do. That content is rebuilt from the file on every later edit of its paragraph, so the declarations would have to be applied again on each rebuild, and to paragraphs split from it. That is more machinery than this case warrants.
