@@ -711,6 +711,10 @@ impl<'a> Importer<'a> {
             && self.fields.is_empty()
             && ro.is_none()
             && crate::controls::typed_in_place(&control, data_bound, lock.as_deref());
+        // A lock against deletion wins over removal once edited, as in Word,
+        // which keeps such a control and drops its `w:temporary`.
+        let temporary = props.and_then(|p| on_off(p, "temporary")).unwrap_or(false)
+            && !crate::controls::deletion_locked(lock.as_deref());
         let kind = NodeKind::ContentControl {
             content_start: content.map(|el| el.range().start),
             tag: props.and_then(|p| w_val(p, "tag")).map(str::to_string),
@@ -719,7 +723,7 @@ impl<'a> Importer<'a> {
             lock,
             control,
             placeholder,
-            temporary: props.and_then(|p| on_off(p, "temporary")).unwrap_or(false),
+            temporary,
         };
         let support = match typed {
             true => Support::Editable,

@@ -795,7 +795,7 @@ pub enum NodeKind {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         placeholder: bool,
         /// `w:temporary`: the first edit of the content removes the control
-        /// (ECMA-376 Part 1, §17.5.2.43).
+        /// (ECMA-376 Part 1, §17.5.2.43), unless a lock forbids deleting it.
         #[serde(skip)]
         temporary: bool,
     },

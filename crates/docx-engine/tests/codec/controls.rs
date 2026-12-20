@@ -670,6 +670,33 @@ fn a_one_time_control_does_not_come_back_when_its_contents_are_cleared() {
 }
 
 #[test]
+fn a_one_time_control_locked_against_deletion_stays_when_its_contents_change() {
+    let locked = |name, alias| {
+        let bytes = one_time(name, &[alias]);
+        let xml = part(&bytes, DOCUMENT).replace(
+            "<w:temporary/>",
+            r#"<w:temporary/><w:lock w:val="sdtLocked"/>"#,
+        );
+        rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()))
+    };
+    for (alias, value) in fills() {
+        let mut doc = EditingDocument::open(&locked("content-controls", alias)).unwrap();
+        let command = fill(&doc, alias, value);
+        edit(&mut doc, command);
+        assert!(has_control(&doc.export().unwrap(), alias), "{alias} went");
+    }
+    let mut doc = EditingDocument::open(&locked("control-placeholders", "Notes")).unwrap();
+    let at = docx_engine::Point::Start {
+        start: paragraph_with(&doc, "Enter notes."),
+    };
+    let text = "Typed".into();
+    edit(&mut doc, Command::InsertText { at, text });
+    let out = doc.export().unwrap();
+    assert!(part(&out, DOCUMENT).contains("Typed"));
+    assert!(has_control(&out, "Notes"), "Notes went");
+}
+
+#[test]
 fn typing_removes_a_one_time_control_around_a_paragraph_or_a_cell() {
     for alias in ["Notes", "Product"] {
         let base = one_time("control-placeholders", &[alias]);
