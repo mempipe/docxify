@@ -755,16 +755,14 @@ fn incompatible_controls(
     Ok(blocked)
 }
 
+fn control_removed(state: &State, id: NodeId) -> bool {
+    let prefix = format!("{REMOVED_CONTROL}{id}/");
+    (state.facts().range(prefix.clone()..).next()).is_some_and(|(key, _)| key.starts_with(&prefix))
+}
+
 fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
     let incompatible = incompatible_controls(base, units)?;
-    let removed = |id| {
-        let prefix = format!("{REMOVED_CONTROL}{id}/");
-        state
-            .facts()
-            .range(prefix.clone()..)
-            .next()
-            .is_some_and(|(key, _)| key.starts_with(&prefix))
-    };
+    let removed = |id| control_removed(state, id);
     let mut inline_controls = Vec::new();
     let mut control = None;
     let mut one_time_format = None;
@@ -2031,6 +2029,11 @@ impl Working {
     }
 
     fn remove_control(&mut self, id: NodeId) -> Result<(), SessionError> {
+        // Its content is ordinary text from then on. Another record would
+        // only make every later keystroke rebuild the whole document.
+        if control_removed(&self.positions.state, id) {
+            return Ok(());
+        }
         let (client, clock) = self.positions.next_identity();
         self.positions.state.set_fact(
             format!("{REMOVED_CONTROL}{id}/{client}.{clock}"),

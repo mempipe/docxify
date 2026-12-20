@@ -2,7 +2,7 @@
 mod common;
 use common::*;
 use docx_engine::{Command, Document, NodeId, NodeKind, Point};
-use docx_engine_yrs::Replica;
+use docx_engine_yrs::{Redraw, Replica};
 
 /// A rich-text control showing its placeholder, between two paragraphs, as
 /// Word writes one: the placeholder's runs take the `PlaceholderText` style,
@@ -2470,5 +2470,29 @@ fn a_one_time_control_stays_removed_while_either_replicas_typing_stands() {
         b.undo().unwrap();
         sync(&mut a, &mut b);
         assert_eq!(a.export().unwrap(), bytes, "{alias}");
+    }
+}
+
+#[test]
+fn typing_in_a_removed_one_time_control_rebuilds_only_its_paragraph() {
+    let tag = r#"<w:alias w:val="Name"/>"#;
+    let bytes = with_body(&INLINE.replace(tag, &format!("{tag}<w:temporary/>")));
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    type_in(&mut a, "Name", "Ada");
+    a.take_redraw().unwrap();
+    for _ in 0..2 {
+        let doc = a.view().unwrap();
+        let node = text_node(doc, "da");
+        let at = Point::Text {
+            node,
+            offset: doc.text(node).unwrap().find("da").unwrap(),
+        };
+        a.apply(&Command::InsertText {
+            at,
+            text: "x".into(),
+        })
+        .unwrap();
+        let redraw = a.take_redraw().unwrap();
+        assert!(matches!(redraw, Redraw::Splices(_)), "{redraw:?}");
     }
 }
