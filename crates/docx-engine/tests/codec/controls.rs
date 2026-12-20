@@ -1021,6 +1021,28 @@ fn a_paragraph_split_from_a_removed_plain_text_control_keeps_its_format() {
         "{}",
         run_with(&xml, "Old Street")
     );
+
+    // Emptying the first paragraph and joining it takes away the mark the
+    // control's format was stated on.
+    let node = text_node(&doc, "X1 ");
+    edit(
+        &mut doc,
+        Command::ReplaceText {
+            node,
+            range: None,
+            text: String::new(),
+        },
+    );
+    let paragraphs = doc.paragraphs();
+    let second = paragraph_with(&doc, "Old Street");
+    let paragraph = paragraphs[paragraphs.iter().position(|&p| p == second).unwrap() - 1];
+    edit(&mut doc, Command::MergeParagraphs { paragraph });
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(
+        run_with(&xml, "Old Street").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "Old Street")
+    );
 }
 
 #[test]
