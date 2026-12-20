@@ -1,11 +1,12 @@
 # One-time control decisions
 
-Word evidence is from Word 16.115.3 for Mac on 2026-12-19 and 2026-12-20. Two probe documents hold one one-time control per paragraph.
+Word evidence is from Word 16.115.3 for Mac on 2026-12-19 and 2026-12-20. Three probe documents hold one-time controls.
 
 - The first holds inline plain and rich text, with and without a prompt, a check box, a drop-down list, a date, block plain and rich text, and a control around a table cell.
 - The second holds inline plain text locked against deletion, inline plain text with its contents locked, block rich text locked against deletion, and a combo box, a date, a check box and a drop-down list that each show a value.
+- The third holds block rich text of two paragraphs, inline rich text holding a tab, block rich text holding a table, block rich text after a plain paragraph, and inline rich text holding a bookmark.
 
-A script placed the selection with Word's scripting interface and typed, deleted or formatted with `type text`, `type backspace` and the font object, then saved. Each case ran on its own copy. The probe and scripts are not committed.
+A script placed the selection with Word's scripting interface and typed, deleted or formatted with `type text`, `type backspace` and the font object, then saved. It removed a table or a bookmark with `delete`. Each case ran on its own copy. The probe and scripts are not committed.
 
 ### D1 — Typing and deleting remove the control; formatting does not
 
@@ -25,8 +26,18 @@ Typing and deleting in a one-time control remove it. That covers a text fill, wh
 | Typing over the value of a combo box | removed |
 | Typing over the value of a date | removed |
 | Typing in a check box or a drop-down list | refused, as in Word's own interface |
+| Deleting the mark between two paragraphs of a block control | removed; the paragraphs joined |
+| Deleting a tab in inline rich text | removed |
+| Deleting a table in a block control | removed; the paragraphs around it stay |
+| Deleting the mark of the paragraph before a block control | kept; Word joined the paragraphs and made the control inline, with its contents as they were |
+| Deleting a bookmark in inline rich text | kept |
 
 Typing in a combo box and a date removed them, so a change to a list or date value counts as a change to the contents. A check box and a drop-down list change only by a click. Word's scripting interface does not reach content controls, and the host does not allow scripted clicks, so those two fills were not checked in Word. They follow the clause, since a fill changes the contents. A person can check them in Word by hand. If Word keeps those controls, this decision changes.
+
+Deleting counts whatever is deleted inside the control: text, a paragraph mark that joins two of its paragraphs, a tab, a drawing, a field or a table. The engine applies this to the merge and node removal commands as well as to a replacement. Two edits leave the contents as they were, and keep the control:
+
+- Removing a bookmark, a permission range or a proofing mark inside it.
+- Joining the paragraph before a block control to its first paragraph. The engine refuses that join, since a block control is its own text region.
 
 ### D2 — Every control the engine edits is in scope
 

@@ -697,6 +697,84 @@ fn a_one_time_control_locked_against_deletion_stays_when_its_contents_change() {
 }
 
 #[test]
+fn merging_or_removing_inside_a_one_time_control_removes_it() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let (start, end) = (
+        xml.find("<w:sdt>").unwrap(),
+        xml.rfind("</w:sdt>").unwrap() + 8,
+    );
+    let cell = "<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc>";
+    let controls = [
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Name"/><w:id w:val="301"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t><w:tab/><w:t>L</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>"#.to_string(),
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/><w:id w:val="302"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:bookmarkStart w:id="1" w:name="Mark"/><w:r><w:t>First</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p><w:p><w:r><w:t>Second</w:t><w:tab/><w:t>tab</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
+        format!(r#"<w:sdt><w:sdtPr><w:alias w:val="Grid"/><w:id w:val="303"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Above</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{cell}</w:tr></w:tbl><w:p><w:r><w:t>Below</w:t></w:r></w:p></w:sdtContent></w:sdt>"#),
+    ];
+    let xml = format!("{}{}{}", &xml[..start], controls.concat(), &xml[end..]);
+    let base = rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()));
+    // Node IDs are the same each time the same bytes are opened.
+    let probe = EditingDocument::open(&base).unwrap();
+    let inside = |alias, kind: fn(&NodeKind) -> bool| {
+        (probe.descendants(control(&probe, alias)).into_iter())
+            .find(|&id| kind(&probe.node(id).unwrap().kind))
+            .unwrap()
+    };
+    let tab = |k: &NodeKind| matches!(k, NodeKind::Tab);
+    let cases = [
+        (
+            "Name",
+            Command::RemoveNode {
+                node: inside("Name", tab),
+            },
+        ),
+        (
+            "Notes",
+            Command::RemoveNode {
+                node: inside("Notes", tab),
+            },
+        ),
+        (
+            "Notes",
+            Command::MergeParagraphs {
+                paragraph: paragraph_with(&probe, "First"),
+            },
+        ),
+        (
+            "Grid",
+            Command::RemoveNode {
+                node: inside("Grid", |k| matches!(k, NodeKind::Table(_))),
+            },
+        ),
+    ];
+    for (alias, command) in cases {
+        let mut doc = EditingDocument::open(&base).unwrap();
+        let name = format!("{command:?}");
+        edit(&mut doc, command);
+        let out = doc.export().unwrap();
+        assert_valid(alias, &out);
+        assert!(!has_control(&out, alias), "{name} left {alias}");
+        assert_editor_undo(alias, &base, &mut doc);
+    }
+
+    // Removing a bookmark leaves the contents as they were, and Word keeps
+    // the control.
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let node = inside("Notes", |k| matches!(k, NodeKind::Marker { .. }));
+    edit(&mut doc, Command::RemoveNode { node });
+    let out = doc.export().unwrap();
+    assert!(!part(&out, DOCUMENT).contains("bookmarkStart"));
+    assert!(has_control(&out, "Notes"));
+
+    // Word keeps the control when the paragraph before it joins its first
+    // paragraph, since its contents stay as they were. The engine refuses
+    // that join, which keeps it too.
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let paragraph = paragraph_with(&doc, "today.");
+    assert!(doc.run(Command::MergeParagraphs { paragraph }).is_err());
+    assert!(has_control(&doc.export().unwrap(), "Notes"));
+}
+
+#[test]
 fn typing_removes_a_one_time_control_around_a_paragraph_or_a_cell() {
     for alias in ["Notes", "Product"] {
         let base = one_time("control-placeholders", &[alias]);

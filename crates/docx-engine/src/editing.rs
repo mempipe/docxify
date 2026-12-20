@@ -1942,6 +1942,21 @@ fn one_time_owners<'a>(
     Ok(owners)
 }
 
+/// The one-time controls around `node`, whose contents removing it changes.
+/// A marker such as a bookmark is not part of the contents.
+fn one_time_around(doc: &Document, node: NodeId) -> Vec<NodeId> {
+    let parent = |id: NodeId| doc.node(id).and_then(|n| n.parent);
+    if doc
+        .node(node)
+        .is_none_or(|n| matches!(n.kind, NodeKind::Marker { .. }))
+    {
+        return Vec::new();
+    }
+    std::iter::successors(parent(node), |&id| parent(id))
+        .filter(|&id| is_one_time(doc, id))
+        .collect()
+}
+
 fn is_one_time(doc: &Document, id: NodeId) -> bool {
     matches!(
         doc.node(id).map(|n| &n.kind),
@@ -1989,30 +2004,35 @@ impl Working {
                 None,
             );
         }
+        let one_time = one_time_around(&view.document, node);
         if !view.places.items.contains_key(&node) && !view.places.runs.contains_key(&node) {
             let view = self.view.as_ref().unwrap();
-            return view.shape().write(
+            view.shape().write(
                 &self.base,
                 &view.document,
                 &mut self.positions.state,
                 &Command::RemoveNode { node },
                 &view.lists,
-            );
+            )?;
+        } else {
+            let mut spans = Vec::new();
+            for id in view.document.removal_nodes(node)? {
+                let Some((at, len)) = view.places.span(&id) else {
+                    return Err(SessionError::Unsupported {
+                        command: "remove_node",
+                        reason: "names a block whose removal is not on this path yet",
+                    });
+                };
+                spans.push((at, len));
+            }
+            spans.sort_unstable();
+            spans.dedup();
+            for (at, len) in spans.into_iter().rev() {
+                self.positions.delete(at, len)?;
+            }
         }
-        let mut spans = Vec::new();
-        for id in view.document.removal_nodes(node)? {
-            let Some((at, len)) = view.places.span(&id) else {
-                return Err(SessionError::Unsupported {
-                    command: "remove_node",
-                    reason: "names a block whose removal is not on this path yet",
-                });
-            };
-            spans.push((at, len));
-        }
-        spans.sort_unstable();
-        spans.dedup();
-        for (at, len) in spans.into_iter().rev() {
-            self.positions.delete(at, len)?;
+        for id in one_time {
+            self.remove_control(id)?;
         }
         Ok(())
     }
@@ -3235,7 +3255,13 @@ impl Working {
                 if let Some(like) = mark_of(&units[mark])?.and_then(|m| m.like()) {
                     self.base.check_source_mark(like)?;
                 }
+                // Either way the named paragraph loses its end, which changes
+                // the contents of the controls around it, and only those.
+                let one_time = self.one_time_containers(next)?;
                 self.positions.delete(mark, 1)?;
+                for id in one_time {
+                    self.remove_control(id)?;
+                }
             }
             Command::SetLink { from, to, target } => {
                 let view = self.built()?;
