@@ -48,8 +48,6 @@ The alternative was to work the removal out each time the document is read, from
 
 ### D4 — A lock against deletion keeps the control
 
-Proposed: awaiting operator approval.
-
 A one-time control whose `w:lock` is `sdtLocked` or `sdtContentLocked` stays when its contents change. The engine treats it as a control that is not one-time.
 
 - In ECMA-376 Part 1, the `ST_Lock` value `sdtLocked`, "SDT Cannot Be Deleted", says such a control "shall not be deleted in its entirety". The temporary clause does not say which rule wins.
