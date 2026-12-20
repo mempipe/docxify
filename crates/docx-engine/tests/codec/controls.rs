@@ -1,7 +1,7 @@
 use super::common;
 
 use common::*;
-use docx_engine::{Command, Control, Document, EditError, Fill, NodeId, NodeKind};
+use docx_engine::{Command, Control, Document, EditError, Fill, Format, NodeId, NodeKind};
 
 const DOCUMENT: &str = "word/document.xml";
 
@@ -772,6 +772,174 @@ fn merging_or_removing_inside_a_one_time_control_removes_it() {
     let paragraph = paragraph_with(&doc, "today.");
     assert!(doc.run(Command::MergeParagraphs { paragraph }).is_err());
     assert!(has_control(&doc.export().unwrap(), "Notes"));
+}
+
+/// The run that holds exactly `text`.
+fn run_with<'x>(xml: &'x str, text: &str) -> &'x str {
+    let at = xml
+        .find(&format!(">{text}</w:t>"))
+        .unwrap_or_else(|| panic!("no run {text:?}"));
+    &xml[xml[..at]
+        .rfind("<w:r>")
+        .or_else(|| xml[..at].rfind("<w:r "))
+        .unwrap()..at]
+}
+
+fn at_start(doc: &Document, needle: &str) -> docx_engine::Point {
+    docx_engine::Point::Text {
+        node: text_node(doc, needle),
+        offset: 0,
+    }
+}
+
+#[test]
+fn later_edits_keep_a_removed_one_time_control_removed() {
+    // Each edit after the first rebuilds only the paragraph it changes.
+    let base = one_time("control-placeholders", &["Notes"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let start = docx_engine::Point::Start {
+        start: paragraph_with(&doc, "Enter notes."),
+    };
+    for text in ["A", "B", "C"] {
+        let at = match text {
+            "A" => start,
+            _ => at_start(&doc, "A"),
+        };
+        edit(
+            &mut doc,
+            Command::InsertText {
+                at,
+                text: text.into(),
+            },
+        );
+    }
+    let out = doc.export().unwrap();
+    assert!(!has_control(&out, "Notes"));
+    assert!(part(&out, DOCUMENT).contains("CBA"));
+
+    let base = one_time("content-controls", &["Agree"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let command = fill(&doc, "Agree", Fill::Checked(true));
+    edit(&mut doc, command);
+    let at = docx_engine::Point::End {
+        end: paragraph_with(&doc, "☒"),
+    };
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "!".into(),
+        },
+    );
+    assert!(!has_control(&doc.export().unwrap(), "Agree"));
+}
+
+#[test]
+fn clearing_a_removed_one_time_control_does_not_bring_its_prompt_back() {
+    let base = one_time("control-placeholders", &["Notes"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let at = docx_engine::Point::Start {
+        start: paragraph_with(&doc, "Enter notes."),
+    };
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "Typed".into(),
+        },
+    );
+    let node = text_node(&doc, "Typed");
+    edit(
+        &mut doc,
+        Command::ReplaceText {
+            node,
+            range: None,
+            text: String::new(),
+        },
+    );
+    let out = doc.export().unwrap();
+    assert!(!part(&out, DOCUMENT).contains("Enter notes."));
+    assert!(!has_control(&out, "Notes"));
+}
+
+#[test]
+fn a_removed_plain_text_control_takes_later_formatting() {
+    let not_bold = Format {
+        bold: Some(false),
+        ..Default::default()
+    };
+    let base = one_time("content-controls", &["Name"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let command = fill(&doc, "Name", Fill::Text("Ada".into()));
+    edit(&mut doc, command);
+    let node = text_node(&doc, "Ada");
+    let (from, to) = (
+        docx_engine::Point::Text { node, offset: 0 },
+        docx_engine::Point::Text { node, offset: 1 },
+    );
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from,
+            to,
+            format: not_bold,
+        },
+    );
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(
+        !run_with(&xml, "A").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "A")
+    );
+    assert!(run_with(&xml, "da").contains("<w:b/>"));
+
+    let base = one_time("content-controls", &["Address"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let paragraph = paragraph_with(&doc, "1 Old Street");
+    let (from, to) = (
+        docx_engine::Point::Start { start: paragraph },
+        docx_engine::Point::End { end: paragraph },
+    );
+    let bold = Format {
+        bold: Some(true),
+        ..Default::default()
+    };
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from,
+            to,
+            format: bold,
+        },
+    );
+    let at = at_start(&doc, "1 Old");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "X".into(),
+        },
+    );
+    let node = text_node(&doc, "X1 Old");
+    let (from, to) = (
+        docx_engine::Point::Text { node, offset: 0 },
+        docx_engine::Point::Text { node, offset: 1 },
+    );
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from,
+            to,
+            format: not_bold,
+        },
+    );
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(!has_control(&doc.export().unwrap(), "Address"));
+    assert!(
+        !run_with(&xml, "X").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "X")
+    );
 }
 
 #[test]

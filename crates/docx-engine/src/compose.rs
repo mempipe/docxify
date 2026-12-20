@@ -38,6 +38,11 @@ impl Document {
         let unknown = |node| EditError::UnknownNode { node };
         let node = self.nodes.get(parent.index()).ok_or(unknown(parent))?;
         if node.children == children {
+            // A restored source child can still name the container a removed
+            // control unwrapped it from.
+            for &id in children {
+                self.nodes[id.index()].parent = Some(parent);
+            }
             return Ok(());
         }
         self.check_editable(parent)?;
