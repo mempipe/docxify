@@ -1699,6 +1699,24 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
         )?;
     }
     unwrap_removed(&mut document, &hydrated)?;
+    // Undo can bring a one-time plain-text control back around what another
+    // replica added while it was gone, more than one paragraph or a link or
+    // picture, which it cannot hold. It stays removed, as an inline one does.
+    for id in regions.iter().map(|r| r.parent) {
+        let holds_text = |doc: &Document| {
+            doc.n(id).children.len() == 1
+                && doc.descendants(id).into_iter().all(|d| {
+                    !matches!(doc.n(d).kind, NodeKind::Hyperlink(_) | NodeKind::Drawing(_))
+                })
+        };
+        let restored = is_one_time(base, id)
+            && base.n(id).kind.plain_text_multiline().is_some()
+            && document.node(id).is_some_and(|n| n.parent.is_some())
+            && !control_removed(&hydrated, id);
+        if restored && !holds_text(&document) {
+            document.unwrap(id).map_err(unbuilt)?;
+        }
+    }
     Ok(View {
         document,
         places,

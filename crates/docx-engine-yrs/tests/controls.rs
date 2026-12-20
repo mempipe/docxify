@@ -2496,3 +2496,29 @@ fn typing_in_a_removed_one_time_control_rebuilds_only_its_paragraph() {
         assert!(matches!(redraw, Redraw::Splices(_)), "{redraw:?}");
     }
 }
+
+#[test]
+fn undo_keeps_a_one_time_plain_text_control_removed_around_what_it_cannot_hold() {
+    let body = r#"<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Ada</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>After</w:t></w:r></w:p>"#;
+    let bytes = with_body(body);
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+    type_in(&mut a, "Plain", "x");
+    sync(&mut a, &mut b);
+    let doc = b.view().unwrap();
+    let at = Point::Text {
+        node: text_node(doc, "Ada"),
+        offset: 1,
+    };
+    b.apply(&Command::SplitParagraph { at }).unwrap();
+    sync(&mut a, &mut b);
+    a.undo().unwrap();
+    sync(&mut a, &mut b);
+    for replica in [&mut a, &mut b] {
+        let shown = replica.view().unwrap().export().unwrap();
+        let out = replica.export().unwrap();
+        assert!(shown == out, "cached and fresh exports differ");
+        assert!(!part(&out, "word/document.xml").contains("<w:sdt>"));
+    }
+    assert_eq!(a.export().unwrap(), b.export().unwrap());
+}

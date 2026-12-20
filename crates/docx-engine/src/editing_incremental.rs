@@ -94,6 +94,12 @@ fn restructure(
             return Ok(false);
         }
         let owner = strand.key.parse().ok().filter(|id| is_paragraph(*id));
+        // Whether a one-time plain-text control still holds its content is
+        // for the full build to decide.
+        let plain = owner.and_then(|p| base.ancestor(p, |k| k.plain_text_multiline().is_some()));
+        if plain.is_some_and(|c| is_one_time(base, c) && !control_removed(&view.state, c)) {
+            return Ok(false);
+        }
         if let Some(owner) = owner {
             let mut runs = Vec::new();
             collect(base, owner, owner, &mut runs);
