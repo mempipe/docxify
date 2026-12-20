@@ -943,6 +943,34 @@ fn a_removed_plain_text_control_takes_later_formatting() {
 }
 
 #[test]
+fn a_one_time_control_that_declares_a_namespace_stays_and_exports_valid() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT).replacen(
+        r#"<w:temporary/><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:p>"#,
+        r#"<w:temporary/></w:sdtPr><w:sdtContent><w:p>"#,
+        1,
+    );
+    let xml = xml.replacen(
+        r#"<w:sdtContent><w:p><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Enter notes.</w:t></w:r></w:p></w:sdtContent>"#,
+        r#"<w:sdtContent xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><q:p><q:r><q:t>Ada</q:t></q:r></q:p></w:sdtContent>"#,
+        1,
+    );
+    let base = rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()));
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let at = at_start(&doc, "Ada");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "x".into(),
+        },
+    );
+    let out = doc.export().unwrap();
+    assert_valid("namespace", &out);
+    assert!(has_control(&out, "Notes"));
+}
+
+#[test]
 fn filling_a_control_inside_a_one_time_control_removes_the_outer_one() {
     let bytes = generated("control-one-time");
     let xml = part(&bytes, DOCUMENT);
