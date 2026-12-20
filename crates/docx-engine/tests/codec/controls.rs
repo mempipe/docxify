@@ -1046,6 +1046,42 @@ fn a_paragraph_split_from_a_removed_plain_text_control_keeps_its_format() {
 }
 
 #[test]
+fn removing_a_control_inside_a_cell_leaves_column_edits_alone() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    let cell = |body: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p>{body}</w:p></w:tc>"#
+        )
+    };
+    let inner = r#"<w:sdt><w:sdtPr><w:alias w:val="In"/><w:id w:val="402"/></w:sdtPr><w:sdtContent><w:r><w:t>In</w:t></w:r></w:sdtContent></w:sdt>"#;
+    let table = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#,
+        cell(inner),
+        cell("<w:r><w:t>B1</w:t></w:r>")
+    );
+    let base = rewrite(
+        &bytes,
+        DOCUMENT,
+        Some(format!("{}{table}{}", &xml[..start], &xml[end..]).as_bytes()),
+    );
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let node = control(&doc, "In");
+    edit(&mut doc, Command::RemoveNode { node });
+    let table = (doc
+        .descendants(doc.stories().next().unwrap().id)
+        .into_iter())
+    .find(|&id| matches!(doc.node(id).unwrap().kind, NodeKind::Table(_)))
+    .unwrap();
+    edit(&mut doc, Command::RemoveColumn { table, index: 1 });
+    assert!(!part(&doc.export().unwrap(), DOCUMENT).contains("B1"));
+}
+
+#[test]
 fn a_removed_cell_control_refuses_column_edits_until_reopened() {
     let bytes = generated("control-one-time");
     let xml = part(&bytes, DOCUMENT);
