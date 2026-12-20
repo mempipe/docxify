@@ -943,6 +943,63 @@ fn a_removed_plain_text_control_takes_later_formatting() {
 }
 
 #[test]
+fn filling_a_control_inside_a_one_time_control_removes_the_outer_one() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    let inner = r#"<w:sdt><w:sdtPr><w:alias w:val="Inner"/><w:id w:val="402"/><w:dropDownList><w:listItem w:displayText="Alpha" w:value="A"/><w:listItem w:displayText="Beta" w:value="B"/></w:dropDownList></w:sdtPr><w:sdtContent><w:r><w:t>Beta</w:t></w:r></w:sdtContent></w:sdt>"#;
+    let outer = format!(
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Outer"/><w:id w:val="401"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t xml:space="preserve">Pick: </w:t></w:r>{inner}</w:p></w:sdtContent></w:sdt>"#
+    );
+    let xml = format!("{}{}{}", &xml[..start], outer, &xml[end..]);
+    let base = rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()));
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let command = fill(&doc, "Inner", Fill::Item("A".into()));
+    edit(&mut doc, command);
+    let out = doc.export().unwrap();
+    assert!(!has_control(&out, "Outer"));
+    assert!(has_control(&out, "Inner"));
+    assert_editor_undo("nested", &base, &mut doc);
+}
+
+#[test]
+fn deleting_only_a_bookmark_keeps_a_one_time_control() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT).replacen(
+        r#"<w:temporary/><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:p>"#,
+        r#"<w:temporary/></w:sdtPr><w:sdtContent><w:p>"#,
+        1,
+    );
+    let xml = xml.replacen(
+        r#"<w:sdtContent><w:p><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Enter notes.</w:t></w:r></w:p></w:sdtContent>"#,
+        r#"<w:sdtContent><w:p><w:r><w:t>Ada</w:t></w:r><w:bookmarkStart w:id="1" w:name="Mark"/><w:bookmarkEnd w:id="1"/><w:r><w:t>Bob</w:t></w:r></w:p></w:sdtContent>"#,
+        1,
+    );
+    let base = rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()));
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let from = docx_engine::Point::Text {
+        node: text_node(&doc, "Ada"),
+        offset: 3,
+    };
+    let to = at_start(&doc, "Bob");
+    edit(
+        &mut doc,
+        Command::ReplaceRange {
+            from,
+            to,
+            text: String::new(),
+            track: None,
+        },
+    );
+    let out = doc.export().unwrap();
+    assert!(!part(&out, DOCUMENT).contains("bookmarkStart"));
+    assert!(has_control(&out, "Notes"));
+}
+
+#[test]
 fn typing_removes_a_one_time_control_around_a_paragraph_or_a_cell() {
     for alias in ["Notes", "Product"] {
         let base = one_time("control-placeholders", &[alias]);

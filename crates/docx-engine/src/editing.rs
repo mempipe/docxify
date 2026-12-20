@@ -1991,6 +1991,19 @@ fn one_time_around(doc: &Document, node: NodeId) -> Vec<NodeId> {
         .collect()
 }
 
+/// A bookmark, permission range or proofing mark, which is not part of the
+/// contents.
+fn is_marker(base: &Document, unit: &Unit) -> bool {
+    let Content::Item { kind, name } = &unit.content else {
+        return false;
+    };
+    let source = name.split('/').next().and_then(|id| node(id).ok());
+    kind == INLINE
+        && source
+            .and_then(|id| base.node(id))
+            .is_some_and(|n| matches!(n.kind, NodeKind::Marker { .. }))
+}
+
 fn is_one_time(doc: &Document, id: NodeId) -> bool {
     matches!(
         doc.node(id).map(|n| &n.kind),
@@ -2549,7 +2562,8 @@ impl Working {
             self.remove_control(id)?;
         }
         let mut one_time = HashSet::new();
-        if len > 0 || !text.is_empty() {
+        let changes = (units.range(at..at + len)).any(|unit| !is_marker(&self.base, unit));
+        if changes || !text.is_empty() {
             one_time.extend(one_time_owners(&self.base, units.range(at..at + len))?);
             one_time.extend(self.one_time_containers(at)?);
         }
@@ -3172,8 +3186,10 @@ impl Working {
                         serde_json::to_vec(&value).expect("control serializes"),
                         false,
                     )?;
-                    if is_one_time(&self.base, *control) {
-                        self.remove_control(*control)?;
+                    let around = one_time_around(&self.base, *control);
+                    let control = is_one_time(&self.base, *control).then_some(*control);
+                    for id in control.into_iter().chain(around) {
+                        self.remove_control(id)?;
                     }
                 }
             }
