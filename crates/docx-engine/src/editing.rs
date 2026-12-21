@@ -804,6 +804,7 @@ fn group(
     let mut source_formats = HashMap::new();
     let mut paragraph_format = Format::default();
     let mut in_removed = false;
+    let mut in_plain = false;
     let lost = || Paragraph {
         mark: Mark::Lost,
         revision: None,
@@ -847,8 +848,9 @@ fn group(
             // paragraph left. Removing it again reveals the paragraph at its
             // original position.
             let holder = control_around(base, &mark);
+            let shown = holder.filter(|id| !removed.contains(id));
             let held = matches!(mark, Mark::Made { .. })
-                && holder.is_some_and(|id| one_time_plain_text(base, id) && !removed.contains(&id))
+                && shown.is_some_and(|id| one_time_plain_text(base, id))
                 && current
                     .as_ref()
                     .is_some_and(|p: &Paragraph| p.mark != Mark::Lost);
@@ -878,7 +880,8 @@ fn group(
             } else if let Some(source) = mark.like().and_then(|id| source_formats.get(&id)) {
                 paragraph_format = *source;
             }
-            in_removed = holder.is_some_and(|id| removed.contains(&id));
+            in_removed = holder.is_some() && shown.is_none();
+            in_plain = shown.is_some_and(|id| base.n(id).kind.plain_text_multiline().is_some());
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
@@ -913,7 +916,7 @@ fn group(
                 inline.plain_default(format);
             } else if in_removed {
                 inline.plain_default(paragraph_format);
-            } else if paragraph_format != Format::default() {
+            } else if in_plain {
                 inline.plain_text(paragraph_format);
             }
             current.get_or_insert_with(lost).text.push(inline);

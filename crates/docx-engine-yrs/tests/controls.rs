@@ -2711,6 +2711,31 @@ fn undoing_a_whole_value_format_reaches_a_paragraph_split_from_a_removed_control
 }
 
 #[test]
+fn formatting_part_of_a_removed_one_time_value_does_not_outlast_the_removal() {
+    let inline = r#"<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    for body in [inline, ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "x");
+        sync(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "Ada");
+        b.apply(&Command::FormatRange {
+            from: at(node, 0),
+            to: at(node, 1),
+            format: bold(),
+        })
+        .unwrap();
+        let removed = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&removed), "A", "{removed}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        let sdt = exported_control(&a.export().unwrap());
+        assert_eq!(bold_text(&sdt), "", "{sdt}");
+        a.redo().unwrap();
+        assert_eq!(agreed(&mut a, &mut b), removed);
+    }
+}
+
+#[test]
 fn formatting_after_typing_twice_in_a_removed_one_time_control_reaches_only_its_range() {
     let (_, mut a, mut b) = pair(ONE_TIME_BLOCK);
     type_in(&mut a, "Plain", "x");
