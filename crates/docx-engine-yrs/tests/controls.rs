@@ -2981,3 +2981,25 @@ fn deleting_across_the_edge_of_a_control_keeps_the_one_time_controls_it_leaves_a
     a.undo().unwrap();
     assert!(a.export().unwrap() == bytes, "not restored");
 }
+
+#[test]
+fn a_caret_in_an_emptied_one_time_control_stays_beside_the_text_before_it() {
+    let once = r#"<w:sdt><w:sdtPr><w:id w:val="6"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt>"#;
+    let line = format!("<w:p><w:r><w:t>Start</w:t></w:r>{once}<w:r><w:t>Tail</w:t></w:r></w:p>");
+    let (_, mut a, mut b) = pair(&line);
+    let doc = a.view().unwrap();
+    let (start, value, tail) = ["Start", "Ada", "Tail"].map(|t| text_node(doc, t)).into();
+    let (key, token) = b.sticky(&at(value, 0)).unwrap().unwrap();
+    a.apply(&Command::ReplaceRange {
+        from: at(value, 0),
+        to: at(tail, 0),
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    agreed(&mut a, &mut b);
+    for replica in [&mut a, &mut b] {
+        let (_, point) = replica.resolve(&key, &token).unwrap().unwrap();
+        assert_eq!(point, at(start, 5));
+    }
+}

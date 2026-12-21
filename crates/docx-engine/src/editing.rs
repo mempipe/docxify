@@ -1369,6 +1369,10 @@ impl View {
                 },
             ));
         }
+        if first < at && at < first + len {
+            // Between the hidden edges of a removed control.
+            return self.point_at(at - 1);
+        }
         Some((
             paragraph,
             if at <= first {
