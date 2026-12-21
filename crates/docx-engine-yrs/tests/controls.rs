@@ -2907,3 +2907,36 @@ fn a_tracked_deletion_that_changes_nothing_keeps_a_one_time_control() {
     let out = delete("Tail", "Tail");
     assert!(!part(&out, "word/document.xml").contains("<w:sdt>"));
 }
+
+#[test]
+fn a_tracked_deletion_removes_only_the_one_time_controls_it_changes() {
+    let control = |id: u32, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:id w:val="{id}"/><w:temporary/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let first = control(6, "<w:r><w:t>Start</w:t></w:r>");
+    let second = control(
+        8,
+        r#"<w:del w:id="1" w:author="Bob" w:date="2026-11-16T10:00:00Z"><w:r><w:delText>gone</w:delText></w:r></w:del><w:r><w:t>Ada</w:t></w:r>"#,
+    );
+    let (bytes, mut a, mut b) = pair(&format!("<w:p>{first}{second}</w:p>"));
+    let doc = a.view().unwrap();
+    let (from, to) = (text_node(doc, "Start"), text_node(doc, "Ada"));
+    a.apply(&Command::ReplaceRange {
+        from: at(from, 3),
+        to: at(to, 0),
+        text: String::new(),
+        track: Some(docx_engine::Track {
+            author: "Alice".into(),
+            date: "2026-12-21T10:00:00Z".into(),
+        }),
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(!xml.contains(r#"<w:id w:val="6"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:id w:val="8"/>"#), "{xml}");
+    a.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert!(a.export().unwrap() == bytes, "not restored");
+}

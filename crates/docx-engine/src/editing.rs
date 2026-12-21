@@ -2025,21 +2025,31 @@ fn is_one_time(doc: &Document, id: NodeId) -> bool {
 }
 
 impl Working {
-    /// The one-time controls whose contents an edit of `range` changes: those
-    /// around its paragraph, the inline ones that hold any of its units, and
-    /// the one text put at `insert` lands in.
+    /// The one-time controls whose contents change when `range` is deleted and
+    /// something is put at `insert`: those around the paragraph, the inline
+    /// ones that hold a unit the deletion changes, and the one at `insert`.
     fn one_time_at(
         &mut self,
         units: &Reading,
         range: std::ops::Range<usize>,
+        tracked: bool,
         insert: Option<usize>,
     ) -> Result<HashSet<NodeId>, SessionError> {
+        let mut changed = Vec::new();
+        for unit in units.range(range.clone()) {
+            if self.unit_is_content(unit) && !(tracked && self.outlasts_tracking(unit)?) {
+                changed.push(unit);
+            }
+        }
+        if changed.is_empty() && insert.is_none() {
+            return Ok(HashSet::new());
+        }
         let mut around = match self.built()?.point_at(range.start) {
             Some((paragraph, _)) => self.one_time_around(paragraph)?,
             None => HashSet::new(),
         };
         let inline = insert.and_then(|at| self.view.as_ref()?.control_at(at));
-        let owners = units.range(range).filter_map(|u| u.one(CONTROL_OWNER));
+        let owners = changed.iter().filter_map(|u| u.one(CONTROL_OWNER));
         for id in owners.map(node).chain(inline.map(Ok)) {
             around.insert(id?);
         }
@@ -2626,17 +2636,8 @@ impl Working {
             }
         }
         let insert_at = if track.is_some() { at + len } else { at };
-        let mut changes = !text.is_empty();
-        for unit in units.range(at..at + len) {
-            let kept = track.is_some() && self.outlasts_tracking(unit)?;
-            changes |= !kept && self.unit_is_content(unit);
-        }
-        let one_time = if changes {
-            let insert = (!text.is_empty()).then_some(insert_at);
-            self.one_time_at(&units, at..at + len, insert)?
-        } else {
-            HashSet::new()
-        };
+        let insert = (!text.is_empty()).then_some(insert_at);
+        let one_time = self.one_time_at(&units, at..at + len, track.is_some(), insert)?;
         let mark = units
             .range(..insert_at)
             .rev()
@@ -2819,7 +2820,7 @@ impl Working {
         let units = self.positions.reading()?;
         let removed = self.check_replacement("insert inline", &units, start, end - start, false)?;
         self.remove_controls(removed)?;
-        let one_time = self.one_time_at(&units, start..end, Some(start))?;
+        let one_time = self.one_time_at(&units, start..end, false, Some(start))?;
         self.insert_object_at(start, end - start, named, kind)?;
         self.positions.delete(start + 1, end - start)?;
         self.remove_controls(one_time)
@@ -3355,7 +3356,7 @@ impl Working {
                 }
                 // Either way the named paragraph loses its end, which changes
                 // the contents of the controls around it, and only those.
-                let one_time = self.one_time_at(&units, next..next, None)?;
+                let one_time = self.one_time_at(&units, next..next + 1, false, None)?;
                 self.positions.delete(mark, 1)?;
                 self.remove_controls(one_time)?;
             }
