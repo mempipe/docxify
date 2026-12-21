@@ -1,10 +1,11 @@
 # One-time control decisions
 
-Word evidence is from Word 16.115.3 for Mac on 2026-12-19 and 2026-12-20. Three probe documents hold one-time controls.
+Word evidence is from Word 16.115.3 for Mac on 2026-12-19 to 2026-12-21. Four probe documents hold one-time controls.
 
 - The first holds inline plain and rich text, with and without a prompt, a check box, a drop-down list, a date, block plain and rich text, and a control around a table cell.
 - The second holds inline plain text locked against deletion, inline plain text with its contents locked, block rich text locked against deletion, and a combo box, a date, a check box and a drop-down list that each show a value.
 - The third holds block rich text of two paragraphs, inline rich text holding a tab, block rich text holding a table, block rich text after a plain paragraph, and inline rich text holding a bookmark.
+- The fourth holds block rich text around a table of two rows and two columns, and block and inline rich text that each hold a date field.
 
 A script placed the selection with Word's scripting interface and typed, deleted or formatted with `type text`, `type backspace` and the font object, then saved. It removed a table or a bookmark with `delete`. Each case ran on its own copy. The probe and scripts are not committed.
 
@@ -75,7 +76,7 @@ A one-time control stays when its contents change if its `w:sdt` or `w:sdtConten
 - Removing the control drops both tags. Content that uses a prefix one of them declares would then name an undeclared prefix, and the export would be malformed XML. A prefix one of them binds again would take its container's meaning instead.
 - None of the files Word saved in the probes had such declarations. Whether Word ever writes them is not established.
 - The engine compares the bindings the XML parser reports on the tag and on its container. Text that merely contains `xmlns` does not count.
-- It also counts a declaration nothing inside uses.
+- It also counts a declaration nothing inside uses, and one on an inline control, although an inline control's content would not need it.
 - The alternative is to carry each binding onto the moved content. A removed inline control's content already keeps its bindings, since its text is rewritten in its paragraph. A removed block, cell or form control's content is lifted out instead, and is rebuilt from the file on every later edit of its paragraph. The declarations would have to be applied again on each rebuild, and to paragraphs split from it. That is more machinery than this case warrants.
 
 ### D6 — A plain-text control stays removed around content it cannot hold
@@ -98,3 +99,25 @@ The text a removed plain-text control leaves keeps the control's bold, italic an
 - The format is read from where the control states it, each time the document is built. That is the opening edge of an inline control, and the file's paragraph mark for a block or cell control. So the text follows a format another person gives, or takes back, without having seen the removal.
 - A paragraph made by Enter also gets a copy of the format. The copy is used only when the file's paragraph mark is gone.
 - The alternative was to write the format onto the text in the edit that removes the control. It loses a format given at the same time by someone else.
+
+### D8 — Changing a table or a field's result inside a control removes it
+
+Proposed: awaiting operator approval.
+
+These edits change what the control holds, so they remove it like the deletions in [D1](#d1--typing-and-deleting-remove-the-control-formatting-does-not):
+
+- inserting or removing a row or column of a table in the control;
+- updating a field in it, or setting the field's result.
+
+ECMA-376 says the control goes "when the its contents are modified", and does not limit how. Word does the same:
+
+| Edit in Word | Control |
+| --- | --- |
+| Inserting or deleting a row or column of a table in a block control | removed |
+| Updating a field in block and inline rich text | removed |
+| Deleting a field in block and inline rich text | removed |
+| A date field Word refreshes by itself when it opens the file | kept |
+| Adding a link or a comment to part of the text | kept |
+| Changing the paragraph style, or making the paragraph a list item | kept |
+
+A link, a comment, a style and a list keep the control in the engine too. An edit that leaves the contents as they were keeps it as well, such as a tracked deletion of text already marked as deleted.
