@@ -2709,3 +2709,27 @@ fn undoing_a_whole_value_format_reaches_a_paragraph_split_from_a_removed_control
         assert_eq!(bold_text(&xml), "Adax", "{xml}");
     }
 }
+
+#[test]
+fn formatting_after_typing_twice_in_a_removed_one_time_control_reaches_only_its_range() {
+    let (_, mut a, mut b) = pair(ONE_TIME_BLOCK);
+    type_in(&mut a, "Plain", "x");
+    // The second edit rebuilds only this paragraph.
+    let node = text_node(a.view().unwrap(), "Ada");
+    let text = "y".into();
+    a.apply(&Command::InsertText {
+        at: at(node, 0),
+        text,
+    })
+    .unwrap();
+    let node = text_node(a.view().unwrap(), "da");
+    let offset = (a.view().unwrap().text(node).unwrap()).find("da").unwrap();
+    a.apply(&Command::FormatRange {
+        from: at(node, offset),
+        to: at(node, offset + 2),
+        format: bold(),
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert_eq!(bold_text(&xml), "da", "{xml}");
+}

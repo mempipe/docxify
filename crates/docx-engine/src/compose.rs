@@ -38,11 +38,6 @@ impl Document {
         let unknown = |node| EditError::UnknownNode { node };
         let node = self.nodes.get(parent.index()).ok_or(unknown(parent))?;
         if node.children == children {
-            // A restored source child can still name the container a removed
-            // control unwrapped it from.
-            for &id in children {
-                self.nodes[id.index()].parent = Some(parent);
-            }
             return Ok(());
         }
         self.check_editable(parent)?;
@@ -111,11 +106,13 @@ impl Document {
     }
 
     /// Restore the immutable subtrees before applying the new paragraph state.
-    /// A source paragraph that disappeared in a join starts detached.
+    /// A source paragraph that disappeared in a join starts detached. The
+    /// others are in `parent`, which need not be their parent in the file.
     pub(crate) fn restore_paragraph_sources(
         &mut self,
         base: &Document,
         owners: impl Iterator<Item = NodeId>,
+        parent: NodeId,
         siblings: &[NodeId],
     ) -> std::collections::HashSet<NodeId> {
         let mut restored = std::collections::HashSet::new();
@@ -124,9 +121,7 @@ impl Document {
                 self.nodes[id.index()] = base.nodes[id.index()].clone();
                 restored.insert(id);
             }
-            if !siblings.contains(&owner) {
-                self.nodes[owner.index()].parent = None;
-            }
+            self.nodes[owner.index()].parent = siblings.contains(&owner).then_some(parent);
         }
         restored
     }

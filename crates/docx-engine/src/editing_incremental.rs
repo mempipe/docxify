@@ -300,9 +300,12 @@ fn restructure(
     // The strand's source nodes read as the file has them before they are
     // written, as in a full build. Facts about them are stated again.
     if !independent {
-        let source =
-            view.document
-                .restore_paragraph_sources(base, seeded.keys().copied(), &children);
+        let source = view.document.restore_paragraph_sources(
+            base,
+            seeded.keys().copied(),
+            parent,
+            &children,
+        );
         apply_node_facts(&mut view.document, &view.state, Some(&source))?;
     }
     let located: Vec<Located> = (after.into_iter().skip(prefix).take(take))
