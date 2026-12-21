@@ -1129,6 +1129,72 @@ fn a_removed_cell_control_refuses_column_edits_until_reopened() {
 }
 
 #[test]
+fn a_removed_cell_control_in_a_nested_table_leaves_the_outer_columns_alone() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    let cell = |body: &str| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>{body}</w:tc>"#)
+    };
+    let text = |text: &str| cell(&format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
+    let table = |cells: &str| {
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{cells}</w:tr></w:tbl>"#
+        )
+    };
+    let inner = table(&format!(
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Cell"/><w:id w:val="401"/><w:temporary/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>{}"#,
+        text("Inner"),
+        text("InnerB")
+    ));
+    let outer = table(&format!(
+        "{}{}",
+        cell(&format!("{inner}<w:p/>")),
+        text("OuterB")
+    ));
+    let base = rewrite(
+        &bytes,
+        DOCUMENT,
+        Some(format!("{}{outer}{}", &xml[..start], &xml[end..]).as_bytes()),
+    );
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let at = at_start(&doc, "Inner");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "x".into(),
+        },
+    );
+    assert!(!has_control(&doc.export().unwrap(), "Cell"));
+    let tables: Vec<_> = (doc
+        .descendants(doc.stories().next().unwrap().id)
+        .into_iter())
+    .filter(|&id| matches!(doc.node(id).unwrap().kind, NodeKind::Table(_)))
+    .collect();
+    let refused = doc.run(Command::RemoveColumn {
+        table: tables[1],
+        index: 1,
+    });
+    assert!(
+        matches!(refused, Err(SessionError::Unsupported { .. })),
+        "{refused:?}"
+    );
+    edit(
+        &mut doc,
+        Command::RemoveColumn {
+            table: tables[0],
+            index: 1,
+        },
+    );
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(!xml.contains("OuterB") && xml.contains("InnerB"), "{xml}");
+}
+
+#[test]
 fn filling_a_control_inside_a_one_time_control_removes_the_outer_one() {
     let bytes = generated("control-one-time");
     let xml = part(&bytes, DOCUMENT);

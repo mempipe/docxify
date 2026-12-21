@@ -327,18 +327,18 @@ impl Shape {
         // reruns this explicitly ordered structural intent, never text edits.
         if let Command::InsertColumn { table, .. } | Command::RemoveColumn { table, .. } = command {
             // A control around a cell stands in its row, in place of a cell.
+            // Once it is removed, the cell itself does.
+            let parent = |id| doc.node(id).and_then(|n| n.parent);
             let removed_cell_control = (base.node(*table).is_some())
-                .then(|| base.descendants(*table))
+                .then(|| base.rows(*table))
                 .into_iter()
                 .flatten()
-                .any(|id| {
-                    let row = base
-                        .n(id)
-                        .parent
-                        .filter(|&row| matches!(base.n(row).kind, NodeKind::Row(_)));
-                    matches!(base.n(id).kind, NodeKind::ContentControl { .. })
-                        && row.is_some_and(|row| doc.node(row).is_some_and(|r| r.parent.is_some()))
-                        && control_removed(store, id)
+                .filter(|&row| attached(doc, row))
+                .any(|row| {
+                    (base.n(row).children.iter())
+                        .filter(|&&c| matches!(base.n(c).kind, NodeKind::ContentControl { .. }))
+                        .flat_map(|&c| &base.n(c).children)
+                        .any(|&cell| parent(cell) == Some(row))
                 });
             // The source grid still has the control, so the column would
             // wait for it as for a real obstruction.
