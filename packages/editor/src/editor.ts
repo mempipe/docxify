@@ -28,7 +28,7 @@
 
 import { baseKeymap } from "prosemirror-commands";
 import { keymap } from "prosemirror-keymap";
-import { Fragment, Mark, Slice, type Node as PMNode, type ResolvedPos } from "prosemirror-model";
+import { Fragment, Mark, NodeRange, Slice, type Node as PMNode, type ResolvedPos } from "prosemirror-model";
 import {
   AllSelection,
   type Command as PMCommand,
@@ -584,18 +584,19 @@ const SYNC = "docx-engine-sync";
  * after the edit can give way to it, which shortens that suffix by the
  * placeholder's atoms. */
 function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, doc: PMNode): number {
+  // A one-time control the edit removed no longer opens before it or closes after it.
+  const removed = removedAround($to, doc);
   const splitsParagraph = command.command === "split_paragraph" ||
     (command.command === "replace_range" && command.text.includes("\n"));
   if (splitsParagraph && $from.pos === $to.pos && $to.parent.type === schema.nodes.inline_control) {
     // The engine splits outside the control. Its position after redraw tells
     // which side it chose, even when the value is empty at a paragraph end.
     const before = $to.before();
-    const stayed = doc.nodeAt(before)?.attrs.id === $to.parent.attrs.id;
+    const stayed = doc.nodeAt(before - removed)?.attrs.id === $to.parent.attrs.id;
     const outside = stayed ? $to.after() : before;
-    return doc.content.size - ($to.doc.content.size - outside);
+    return doc.content.size - ($to.doc.content.size - outside) + removed;
   }
-  // A one-time control the edit removed no longer closes after it.
-  const suffix = doc.content.size - ($to.doc.content.size - $to.pos) + removedAround($to, doc);
+  const suffix = doc.content.size - ($to.doc.content.size - $to.pos) + removed;
   if (command.command === "replace_range" && !command.text) return suffix;
   let end = suffix;
   for (let i = $to.index(); i < $to.parent.childCount; i++) {
@@ -633,6 +634,12 @@ function shape(node: PMNode): PMNode {
   return node.type.create(Object.fromEntries(Object.keys(node.attrs).map((key) => [key, null])), children);
 }
 
+/** Gives the place of the control at `at` to its content, so a caret in it stays where it was. */
+function unwrap(tr: Transaction, at: number) {
+  const $start = tr.doc.resolve(at + 1);
+  tr.lift(new NodeRange($start, tr.doc.resolve($start.end()), $start.depth), $start.depth - 1);
+}
+
 /**
  * Replaces the part of `tr.doc` whose shape differs from `fresh`, comparing
  * `now` and `want`, their shapes. Blocks added or removed are inserted or
@@ -641,6 +648,15 @@ function shape(node: PMNode): PMNode {
  */
 function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start: number) {
   if (fresh.inlineContent) {
+    const gone: number[] = [];
+    now.forEach((child, offset) => {
+      const at = start + offset;
+      if (child.type === schema.nodes.inline_control && !holds(fresh, tr.doc.nodeAt(at)!.attrs.id)) gone.push(at);
+    });
+    if (gone.length) {
+      for (const at of gone.reverse()) unwrap(tr, at);
+      now = shape(tr.doc.resolve(start).parent);
+    }
     const from = now.content.findDiffStart(want.content);
     if (from == null) return;
     let { a, b } = now.content.findDiffEnd(want.content)!;
@@ -672,25 +688,21 @@ function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start:
     patch(tr, block, want.child(head), fresh.child(head), from + 1);
     return;
   }
-  // A one-time control the engine removed gives its place to its content.
-  // Lifting the content out keeps a caret in it where it was.
+  // A one-time control the engine removed.
   const unwrapped = removed === 1 && block?.type === schema.nodes.control && block.childCount === added &&
     block.content.content.every((child, i) => child.sameMarkup(want.child(head + i)));
   if (unwrapped) {
-    const range = tr.doc.resolve(from + 1).blockRange(tr.doc.resolve(from + block.nodeSize - 1));
-    if (range) {
-      tr.lift(range, range.depth - 1);
-      const starts: number[] = [];
-      let at = from;
-      block.forEach((child) => {
-        starts.push(at);
-        at += child.nodeSize;
-      });
-      for (let i = block.childCount - 1; i >= 0; i--) {
-        patch(tr, block.child(i), want.child(head + i), fresh.child(head + i), starts[i] + 1);
-      }
-      return;
+    unwrap(tr, from);
+    const starts: number[] = [];
+    let at = from;
+    block.forEach((child) => {
+      starts.push(at);
+      at += child.nodeSize;
+    });
+    for (let i = block.childCount - 1; i >= 0; i--) {
+      patch(tr, block.child(i), want.child(head + i), fresh.child(head + i), starts[i] + 1);
     }
+    return;
   }
   let to = from;
   for (let i = head; i < head + removed; i++) to += now.child(i).nodeSize;
@@ -1126,7 +1138,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return;
     }
     session.record(editor);
-    const pos = back ? pastHidden(before, at[0], 1) : replacementEnd(command, $from, $to, view.state.doc);
+    const { doc } = view.state;
+    const pos = back ? pastHidden(before, at[0], 1) - removedAround($from, doc) : replacementEnd(command, $from, $to, doc);
     placeCaret(pos);
   };
 
