@@ -446,16 +446,12 @@ type Select = number | "change";
 type Redraw = (select?: Select) => void;
 
 /**
- * Places the caret as `select` asks and brings it into view. A redraw that
- * replaced nothing, as one that only set marks, keeps the caret it has.
+ * Places the caret as `select` asks, given where the redraw's change ended,
+ * and brings it into view. A redraw that replaced nothing, as one that only
+ * set marks, keeps the caret it has.
  */
-function reveal(tr: Transaction, select: Select) {
-  let at = select === "change" ? undefined : select;
-  if (select === "change") {
-    tr.mapping.maps.forEach((map, i) =>
-      map.forEach((_from, _to, _start, end) => void (at = tr.mapping.slice(i + 1).map(end))),
-    );
-  }
+function reveal(tr: Transaction, select: Select, changed?: number) {
+  const at = select === "change" ? changed : select;
   if (at !== undefined) tr.setSelection(Selection.near(tr.doc.resolve(Math.min(at, tr.doc.content.size))));
   if (at !== undefined || tr.steps.length) tr.scrollIntoView();
 }
@@ -606,13 +602,14 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
   return end;
 }
 
+const isControl = (node: PMNode) => node.type === schema.nodes.inline_control || node.type === schema.nodes.control;
+
 /** How many one-time controls around `$pos` the edit that made `doc` removed. */
 function removedAround($pos: ResolvedPos, doc: PMNode): number {
   let removed = 0;
   for (let depth = $pos.depth; depth > 0; depth--) {
     const node = $pos.node(depth);
-    const wraps = node.type === schema.nodes.inline_control || node.type === schema.nodes.control;
-    if (wraps && !holds(doc, node.attrs.id)) removed++;
+    if (isControl(node) && !holds(doc, node.attrs.id)) removed++;
   }
   return removed;
 }
@@ -634,12 +631,6 @@ function shape(node: PMNode): PMNode {
   return node.type.create(Object.fromEntries(Object.keys(node.attrs).map((key) => [key, null])), children);
 }
 
-/** Gives the place of the control at `at` to its content, so a caret in it stays where it was. */
-function unwrap(tr: Transaction, at: number) {
-  const $start = tr.doc.resolve(at + 1);
-  tr.lift(new NodeRange($start, tr.doc.resolve($start.end()), $start.depth), $start.depth - 1);
-}
-
 /**
  * Replaces the part of `tr.doc` whose shape differs from `fresh`, comparing
  * `now` and `want`, their shapes. Blocks added or removed are inserted or
@@ -648,15 +639,6 @@ function unwrap(tr: Transaction, at: number) {
  */
 function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start: number) {
   if (fresh.inlineContent) {
-    const gone: number[] = [];
-    now.forEach((child, offset) => {
-      const at = start + offset;
-      if (child.type === schema.nodes.inline_control && !holds(fresh, tr.doc.nodeAt(at)!.attrs.id)) gone.push(at);
-    });
-    if (gone.length) {
-      for (const at of gone.reverse()) unwrap(tr, at);
-      now = shape(tr.doc.resolve(start).parent);
-    }
     const from = now.content.findDiffStart(want.content);
     if (from == null) return;
     let { a, b } = now.content.findDiffEnd(want.content)!;
@@ -686,22 +668,6 @@ function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start:
   const block = now.maybeChild(head);
   if (removed === 1 && added === 1 && block && !block.isLeaf && block.sameMarkup(want.child(head))) {
     patch(tr, block, want.child(head), fresh.child(head), from + 1);
-    return;
-  }
-  // A one-time control the engine removed.
-  const unwrapped = removed === 1 && block?.type === schema.nodes.control && block.childCount === added &&
-    block.content.content.every((child, i) => child.sameMarkup(want.child(head + i)));
-  if (unwrapped) {
-    unwrap(tr, from);
-    const starts: number[] = [];
-    let at = from;
-    block.forEach((child) => {
-      starts.push(at);
-      at += child.nodeSize;
-    });
-    for (let i = block.childCount - 1; i >= 0; i--) {
-      patch(tr, block.child(i), want.child(head + i), fresh.child(head + i), starts[i] + 1);
-    }
     return;
   }
   let to = from;
@@ -750,6 +716,55 @@ function relabel(tr: Transaction, fresh: PMNode, start = 0) {
   walk($start.parent, $start.index(), fresh, start);
   // None of these moves a position, so each applies where it was found.
   for (const change of changes) change();
+}
+
+/** The controls in `doc` that `other` does not have, each before those inside it. */
+function controlsOnlyIn(doc: PMNode, other: PMNode): Located[] {
+  const kept = new Set<NodeId>();
+  other.descendants((node) => void (isControl(node) && kept.add(node.attrs.id)));
+  const found: Located[] = [];
+  doc.descendants((node, pos) => void (isControl(node) && !kept.has(node.attrs.id) && found.push({ node, pos })));
+  return found;
+}
+
+/** Leaves the contents of `controls`, whose positions count from `start`, in their place. */
+function unwrap(tr: Transaction, controls: Located[], start = 0): Transaction {
+  for (const { pos } of [...controls].reverse()) {
+    const $start = tr.doc.resolve(start + pos + 1);
+    tr.lift(new NodeRange($start, tr.doc.resolve($start.end()), $start.depth), $start.depth - 1);
+  }
+  return tr;
+}
+
+/**
+ * Makes the blocks of `tr.doc` from `start` to `end` those of `want`. Returns
+ * where the change ends, if anything but a control or a label changed.
+ *
+ * An edit can remove a one-time control, and undo brings it back. Only the
+ * control comes and goes, so its contents are compared without it, and a caret
+ * in them keeps its place.
+ */
+function update(tr: Transaction, start: number, end: number, want: PMNode): number | undefined {
+  const blocksTo = (to: number) => schema.nodes.doc.create(null, tr.doc.slice(start, to).content);
+  const old = blocksTo(end);
+  const gone = controlsOnlyIn(old, want);
+  const back = controlsOnlyIn(want, old);
+  unwrap(tr, gone, start);
+  const bare = back.length ? unwrap(EditorState.create({ doc: want }).tr, back).doc : want;
+  const steps = tr.steps.length;
+  patch(tr, shape(blocksTo(end - 2 * gone.length)), shape(bare), bare, start);
+  let changed: number | undefined;
+  if (tr.steps.length > steps) tr.mapping.maps[steps].forEach((_from, _to, _start, end) => void (changed = end));
+  for (const { node, pos } of back) {
+    const inside = back.filter((other) => other.pos > pos && other.pos < pos + node.nodeSize).length;
+    const from = start + pos;
+    const to = from + node.nodeSize - 2 - 2 * inside;
+    const $from = tr.doc.resolve(from);
+    tr.wrap(new NodeRange($from, tr.doc.resolve(to), $from.depth), [{ type: node.type, attrs: node.attrs }]);
+    if (changed !== undefined && changed >= from) changed += changed <= to ? 1 : 2;
+  }
+  relabel(tr, want, start);
+  return changed;
 }
 
 /** The story, or the table cell or content control in it, a splice names, and where its content starts. */
@@ -843,15 +858,15 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   const redraw: Redraw = (select) => {
     const fresh = draw();
     const tr = view.state.tr.setMeta(SYNC, true);
+    let changed: number | undefined;
     if (!tr.doc.eq(fresh)) {
       // Only types and text are compared, and attributes and marks are set in
       // place: a list item added above renumbers the items below it, and a
       // shared session's view can renumber the nodes it created after any
       // change. Replacing a paragraph for that would move the caret out of it.
-      patch(tr, shape(tr.doc), shape(fresh), fresh, 0);
-      relabel(tr, fresh);
+      changed = update(tr, 0, tr.doc.content.size, fresh);
     }
-    if (select !== undefined) reveal(tr, select);
+    if (select !== undefined) reveal(tr, select, changed);
     view.dispatch(tr);
   };
 
@@ -864,6 +879,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const block = blocks();
     // A table drawn again here already shows its cells as they are now.
     const drawn = new Set<NodeId>();
+    let changed: number | undefined;
     for (const { flow, at, removed, blocks: ids } of splices) {
       if (drawn.has(flow)) continue;
       const parent = container(tr.doc, story.id, flow);
@@ -871,15 +887,16 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (!parent || at + removed > parent.node.childCount) return redraw(select);
       let from = parent.pos;
       for (let i = 0; i < at; i++) from += parent.node.child(i).nodeSize;
-      const old: PMNode[] = [];
-      for (let i = at; i < at + removed; i++) old.push(parent.node.child(i));
+      let to = from;
+      for (let i = at; i < at + removed; i++) to += parent.node.child(i).nodeSize;
       const fresh = session.inspectChildren(flow, at, at + ids.length).map(block);
       for (const node of fresh) node.descendants((n) => void (n.type === schema.nodes.cell && drawn.add(n.attrs.id)));
       const want = schema.nodes.doc.create(null, fresh);
-      patch(tr, shape(schema.nodes.doc.create(null, old)), shape(want), want, from);
-      relabel(tr, want, from);
+      const steps = tr.steps.length;
+      const here = update(tr, from, to, want);
+      changed = here ?? (changed === undefined ? undefined : tr.mapping.slice(steps).map(changed));
     }
-    if (select !== undefined) reveal(tr, select);
+    if (select !== undefined) reveal(tr, select, changed);
     view.dispatch(tr);
   };
 

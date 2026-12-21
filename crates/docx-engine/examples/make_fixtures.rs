@@ -584,8 +584,9 @@ fn control_placeholders() -> String {
 }
 
 /// One-time controls (`w:temporary`): one in a line and one around a paragraph
-/// that show their placeholders, one around two paragraphs, and one in a line
-/// inside one around the paragraph.
+/// that show their placeholders, one around two paragraphs, and one around two
+/// more controls. Of those, one is a one-time control with another in its line,
+/// and one is not one-time.
 fn control_one_time() -> String {
     let placeholder = |text: &str| {
         format!(r#"<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>{text}</w:t></w:r>"#)
@@ -601,7 +602,7 @@ fn control_one_time() -> String {
             placeholder("Enter notes.")
         ),
         r#"<w:sdt><w:sdtPr><w:alias w:val="Steps"/><w:id w:val="303"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>First step</w:t></w:r></w:p><w:p><w:r><w:t>Second step</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
-        r#"<w:sdt><w:sdtPr><w:alias w:val="Order"/><w:id w:val="304"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Start</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Item"/><w:id w:val="305"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t>Tail</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Group"/><w:id w:val="306"/><w:temporary/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:alias w:val="Order"/><w:id w:val="304"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Start</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Item"/><w:id w:val="305"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t>Tail</w:t></w:r></w:p></w:sdtContent></w:sdt><w:sdt><w:sdtPr><w:alias w:val="Kept"/><w:id w:val="307"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Left</w:t></w:r></w:p><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>Below</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
         p("After the form."),
     ]
     .concat()
