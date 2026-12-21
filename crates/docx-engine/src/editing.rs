@@ -2035,24 +2035,21 @@ impl Working {
         tracked: bool,
         insert: Option<usize>,
     ) -> Result<HashSet<NodeId>, SessionError> {
-        let mut changed = Vec::new();
+        let mut changes = insert.is_some();
+        let mut around = HashSet::new();
         for unit in units.range(range.clone()) {
-            if self.unit_is_content(unit) && !(tracked && self.outlasts_tracking(unit)?) {
-                changed.push(unit);
+            if self.unit_is_content(unit)? && !(tracked && self.outlasts_tracking(unit)?) {
+                changes = true;
+                around.extend(unit.one(CONTROL_OWNER).map(node).transpose()?);
             }
         }
-        if changed.is_empty() && insert.is_none() {
-            return Ok(HashSet::new());
+        if !changes {
+            return Ok(around);
         }
-        let mut around = match self.built()?.point_at(range.start) {
-            Some((paragraph, _)) => self.one_time_around(paragraph)?,
-            None => HashSet::new(),
-        };
-        let inline = insert.and_then(|at| self.view.as_ref()?.control_at(at));
-        let owners = changed.iter().filter_map(|u| u.one(CONTROL_OWNER));
-        for id in owners.map(node).chain(inline.map(Ok)) {
-            around.insert(id?);
+        if let Some((paragraph, _)) = self.built()?.point_at(range.start) {
+            around.extend(self.one_time_around(paragraph)?);
         }
+        around.extend(insert.and_then(|at| self.view.as_ref()?.control_at(at)));
         around.retain(|&id| is_one_time(&self.base, id));
         Ok(around)
     }
@@ -2795,15 +2792,14 @@ impl Working {
             || deletion_of(unit)?.is_some())
     }
 
-    fn unit_is_content(&self, unit: &Unit) -> bool {
-        let Content::Item { kind, name } = &unit.content else {
-            return true;
-        };
-        let source = name.split('/').next().and_then(|id| node(id).ok());
-        kind != INLINE
-            || source
-                .and_then(|id| self.base.node(id))
-                .is_none_or(|n| is_content(&n.kind))
+    /// Whether deleting a unit changes the contents around it. The edge of a
+    /// control stays, unless the edit removes the control.
+    fn unit_is_content(&self, unit: &Unit) -> Result<bool, SessionError> {
+        Ok(match inline_of(unit)? {
+            Some(Inline::ControlEdge { id, .. }) => control_removed(&self.positions.state, id),
+            Some(Inline::Source { node, .. }) => is_content(&self.base.n(node).kind),
+            _ => true,
+        })
     }
 
     fn replace_object(

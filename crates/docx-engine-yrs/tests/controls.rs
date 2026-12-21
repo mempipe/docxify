@@ -2940,3 +2940,44 @@ fn a_tracked_deletion_removes_only_the_one_time_controls_it_changes() {
     agreed(&mut a, &mut b);
     assert!(a.export().unwrap() == bytes, "not restored");
 }
+
+#[test]
+fn deleting_across_the_edge_of_a_control_keeps_the_one_time_controls_it_leaves_as_they_were() {
+    let control = |id: u32, temporary: &str, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="C{id}"/><w:id w:val="{id}"/>{temporary}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let run = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+    let line = |inner: &str| format!("<w:p>{}{inner}{}</w:p>", run("Start"), run("Tail"));
+    let once = "<w:temporary/>";
+    let inline = line(&control(6, once, &run("Ada")));
+    let nested = control(8, once, &line(&control(6, "", &run("Ada"))));
+    for (body, chars) in [(&inline, 0), (&inline, 2), (&nested, 0)] {
+        let (bytes, mut a, mut b) = pair(body);
+        let doc = a.view().unwrap();
+        let (from, to) = (text_node(doc, "Ada"), text_node(doc, "Tail"));
+        a.apply(&Command::ReplaceRange {
+            from: at(from, 3),
+            to: at(to, chars),
+            text: String::new(),
+            track: None,
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(
+            xml.matches("<w:sdt>").count(),
+            body.matches("<w:sdt>").count()
+        );
+        assert_eq!(a.export().unwrap() == bytes, chars == 0, "{xml}");
+    }
+
+    let empty = control(8, once, &line(&control(6, "", "")));
+    let (bytes, mut a, mut b) = pair(&empty);
+    let node = crate::control(a.view().unwrap(), "C6");
+    a.apply(&Command::RemoveNode { node }).unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(!xml.contains("<w:sdt>"), "{xml}");
+    a.undo().unwrap();
+    assert!(a.export().unwrap() == bytes, "not restored");
+}
