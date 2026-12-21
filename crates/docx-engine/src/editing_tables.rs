@@ -366,12 +366,14 @@ impl Shape {
                            origin: &str,
                            template: NodeId|
          -> Result<(), SessionError> {
-            let p = doc
-                .n(template)
-                .children
-                .iter()
-                .copied()
-                .find(|p| matches!(doc.n(*p).kind, NodeKind::Paragraph(_)));
+            // The new cell is made from the source cell, where a removed
+            // control still holds the paragraphs it left in the shown one.
+            let in_control = |p| {
+                (doc.like(p).and_then(|p| base.node(p)?.parent))
+                    .is_some_and(|c| matches!(base.n(c).kind, NodeKind::ContentControl { .. }))
+            };
+            let p = (doc.n(template).children.iter().copied())
+                .find(|&p| matches!(doc.n(p).kind, NodeKind::Paragraph(_)) && !in_control(p));
             let properties = match p {
                 Some(p) => doc.paragraph_like(p, false)?.1,
                 None => String::new(),

@@ -2758,3 +2758,69 @@ fn formatting_after_typing_twice_in_a_removed_one_time_control_reaches_only_its_
     let xml = agreed(&mut a, &mut b);
     assert_eq!(bold_text(&xml), "da", "{xml}");
 }
+
+/// A one-time control around `content`, between two paragraphs.
+fn one_time_around(content: &str) -> String {
+    format!(
+        r#"<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:sdt><w:sdtPr><w:alias w:val="Rich"/><w:id w:val="6"/><w:temporary/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt><w:p><w:r><w:t>After</w:t></w:r></w:p>"#
+    )
+}
+
+fn table_of(cells: &[&str]) -> String {
+    let cell = |content: &&str| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>{content}</w:tc>"#)
+    };
+    let rows: String = (cells.chunks(2))
+        .map(|row| format!("<w:tr>{}</w:tr>", row.iter().map(cell).collect::<String>()))
+        .collect();
+    format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>{rows}</w:tbl>"#
+    )
+}
+
+fn node_where(doc: &Document, found: fn(&NodeKind) -> bool) -> NodeId {
+    doc.stories()
+        .flat_map(|s| doc.descendants(s.id))
+        .find(|id| found(&doc.node(*id).unwrap().kind))
+        .unwrap()
+}
+
+#[test]
+fn a_cell_is_copied_after_a_one_time_control_in_it_is_removed() {
+    let start = ONE_TIME_BLOCK.find("<w:sdt>").unwrap();
+    let end = ONE_TIME_BLOCK.find("</w:sdt>").unwrap() + 8;
+    let control = &ONE_TIME_BLOCK[start..end];
+    let centered = control.replace("<w:p>", r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#);
+    for (control, whole_bold) in [(centered.as_str(), false), (control, true)] {
+        let cell = format!("{control}<w:p/>");
+        let body = format!("{}<w:p/>", table_of(&[&cell, "<w:p/>"]));
+        for column in [false, true] {
+            let (_, mut a, mut b) = pair(&body);
+            if whole_bold {
+                format_all(&mut a, "Ada", bold());
+            }
+            type_in(&mut a, "Plain", "x");
+            let doc = a.view().unwrap();
+            let command = if column {
+                Command::InsertColumn {
+                    table: first_table(doc),
+                    index: 1,
+                    like: 0,
+                }
+            } else {
+                Command::InsertRow {
+                    row: node_where(doc, |k| matches!(k, NodeKind::Row(_))),
+                    below: true,
+                    like: None,
+                }
+            };
+            a.apply(&command).unwrap();
+            let xml = agreed(&mut a, &mut b);
+            let cells = xml.matches("<w:tc>").count();
+            assert_eq!(cells, if column { 3 } else { 4 }, "{xml}");
+            a.undo().unwrap();
+            a.undo().unwrap();
+            assert!(agreed(&mut a, &mut b).contains("<w:sdt>"));
+        }
+    }
+}
