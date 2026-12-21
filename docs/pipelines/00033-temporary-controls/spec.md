@@ -77,3 +77,24 @@ A one-time control stays when its contents change if its `w:sdt` or `w:sdtConten
 - The engine compares the bindings the XML parser reports on the tag and on its container. Text that merely contains `xmlns` does not count.
 - It also counts a declaration nothing inside uses.
 - The alternative is to carry each binding onto the moved content. A removed inline control's content already keeps its bindings, since its text is rewritten in its paragraph. A removed block, cell or form control's content is lifted out instead, and is rebuilt from the file on every later edit of its paragraph. The declarations would have to be applied again on each rebuild, and to paragraphs split from it. That is more machinery than this case warrants.
+
+### D6 — A plain-text control stays removed around content it cannot hold
+
+Undo can bring a one-time plain-text control back after another person changed the text it left. What they did decides what happens:
+
+- A link, a picture, or a line break in a single-line control keeps the control removed. Taking that edit back restores the control. A rich-text control can hold all three, so it returns.
+- A new paragraph does not. The control returns around the first paragraph mark left, and the later ones are hidden. Their text stays, in that one paragraph. Redoing the removal shows the paragraphs again.
+
+[00006 D3](../00006-text-content-controls/spec.md) already decides this for inline controls. This decision applies it to block and cell controls.
+
+- The engine works it out from the shared edits each time it builds the document. It records nothing more.
+- Only content a session added counts. A control in the file stays as it was, whatever the file has in it, until someone edits its contents.
+- The first mark left need not be the one from the file. Emptying the first paragraph and joining it deletes that mark.
+
+### D7 — The text keeps the control's whole-value format
+
+The text a removed plain-text control leaves keeps the control's bold, italic and underline. Formatting given to a character afterwards wins over it.
+
+- The format is read from where the control states it, each time the document is built. That is the opening edge of an inline control, and the file's paragraph mark for a block or cell control. So the text follows a format another person gives, or takes back, without having seen the removal.
+- A paragraph made by Enter also gets a copy of the format. The copy is used only when the file's paragraph mark is gone.
+- The alternative was to write the format onto the text in the edit that removes the control. It loses a format given at the same time by someone else.
