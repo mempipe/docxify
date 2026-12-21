@@ -2786,6 +2786,63 @@ fn node_where(doc: &Document, found: fn(&NodeKind) -> bool) -> NodeId {
 }
 
 #[test]
+fn changing_a_table_or_a_field_in_a_one_time_control_removes_it() {
+    let paragraph = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
+    let cells = ["A1", "B1", "A2", "B2"].map(paragraph);
+    let table = table_of(&cells.each_ref().map(String::as_str));
+    let table = one_time_around(&format!("{table}<w:p/>"));
+    let field = r#"<w:r><w:t>On </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t> it ends</w:t></w:r>"#;
+    let block = one_time_around(&format!("<w:p>{field}</w:p>"));
+    let inline = format!(
+        r#"<w:p><w:r><w:t>Name</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Rich"/><w:id w:val="6"/><w:temporary/></w:sdtPr><w:sdtContent>{field}</w:sdtContent></w:sdt></w:p>"#
+    );
+    let row = |doc: &Document| node_where(doc, |k| matches!(k, NodeKind::Row(_)));
+    let begin = |doc: &Document| node_where(doc, |k| matches!(k, NodeKind::Marker { .. }));
+    type Edit<'a> = &'a dyn Fn(&Document) -> Command;
+    let on_table: [Edit; 4] = [
+        &|doc| Command::InsertRow {
+            row: row(doc),
+            below: true,
+            like: None,
+        },
+        &|doc| Command::RemoveNode { node: row(doc) },
+        &|doc| Command::InsertColumn {
+            table: first_table(doc),
+            index: 1,
+            like: 0,
+        },
+        &|doc| Command::RemoveColumn {
+            table: first_table(doc),
+            index: 1,
+        },
+    ];
+    let on_field: [Edit; 3] = [
+        &|_| Command::UpdateFields {
+            now: "2026-12-21T09:00:00".into(),
+            pages: None,
+        },
+        &|doc| Command::SetFieldResult {
+            field: begin(doc),
+            text: "2027".into(),
+        },
+        &|doc| Command::RemoveNode { node: begin(doc) },
+    ];
+    let cases = (on_table.iter().map(|edit| (&table, edit)))
+        .chain(on_field.iter().map(|edit| (&block, edit)))
+        .chain(on_field.iter().map(|edit| (&inline, edit)));
+    for (body, edit) in cases {
+        let (bytes, mut a, mut b) = pair(body);
+        let command = edit(a.view().unwrap());
+        a.apply(&command).unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt>"), "{command:?}: {xml}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes, "{command:?}: not restored");
+    }
+}
+
+#[test]
 fn a_cell_is_copied_after_a_one_time_control_in_it_is_removed() {
     let start = ONE_TIME_BLOCK.find("<w:sdt>").unwrap();
     let end = ONE_TIME_BLOCK.find("</w:sdt>").unwrap() + 8;
@@ -2823,4 +2880,30 @@ fn a_cell_is_copied_after_a_one_time_control_in_it_is_removed() {
             assert!(agreed(&mut a, &mut b).contains("<w:sdt>"));
         }
     }
+}
+
+#[test]
+fn a_tracked_deletion_that_changes_nothing_keeps_a_one_time_control() {
+    let body = one_time_around(
+        r#"<w:p><w:r><w:t>Ada</w:t></w:r><w:del w:id="1" w:author="Bob" w:date="2026-11-16T10:00:00Z"><w:r><w:delText>gone</w:delText></w:r></w:del><w:r><w:t>Tail</w:t></w:r></w:p>"#,
+    );
+    let (bytes, mut a, _) = pair(&body);
+    let mut delete = |from: &str, to: &str| {
+        let doc = a.view().unwrap();
+        let (from, to) = (text_node(doc, from), text_node(doc, to));
+        a.apply(&Command::ReplaceRange {
+            from: at(from, 3),
+            to: at(to, usize::from(from == to) * 4),
+            text: String::new(),
+            track: Some(docx_engine::Track {
+                author: "Alice".into(),
+                date: "2026-12-21T10:00:00Z".into(),
+            }),
+        })
+        .unwrap();
+        a.export().unwrap()
+    };
+    assert!(delete("Ada", "Tail") == bytes, "nothing was deleted");
+    let out = delete("Tail", "Tail");
+    assert!(!part(&out, "word/document.xml").contains("<w:sdt>"));
 }

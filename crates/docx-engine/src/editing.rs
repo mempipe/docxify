@@ -2004,51 +2004,10 @@ fn value(set: Option<bool>) -> Option<&'static str> {
     set.map(|on| if on { "1" } else { "0" })
 }
 
-/// The one-time controls whose content holds any of `units`, from the inline
-/// controls they lie in.
-fn one_time_owners<'a>(
-    base: &Document,
-    units: impl Iterator<Item = &'a Unit>,
-) -> Result<HashSet<NodeId>, SessionError> {
-    let mut owners = HashSet::new();
-    for unit in units {
-        let Some(owner) = unit.one(CONTROL_OWNER) else {
-            continue;
-        };
-        let id = node(owner)?;
-        if is_one_time(base, id) {
-            owners.insert(id);
-        }
-    }
-    Ok(owners)
-}
-
-/// The one-time controls around `node`, whose contents removing it changes.
-/// A marker such as a bookmark is not part of the contents.
-fn one_time_around(doc: &Document, node: NodeId) -> Vec<NodeId> {
-    let parent = |id: NodeId| doc.node(id).and_then(|n| n.parent);
-    if doc
-        .node(node)
-        .is_none_or(|n| matches!(n.kind, NodeKind::Marker { .. }))
-    {
-        return Vec::new();
-    }
-    std::iter::successors(parent(node), |&id| parent(id))
-        .filter(|&id| is_one_time(doc, id))
-        .collect()
-}
-
-/// A bookmark, permission range or proofing mark, which is not part of the
-/// contents.
-fn is_marker(base: &Document, unit: &Unit) -> bool {
-    let Content::Item { kind, name } = &unit.content else {
-        return false;
-    };
-    let source = name.split('/').next().and_then(|id| node(id).ok());
-    kind == INLINE
-        && source
-            .and_then(|id| base.node(id))
-            .is_some_and(|n| matches!(n.kind, NodeKind::Marker { .. }))
+/// A marker such as a bookmark, a permission range or a proofing mark is not
+/// part of the contents of a control. A field's delimiter stands for its field.
+fn is_content(kind: &NodeKind) -> bool {
+    !matches!(kind, NodeKind::Marker { element, .. } if !element.ends_with("fldChar"))
 }
 
 fn one_time_plain_text(doc: &Document, id: NodeId) -> bool {
@@ -2066,19 +2025,42 @@ fn is_one_time(doc: &Document, id: NodeId) -> bool {
 }
 
 impl Working {
-    /// The one-time controls an edit from `at` changes besides the inline
-    /// controls it types in: the block and cell controls around it.
-    fn one_time_containers(&mut self, at: usize) -> Result<HashSet<NodeId>, SessionError> {
-        let view = self.built()?;
-        let Some((point, _)) = view.point_at(at) else {
-            return Ok(HashSet::new());
+    /// The one-time controls whose contents an edit of `range` changes: those
+    /// around its paragraph, the inline ones that hold any of its units, and
+    /// the one text put at `insert` lands in.
+    fn one_time_at(
+        &mut self,
+        units: &Reading,
+        range: std::ops::Range<usize>,
+        insert: Option<usize>,
+    ) -> Result<HashSet<NodeId>, SessionError> {
+        let mut around = match self.built()?.point_at(range.start) {
+            Some((paragraph, _)) => self.one_time_around(paragraph)?,
+            None => HashSet::new(),
         };
-        Ok(
-            std::iter::successors(Some(point), |&id| view.document.n(id).parent)
-                .filter(|id| !view.places.controls.contains_key(id))
-                .filter(|&id| is_one_time(&view.document, id))
-                .collect(),
-        )
+        let inline = insert.and_then(|at| self.view.as_ref()?.control_at(at));
+        let owners = units.range(range).filter_map(|u| u.one(CONTROL_OWNER));
+        for id in owners.map(node).chain(inline.map(Ok)) {
+            around.insert(id?);
+        }
+        around.retain(|&id| is_one_time(&self.base, id));
+        Ok(around)
+    }
+
+    /// `node`, if it is a one-time control, and those around it.
+    fn one_time_around(&mut self, node: NodeId) -> Result<HashSet<NodeId>, SessionError> {
+        let document = &self.built()?.document;
+        let parent = |&id: &NodeId| document.node(id).and_then(|n| n.parent);
+        Ok(std::iter::successors(Some(node), parent)
+            .filter(|&id| is_one_time(document, id))
+            .collect())
+    }
+
+    fn remove_controls(
+        &mut self,
+        ids: impl IntoIterator<Item = NodeId>,
+    ) -> Result<(), SessionError> {
+        ids.into_iter().try_for_each(|id| self.remove_control(id))
     }
 
     fn remove_control(&mut self, id: NodeId) -> Result<(), SessionError> {
@@ -2107,7 +2089,14 @@ impl Working {
                 None,
             );
         }
-        let one_time = one_time_around(&view.document, node);
+        let changed = (view.document.node(node))
+            .filter(|n| is_content(&n.kind))
+            .and_then(|n| n.parent);
+        let one_time = (changed
+            .map(|parent| self.one_time_around(parent))
+            .transpose()?)
+        .unwrap_or_default();
+        let view = self.built()?;
         if !view.places.items.contains_key(&node) && !view.places.runs.contains_key(&node) {
             let view = self.view.as_ref().unwrap();
             view.shape().write(
@@ -2134,10 +2123,7 @@ impl Working {
                 self.positions.delete(at, len)?;
             }
         }
-        for id in one_time {
-            self.remove_control(id)?;
-        }
-        Ok(())
+        self.remove_controls(one_time)
     }
 
     fn built(&mut self) -> Result<&View, SessionError> {
@@ -2614,15 +2600,7 @@ impl Working {
             len
         };
         let removed = self.check_replacement(command, &units, at, len, track.is_some())?;
-        for &id in &removed {
-            self.remove_control(id)?;
-        }
-        let mut one_time = HashSet::new();
-        let changes = (units.range(at..at + len)).any(|unit| !is_marker(&self.base, unit));
-        if changes || !text.is_empty() {
-            one_time.extend(one_time_owners(&self.base, units.range(at..at + len))?);
-            one_time.extend(self.one_time_containers(at)?);
-        }
+        self.remove_controls(removed)?;
         // Use the named text/run's properties when there is a target.
         // Otherwise use the adjoining text, or the paragraph in an empty
         // paragraph. A derived paragraph with no template is explicitly bare.
@@ -2648,6 +2626,17 @@ impl Working {
             }
         }
         let insert_at = if track.is_some() { at + len } else { at };
+        let mut changes = !text.is_empty();
+        for unit in units.range(at..at + len) {
+            let kept = track.is_some() && self.outlasts_tracking(unit)?;
+            changes |= !kept && self.unit_is_content(unit);
+        }
+        let one_time = if changes {
+            let insert = (!text.is_empty()).then_some(insert_at);
+            self.one_time_at(&units, at..at + len, insert)?
+        } else {
+            HashSet::new()
+        };
         let mark = units
             .range(..insert_at)
             .rev()
@@ -2719,16 +2708,7 @@ impl Working {
             // Stretches of adjoining units, as (first, length).
             let (mut cancel, mut mark) = (Vec::<(usize, usize)>::new(), Vec::new());
             for (offset, unit) in units.range(at..at + len).enumerate() {
-                // The paragraph writer emits a paragraph-level source item whole. Once
-                // validated above, a bookmark or imported deletion stays as it was.
-                let preserved = matches!(&unit.content, Content::Item { kind, .. } if kind == INLINE)
-                    && inline_of(unit)?
-                        .and_then(|inline| inline.paragraph_child(&self.base))
-                        .is_some();
-                if matches!(inline_of(unit)?, Some(Inline::ControlEdge { .. }))
-                    || preserved
-                    || deletion_of(unit)?.is_some()
-                {
+                if self.outlasts_tracking(unit)? {
                     continue;
                 }
                 let own = insertion_of(unit)?.is_some_and(|by| by.author == track.author);
@@ -2766,7 +2746,6 @@ impl Working {
             (HIDDEN, value(format.hidden)),
             (INSERTION, revision.as_deref()),
         ];
-        let inserted = next;
         // The new content goes in before the old comes out, so it lands
         // where a text would hold it had each change been made in turn.
         for (i, line) in lines.iter().enumerate() {
@@ -2800,12 +2779,30 @@ impl Working {
         if track.is_none() {
             self.positions.delete(next, len)?;
         }
-        let units = self.positions.reading()?;
-        one_time.extend(one_time_owners(&self.base, units.range(inserted..next))?);
-        for id in one_time.into_iter().filter(|id| !removed.contains(id)) {
-            self.remove_control(id)?;
-        }
-        Ok(())
+        self.remove_controls(one_time)
+    }
+
+    /// Whether a tracked deletion leaves a unit as it is. The paragraph writer
+    /// emits a paragraph-level source item whole. Once validated, a bookmark or
+    /// imported deletion stays as it was.
+    fn outlasts_tracking(&self, unit: &Unit) -> Result<bool, SessionError> {
+        let inline = inline_of(unit)?;
+        let preserved = matches!(&unit.content, Content::Item { kind, .. } if kind == INLINE)
+            && (inline.as_ref()).is_some_and(|i| i.paragraph_child(&self.base).is_some());
+        Ok(matches!(inline, Some(Inline::ControlEdge { .. }))
+            || preserved
+            || deletion_of(unit)?.is_some())
+    }
+
+    fn unit_is_content(&self, unit: &Unit) -> bool {
+        let Content::Item { kind, name } = &unit.content else {
+            return true;
+        };
+        let source = name.split('/').next().and_then(|id| node(id).ok());
+        kind != INLINE
+            || source
+                .and_then(|id| self.base.node(id))
+                .is_none_or(|n| is_content(&n.kind))
     }
 
     fn replace_object(
@@ -2821,19 +2818,11 @@ impl Working {
             .or(named);
         let units = self.positions.reading()?;
         let removed = self.check_replacement("insert inline", &units, start, end - start, false)?;
-        for &id in &removed {
-            self.remove_control(id)?;
-        }
-        let mut one_time = one_time_owners(&self.base, units.range(start..end))?;
-        one_time.extend(self.one_time_containers(start)?);
+        self.remove_controls(removed)?;
+        let one_time = self.one_time_at(&units, start..end, Some(start))?;
         self.insert_object_at(start, end - start, named, kind)?;
         self.positions.delete(start + 1, end - start)?;
-        let units = self.positions.reading()?;
-        one_time.extend(one_time_owners(&self.base, units.range(start..start + 1))?);
-        for id in one_time.into_iter().filter(|id| !removed.contains(id)) {
-            self.remove_control(id)?;
-        }
-        Ok(())
+        self.remove_controls(one_time)
     }
 
     /// Word shows what is inserted at a hidden run's edge, and keeps its other
@@ -3113,7 +3102,8 @@ impl Working {
             serde_json::to_vec(&value).expect("field serializes"),
             false,
         )?;
-        Ok(())
+        let one_time = self.one_time_around(field)?;
+        self.remove_controls(one_time)
     }
 
     fn numbering_value(&mut self, number: &NumRef) -> Result<ListState, SessionError> {
@@ -3215,10 +3205,10 @@ impl Working {
                 )?;
             }
             Command::AddComment { .. } | Command::ReplyToComment { .. } => self.comment(command)?,
-            Command::InsertRow { .. }
-            | Command::InsertColumn { .. }
-            | Command::RemoveColumn { .. } => {
-                self.built()?;
+            Command::InsertRow { row: changed, .. }
+            | Command::InsertColumn { table: changed, .. }
+            | Command::RemoveColumn { table: changed, .. } => {
+                let one_time = self.one_time_around(*changed)?;
                 let view = self.view.as_ref().unwrap();
                 view.shape().write(
                     &self.base,
@@ -3227,6 +3217,7 @@ impl Working {
                     command,
                     &view.lists,
                 )?;
+                self.remove_controls(one_time)?;
             }
             Command::RemoveNode { node } => self.remove_node(*node)?,
             Command::FillContentControl { control, fill } => {
@@ -3246,11 +3237,8 @@ impl Working {
                         serde_json::to_vec(&value).expect("control serializes"),
                         false,
                     )?;
-                    let around = one_time_around(&self.base, *control);
-                    let control = is_one_time(&self.base, *control).then_some(*control);
-                    for id in control.into_iter().chain(around) {
-                        self.remove_control(id)?;
-                    }
+                    let one_time = self.one_time_around(*control)?;
+                    self.remove_controls(one_time)?;
                 }
             }
             Command::SetFieldResult { field, text } => self.field_value(*field, text)?,
@@ -3367,11 +3355,9 @@ impl Working {
                 }
                 // Either way the named paragraph loses its end, which changes
                 // the contents of the controls around it, and only those.
-                let one_time = self.one_time_containers(next)?;
+                let one_time = self.one_time_at(&units, next..next, None)?;
                 self.positions.delete(mark, 1)?;
-                for id in one_time {
-                    self.remove_control(id)?;
-                }
+                self.remove_controls(one_time)?;
             }
             Command::SetLink { from, to, target } => {
                 let view = self.built()?;
