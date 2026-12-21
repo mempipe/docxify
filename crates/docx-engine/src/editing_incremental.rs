@@ -42,7 +42,7 @@ pub(super) fn update(
         if !restructure(base, &mut view, previous, index, start)? {
             return Ok(None);
         }
-        unwrap_removed(&mut view.document, &view.state)?;
+        unwrap_controls(&mut view.document, &removal_facts(&view.state)?)?;
     }
     Ok(Some(Arc::new(view)))
 }
@@ -116,8 +116,16 @@ fn restructure(
     let (old_units, new_units) = (reading(old)?, reading(new)?);
     let end = start + old_units.len();
     let (before, after) = (
-        group(base, &old_units, &previous.state)?,
-        group(base, &new_units, &view.state)?,
+        group(
+            base,
+            &old_units,
+            &removed_controls(base, &old_units, &previous.state)?,
+        )?,
+        group(
+            base,
+            &new_units,
+            &removed_controls(base, &new_units, &view.state)?,
+        )?,
     );
     let within = |id| {
         seeded.contains_key(&id)

@@ -1195,6 +1195,46 @@ fn a_removed_cell_control_in_a_nested_table_leaves_the_outer_columns_alone() {
 }
 
 #[test]
+fn an_unedited_one_time_plain_text_control_is_exported_as_it_was() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    for content in [
+        r#"<w:bookmarkStart w:id="1" w:name="Mark"/><w:p><w:r><w:t>Ada</w:t></w:r></w:p><w:bookmarkEnd w:id="1"/>"#,
+        r#"<w:p><w:hyperlink w:anchor="Mark"><w:r><w:t>Ada</w:t></w:r></w:hyperlink></w:p>"#,
+        r#"<w:p><w:r><w:t>Ada</w:t><w:br/><w:t>Bob</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>Ada</w:t></w:r></w:p><w:p><w:r><w:t>Bob</w:t></w:r></w:p>"#,
+    ] {
+        let control = format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="401"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        );
+        let base = rewrite(
+            &bytes,
+            DOCUMENT,
+            Some(format!("{}{control}{}", &xml[..start], &xml[end..]).as_bytes()),
+        );
+        let mut doc = EditingDocument::open(&base).unwrap();
+        assert!(doc.export().unwrap() == base, "{content}");
+        // An edit elsewhere leaves it too.
+        let at = at_start(&doc, "A form with");
+        edit(
+            &mut doc,
+            Command::InsertText {
+                at,
+                text: "x".into(),
+            },
+        );
+        assert!(
+            part(&doc.export().unwrap(), DOCUMENT).contains(&control),
+            "{content}"
+        );
+    }
+}
+
+#[test]
 fn filling_a_control_inside_a_one_time_control_removes_the_outer_one() {
     let bytes = generated("control-one-time");
     let xml = part(&bytes, DOCUMENT);

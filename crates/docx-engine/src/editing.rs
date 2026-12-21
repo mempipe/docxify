@@ -239,6 +239,19 @@ impl Inline {
         };
     }
 
+    /// A removed plain-text control's whole-value format stays on its
+    /// content, under the formatting later edits give each character.
+    fn plain_default(&mut self, uniform: Format) {
+        let format = match self {
+            Self::Char(c) => &mut c.format,
+            Self::Object { format, .. } | Self::Source { format, .. } => format,
+            _ => return,
+        };
+        format.bold = format.bold.or(uniform.bold);
+        format.italic = format.italic.or(uniform.italic);
+        format.underline = format.underline.or(uniform.underline);
+    }
+
     fn basis(&self) -> Option<NodeId> {
         match self {
             Self::ControlEdge { .. } | Self::HiddenBoundary { .. } => None,
@@ -691,10 +704,19 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
     }
 }
 
+impl Paragraph {
+    /// Whether it is empty but for paragraph marks a restored control hides.
+    fn shows_no_text(&self) -> bool {
+        (self.text.iter()).all(|i| matches!(i, Inline::HiddenBoundary { owner: None }))
+    }
+}
+
 struct Located {
     inline_controls: Vec<(NodeId, Format)>,
     /// The block or cell control around the paragraph was removed.
     in_removed: bool,
+    /// The whole-value format of the plain-text control around the paragraph.
+    plain: Format,
     first: usize,
     scope: Option<String>,
     paragraph: Paragraph,
@@ -709,13 +731,38 @@ fn plain_format(unit: &Unit) -> Format {
     }
 }
 
-/// Undo can expose a control around content added while its edges were hidden.
-fn incompatible_controls(
+/// The block or cell control around the paragraph a mark starts.
+fn control_around(base: &Document, mark: &Mark) -> Option<NodeId> {
+    let is_control = |k: &NodeKind| matches!(k, NodeKind::ContentControl { .. });
+    base.ancestor(mark.like()?, is_control)
+}
+
+/// Every control a removal fact names.
+fn removal_facts(state: &State) -> Result<HashSet<NodeId>, SessionError> {
+    (state.facts().range(REMOVED_CONTROL.to_string()..))
+        .map_while(|(key, _)| key.strip_prefix(REMOVED_CONTROL))
+        .map(|key| node(key.split('/').next().unwrap_or_default()))
+        .collect()
+}
+
+/// The controls that are not shown: those a removal fact names, and
+/// plain-text ones around content they cannot hold. Undo can expose a control
+/// around content added while it was removed. Only units a session states
+/// count, so a control stays around whatever the file has in it.
+fn removed_controls(
     base: &Document,
     units: &Reading,
+    state: &State,
 ) -> Result<HashSet<NodeId>, SessionError> {
-    let mut blocked = HashSet::new();
+    let mut removed = removal_facts(state)?;
+    let mut block = None;
     for unit in units.range(..) {
+        if matches!(&unit.content, Content::Item { kind, .. } if kind == SCOPE) {
+            block = None;
+        }
+        if let Some(mark) = mark_of(unit)? {
+            block = control_around(base, &mark).filter(|&id| is_one_time(base, id));
+        }
         let object = matches!(&unit.content, Content::Item { kind, .. } if kind == NEW_INLINE);
         let linked = unit.one(LINK).is_some_and(|target| target != UNLINKED)
             && match &unit.content {
@@ -725,10 +772,9 @@ fn incompatible_controls(
         if !object && !linked {
             continue;
         }
-        let Some(owner) = unit.one(CONTROL_OWNER) else {
+        let Some(id) = unit.one(CONTROL_OWNER).map(node).transpose()?.or(block) else {
             continue;
         };
-        let id = node(owner)?;
         let Some(multi_line) = base.node(id).and_then(|n| n.kind.plain_text_multiline()) else {
             continue;
         };
@@ -736,10 +782,10 @@ fn incompatible_controls(
             || matches!(inline_of(unit)?, Some(Inline::Object {object, ..})
             if object.kind.refusal_in_plain_text(multi_line).is_some())
         {
-            blocked.insert(id);
+            removed.insert(id);
         }
     }
-    Ok(blocked)
+    Ok(removed)
 }
 
 fn control_removed(state: &State, id: NodeId) -> bool {
@@ -747,11 +793,15 @@ fn control_removed(state: &State, id: NodeId) -> bool {
     (state.facts().range(prefix.clone()..).next()).is_some_and(|(key, _)| key.starts_with(&prefix))
 }
 
-fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>, SessionError> {
-    let incompatible = incompatible_controls(base, units)?;
-    let removed = |id| control_removed(state, id);
+fn group(
+    base: &Document,
+    units: &Reading,
+    removed: &HashSet<NodeId>,
+) -> Result<Vec<Located>, SessionError> {
     let mut inline_controls = Vec::new();
     let mut control = None;
+    let mut one_time_format = None;
+    let mut source_formats = HashMap::new();
     let mut paragraph_format = Format::default();
     let mut in_removed = false;
     let lost = || Paragraph {
@@ -771,6 +821,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                 located.push(Located {
                     inline_controls: std::mem::take(&mut inline_controls),
                     in_removed: std::mem::take(&mut in_removed),
+                    plain: std::mem::take(&mut paragraph_format),
                     first,
                     scope: scope.take(),
                     paragraph: current.take().unwrap_or_else(lost),
@@ -791,9 +842,17 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                 _ => None,
             };
             // A split made while the control was removed can survive undo of
-            // the removal. The restored inline control keeps its text together.
-            // Removing it again reveals the paragraph at its original position.
-            if identity.is_some_and(|id| !seen.insert(id)) || control.is_some() {
+            // the removal. The restored control keeps its text together: an
+            // inline one in its paragraph, a block or cell one in the first
+            // paragraph left. Removing it again reveals the paragraph at its
+            // original position.
+            let holder = control_around(base, &mark);
+            let held = matches!(mark, Mark::Made { .. })
+                && holder.is_some_and(|id| one_time_plain_text(base, id) && !removed.contains(&id))
+                && current
+                    .as_ref()
+                    .is_some_and(|p: &Paragraph| p.mark != Mark::Lost);
+            if identity.is_some_and(|id| !seen.insert(id)) || control.is_some() || held {
                 current
                     .get_or_insert_with(lost)
                     .text
@@ -804,16 +863,22 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                 located.push(Located {
                     inline_controls: std::mem::take(&mut inline_controls),
                     in_removed,
+                    plain: paragraph_format,
                     first,
                     scope: scope.clone(),
                     paragraph,
                 });
             }
             first = at + 1;
+            // The file's own mark carries a block control's format. A mark
+            // Enter made has a copy, for when the file's own is gone.
             paragraph_format = plain_format(unit);
-            in_removed = (mark.like())
-                .and_then(|p| base.ancestor(p, |k| matches!(k, NodeKind::ContentControl { .. })))
-                .is_some_and(removed);
+            if let Mark::Base(id) = mark {
+                source_formats.insert(id, paragraph_format);
+            } else if let Some(source) = mark.like().and_then(|id| source_formats.get(&id)) {
+                paragraph_format = *source;
+            }
+            in_removed = holder.is_some_and(|id| removed.contains(&id));
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
@@ -822,7 +887,11 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
             });
         } else if let Some(mut inline) = inline_of(unit)? {
             if let Inline::ControlEdge { id, end } = inline {
-                if incompatible.contains(&id) || removed(id) {
+                if removed.contains(&id) {
+                    // A one-time control's content keeps its whole-value
+                    // formatting once the control is gone.
+                    one_time_format =
+                        (!end && one_time_plain_text(base, id)).then(|| plain_format(unit));
                     inline = Inline::HiddenBoundary { owner: Some(id) };
                 } else if end {
                     if control.take().map(|(id, _)| id) != Some(id) {
@@ -840,7 +909,11 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
                 }
             } else if let Some((_, Some(format))) = control {
                 inline.plain_text(format);
-            } else if paragraph_format != Format::default() && !in_removed {
+            } else if let Some(format) = one_time_format {
+                inline.plain_default(format);
+            } else if in_removed {
+                inline.plain_default(paragraph_format);
+            } else if paragraph_format != Format::default() {
                 inline.plain_text(paragraph_format);
             }
             current.get_or_insert_with(lost).text.push(inline);
@@ -852,6 +925,7 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
     located.push(Located {
         inline_controls,
         in_removed,
+        plain: paragraph_format,
         first,
         scope,
         paragraph: current.unwrap_or_else(lost),
@@ -864,7 +938,9 @@ fn group(base: &Document, units: &Reading, state: &State) -> Result<Vec<Located>
 pub fn paragraphs(base: &Document, raw: &State) -> Result<Vec<Paragraph>, SessionError> {
     let shape = Arc::new(tables::Shape::build(base, raw)?);
     let store = PositionState::new(raw.clone(), shape);
-    Ok(group(base, &store.reading()?, &store)?
+    let units = store.reading()?;
+    let removed = removed_controls(base, &units, &store)?;
+    Ok(group(base, &units, &removed)?
         .into_iter()
         .map(|p| p.paragraph)
         .collect())
@@ -1331,22 +1407,14 @@ fn apply_document_facts(document: &mut Document, store: &State) -> Result<(), Se
     apply_node_facts(document, store, None)
 }
 
-/// States what facts say of source nodes: of all of them, or of `only`.
 /// A removed inline control people type in is never placed. Any other
 /// removed control gives its place to its content, in the full build and in
 /// the rebuild of one strand, which restores source nodes inside it.
 ///
 /// Its text keeps its own region, so a join across its former edge is still
 /// refused, and a form's fill stays read-only, until the file is reopened.
-fn unwrap_removed(document: &mut Document, store: &State) -> Result<(), SessionError> {
-    let removals = (store.facts().range(REMOVED_CONTROL.to_string()..))
-        .take_while(|(key, _)| key.starts_with(REMOVED_CONTROL));
-    for (key, _) in removals {
-        let id = key[REMOVED_CONTROL.len()..]
-            .split('/')
-            .next()
-            .unwrap_or_default();
-        let id = node(id)?;
+fn unwrap_controls(document: &mut Document, removed: &HashSet<NodeId>) -> Result<(), SessionError> {
+    for &id in removed {
         if document.node(id).is_some_and(|n| n.parent.is_some()) {
             document.unwrap(id).map_err(unbuilt)?;
         }
@@ -1354,6 +1422,7 @@ fn unwrap_removed(document: &mut Document, store: &State) -> Result<(), SessionE
     Ok(())
 }
 
+/// States what facts say of source nodes: of all of them, or of `only`.
 fn apply_node_facts(
     document: &mut Document,
     store: &State,
@@ -1432,14 +1501,14 @@ fn write_paragraph(
         .settle_control_properties(
             inlines.base(),
             node,
-            mark.map(plain_format).unwrap_or_default(),
+            located.plain,
             located.in_removed,
             &located.inline_controls,
         )
         .map_err(unbuilt)?;
     // A placeholder takes no units: its nodes are where its paragraph's
     // text starts, so a caret beside one is in that paragraph.
-    if located.paragraph.text.is_empty() {
+    if located.paragraph.shows_no_text() {
         for id in target.document.descendants(node) {
             if target.document.n(id).support.is_placeholder_content() {
                 target.places.items.insert(id, (located.first, 0));
@@ -1551,12 +1620,13 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
         .collect();
     let seeded: HashMap<_, _> = body(base)?.into_iter().collect();
     let units = store.reading()?;
+    let removed = removed_controls(base, &units, store)?;
     // A preserved-only document has no editable region. Do not invent a
     // paragraph for it; facts (such as control fills) still apply below.
     let located = if units.is_empty() && regions.is_empty() {
         Vec::new()
     } else {
-        group(base, &units, store)?
+        group(base, &units, &removed)?
     };
     // A source run stays a node only where its own strand holds the text, so
     // that one strand can be rebuilt without reading the others.
@@ -1698,25 +1768,7 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
                 .map(|next| &next.paragraph),
         )?;
     }
-    unwrap_removed(&mut document, &hydrated)?;
-    // Undo can bring a one-time plain-text control back around what another
-    // replica added while it was gone, more than one paragraph or a link or
-    // picture, which it cannot hold. It stays removed, as an inline one does.
-    for id in regions.iter().map(|r| r.parent) {
-        let holds_text = |doc: &Document| {
-            doc.n(id).children.len() == 1
-                && doc.descendants(id).into_iter().all(|d| {
-                    !matches!(doc.n(d).kind, NodeKind::Hyperlink(_) | NodeKind::Drawing(_))
-                })
-        };
-        let restored = is_one_time(base, id)
-            && base.n(id).kind.plain_text_multiline().is_some()
-            && document.node(id).is_some_and(|n| n.parent.is_some())
-            && !control_removed(&hydrated, id);
-        if restored && !holds_text(&document) {
-            document.unwrap(id).map_err(unbuilt)?;
-        }
-    }
+    unwrap_controls(&mut document, &removed)?;
     Ok(View {
         document,
         places,
@@ -1996,6 +2048,10 @@ fn is_marker(base: &Document, unit: &Unit) -> bool {
             .is_some_and(|n| matches!(n.kind, NodeKind::Marker { .. }))
 }
 
+fn one_time_plain_text(doc: &Document, id: NodeId) -> bool {
+    is_one_time(doc, id) && doc.n(id).kind.plain_text_multiline().is_some()
+}
+
 fn is_one_time(doc: &Document, id: NodeId) -> bool {
     matches!(
         doc.node(id).map(|n| &n.kind),
@@ -2022,75 +2078,11 @@ impl Working {
         )
     }
 
-    /// A plain-text control's whole-value format, written onto its content
-    /// as ordinary formatting, so the text keeps it however it is edited
-    /// once the control is gone.
-    fn keep_plain_format(&mut self, id: NodeId) -> Result<(), SessionError> {
-        if self
-            .base
-            .node(id)
-            .and_then(|n| n.kind.plain_text_multiline())
-            .is_none()
-        {
-            return Ok(());
-        }
-        let units = self.positions.reading()?;
-        let mut spans = Vec::new();
-        let mut open: Option<(usize, Format)> = None;
-        for (at, unit) in units.range(..).enumerate() {
-            let edge = match &unit.content {
-                Content::Item { kind, name } if kind == CONTROL_START || kind == CONTROL_END => {
-                    Some((kind == CONTROL_END, node(name)?))
-                }
-                _ => None,
-            };
-            let mark = mark_of(unit)?;
-            let ends = match edge {
-                Some((end, edge)) => edge == id && end,
-                None => {
-                    mark.is_some()
-                        || matches!(&unit.content, Content::Item { kind, .. } if kind == SCOPE)
-                }
-            };
-            if ends {
-                spans.extend(open.take().map(|(start, format)| (start, at, format)));
-            }
-            // A paragraph of a block control states the format on its mark.
-            let starts = match edge {
-                Some((end, edge)) => edge == id && !end,
-                None => {
-                    (mark.and_then(|mark| mark.like())).and_then(|p| {
-                        self.base
-                            .ancestor(p, |k| matches!(k, NodeKind::ContentControl { .. }))
-                    }) == Some(id)
-                }
-            };
-            if starts {
-                open = Some((at + 1, plain_format(unit)));
-            }
-        }
-        spans.extend(open.map(|(start, format)| (start, units.len(), format)));
-        for (start, end, format) in spans.into_iter().filter(|(start, end, _)| start < end) {
-            for (key, set) in [
-                (BOLD, format.bold),
-                (ITALIC, format.italic),
-                (UNDERLINE, format.underline),
-            ] {
-                self.positions
-                    .range(start, end - start, (key, value(set)))?;
-            }
-        }
-        Ok(())
-    }
-
     fn remove_control(&mut self, id: NodeId) -> Result<(), SessionError> {
         // Its content is ordinary text from then on. Another record would
         // only make every later keystroke rebuild the whole document.
         if control_removed(&self.positions.state, id) {
             return Ok(());
-        }
-        if is_one_time(&self.base, id) {
-            self.keep_plain_format(id)?;
         }
         let (client, clock) = self.positions.next_identity();
         self.positions.state.set_fact(
@@ -2664,6 +2656,7 @@ impl Working {
             .find(|u| matches!(mark_of(u), Ok(Some(_))));
         let mut inherited_style = mark_unit.and_then(|u| u.one(STYLE)).map(str::to_string);
         let inherited_numbering = mark_unit.and_then(|u| u.one(NUMBERING)).map(str::to_string);
+        let inherited_plain = mark_unit.map(plain_format).unwrap_or_default();
         if split {
             let view = self.built()?;
             if let Some((paragraph, _)) = view.point_at(insert_at) {
@@ -2789,6 +2782,9 @@ impl Working {
                         (BIRTH, Some(&born)),
                         (STYLE, inherited_style.as_deref()),
                         (NUMBERING, inherited_numbering.as_deref()),
+                        (PLAIN_BOLD, value(inherited_plain.bold)),
+                        (PLAIN_ITALIC, value(inherited_plain.italic)),
+                        (PLAIN_UNDERLINE, value(inherited_plain.underline)),
                     ],
                 )?;
                 next += 1;

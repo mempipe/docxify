@@ -2497,28 +2497,215 @@ fn typing_in_a_removed_one_time_control_rebuilds_only_its_paragraph() {
     }
 }
 
+/// A one-time plain-text control around a paragraph that reads `Ada`.
+const ONE_TIME_BLOCK: &str = r#"<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Ada</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>After</w:t></w:r></w:p>"#;
+/// The same control around the first cell of a two-by-two table.
+const ONE_TIME_CELL: &str = r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Ada</w:t></w:r></w:p></w:tc></w:sdtContent></w:sdt><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>A2</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>B2</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+
+fn pair(body: &str) -> (Vec<u8>, Replica, Replica) {
+    let bytes = with_body(body);
+    let a = Replica::seed(1, &bytes).unwrap();
+    let b = Replica::join(2, &bytes, &a.save()).unwrap();
+    (bytes, a, b)
+}
+
+/// The document both replicas export, which each also shows.
+fn agreed(a: &mut Replica, b: &mut Replica) -> String {
+    sync(a, b);
+    for replica in [&mut *a, &mut *b] {
+        let shown = replica.view().unwrap().export().unwrap();
+        assert!(
+            shown == replica.export().unwrap(),
+            "cached and fresh exports differ"
+        );
+    }
+    part(&a.export().unwrap(), "word/document.xml")
+}
+
+/// The text of each run, and whether the run states bold.
+fn runs(xml: &str) -> Vec<(String, bool)> {
+    xml.split("<w:r>")
+        .skip(1)
+        .filter_map(|run| {
+            let run = &run[..run.find("</w:r>")?];
+            let text = &run[run.find("<w:t>").or(run.find("<w:t "))?..];
+            let text = &text[text.find('>')? + 1..text.find("</w:t>")?];
+            Some((text.to_string(), run.contains("<w:b/>")))
+        })
+        .collect()
+}
+
+fn bold_text(xml: &str) -> String {
+    (runs(xml).into_iter())
+        .filter_map(|(text, bold)| bold.then_some(text))
+        .collect()
+}
+
+fn first_table(doc: &Document) -> NodeId {
+    doc.stories()
+        .flat_map(|s| doc.descendants(s.id))
+        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Table(_)))
+        .unwrap()
+}
+
+fn format_all(replica: &mut Replica, text: &str, format: docx_engine::Format) {
+    let node = text_node(replica.view().unwrap(), text);
+    replica
+        .apply(&Command::FormatRange {
+            from: at(node, 0),
+            to: at(node, text.len()),
+            format,
+        })
+        .unwrap();
+}
+
+fn bold() -> docx_engine::Format {
+    docx_engine::Format {
+        bold: Some(true),
+        ..Default::default()
+    }
+}
+
 #[test]
 fn undo_keeps_a_one_time_plain_text_control_removed_around_what_it_cannot_hold() {
-    let body = r#"<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Ada</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>After</w:t></w:r></w:p>"#;
-    let bytes = with_body(body);
-    let mut a = Replica::seed(1, &bytes).unwrap();
-    let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
-    type_in(&mut a, "Plain", "x");
+    for (case, body, link) in [
+        ("break in a block", ONE_TIME_BLOCK, false),
+        ("link in a block", ONE_TIME_BLOCK, true),
+        ("break in a cell", ONE_TIME_CELL, false),
+        ("link in a cell", ONE_TIME_CELL, true),
+    ] {
+        let (bytes, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "x");
+        sync(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "Ada");
+        let command = if link {
+            Command::SetLink {
+                from: at(node, 0),
+                to: at(node, 2),
+                target: Some("https://example.org".into()),
+            }
+        } else {
+            Command::InsertBreak {
+                at: at(node, 1),
+                to: None,
+            }
+        };
+        b.apply(&command).unwrap();
+        sync(&mut a, &mut b);
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt>"), "{case}: {xml}");
+        if body == ONE_TIME_CELL {
+            let table = first_table(a.view().unwrap());
+            let refused = a.apply(&Command::RemoveColumn { table, index: 1 });
+            assert!(refused.is_err(), "{case}: the source grid has the control");
+        }
+        b.undo().unwrap();
+        sync(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes, "{case}: not restored");
+    }
+}
+
+#[test]
+fn undo_brings_a_one_time_plain_text_control_back_around_one_paragraph() {
+    for (body, join) in [
+        (ONE_TIME_BLOCK, false),
+        (ONE_TIME_BLOCK, true),
+        (ONE_TIME_CELL, false),
+        (ONE_TIME_CELL, true),
+    ] {
+        let centered = r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>Ada"#;
+        let body = body.replace("<w:p><w:r><w:t>Ada", centered);
+        let (_, mut a, mut b) = pair(&body);
+        type_in(&mut a, "Plain", "x");
+        sync(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "Ada");
+        b.apply(&Command::SplitParagraph { at: at(node, 1) })
+            .unwrap();
+        if join {
+            // Joining an emptied paragraph takes away the file's own mark, so
+            // the paragraph Enter made is the only one left.
+            let doc = b.view().unwrap();
+            let node = text_node(doc, "A");
+            let paragraph = doc.node(doc.node(node).unwrap().parent.unwrap()).unwrap();
+            let paragraph = paragraph.parent.unwrap();
+            b.apply(&Command::ReplaceText {
+                node,
+                range: None,
+                text: String::new(),
+            })
+            .unwrap();
+            b.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+        }
+        let split = agreed(&mut a, &mut b);
+        assert!(!split.contains("<w:sdt>"), "{split}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        let sdt = exported_control(&a.export().unwrap());
+        assert_eq!(sdt.matches("</w:p>").count(), 1, "{sdt}");
+        assert!(sdt.contains(r#"<w:jc w:val="center"/>"#), "{sdt}");
+        let text: String = runs(&sdt).into_iter().map(|(text, _)| text).collect();
+        assert_eq!(text, if join { "da" } else { "Ada" }, "{sdt}");
+        a.redo().unwrap();
+        assert_eq!(agreed(&mut a, &mut b), split);
+    }
+}
+
+#[test]
+fn undo_brings_a_one_time_prompt_back_after_another_replica_split_the_typing() {
+    let body = ONE_TIME_BLOCK
+        .replace("<w:temporary/>", "<w:temporary/><w:showingPlcHdr/>")
+        .replace("Ada", "Click here");
+    let (_, mut a, mut b) = pair(&body);
+    type_in(&mut a, "Plain", "xy");
     sync(&mut a, &mut b);
-    let doc = b.view().unwrap();
-    let at = Point::Text {
-        node: text_node(doc, "Ada"),
-        offset: 1,
-    };
-    b.apply(&Command::SplitParagraph { at }).unwrap();
+    let node = text_node(b.view().unwrap(), "xy");
+    b.apply(&Command::SplitParagraph { at: at(node, 1) })
+        .unwrap();
     sync(&mut a, &mut b);
     a.undo().unwrap();
-    sync(&mut a, &mut b);
-    for replica in [&mut a, &mut b] {
-        let shown = replica.view().unwrap().export().unwrap();
-        let out = replica.export().unwrap();
-        assert!(shown == out, "cached and fresh exports differ");
-        assert!(!part(&out, "word/document.xml").contains("<w:sdt>"));
+    agreed(&mut a, &mut b);
+    let sdt = exported_control(&a.export().unwrap());
+    assert_eq!(sdt.matches("</w:p>").count(), 1, "{sdt}");
+    assert!(
+        sdt.contains("Click here") && sdt.contains("showingPlcHdr"),
+        "{sdt}"
+    );
+}
+
+#[test]
+fn a_removed_one_time_control_keeps_a_format_given_to_its_whole_value_meanwhile() {
+    let inline = r#"<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>"#;
+    for body in [inline, ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        format_all(&mut a, "Ada", bold());
+        type_in(&mut b, "Plain", "x");
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt>"), "{xml}");
+        assert_eq!(bold_text(&xml), "Adax", "{xml}");
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:b/>"), "{xml}");
     }
-    assert_eq!(a.export().unwrap(), b.export().unwrap());
+}
+
+#[test]
+fn undoing_a_whole_value_format_reaches_a_paragraph_split_from_a_removed_control() {
+    for body in [ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        format_all(&mut a, "Ada", bold());
+        sync(&mut a, &mut b);
+        type_in(&mut b, "Plain", "x");
+        let node = text_node(b.view().unwrap(), "Ada");
+        b.apply(&Command::SplitParagraph { at: at(node, 1) })
+            .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&xml), "Adax", "{xml}");
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:b/>"), "{xml}");
+        a.redo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&xml), "Adax", "{xml}");
+    }
 }
