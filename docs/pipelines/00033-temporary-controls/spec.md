@@ -1,11 +1,12 @@
 # One-time control decisions
 
-Word evidence is from Word 16.115.3 for Mac on 2026-12-19 to 2026-12-21. Four probe documents hold one-time controls.
+Word evidence is from Word 16.115.3 for Mac on 2026-12-19 to 2026-12-21. Five probe documents hold one-time controls.
 
 - The first holds inline plain and rich text, with and without a prompt, a check box, a drop-down list, a date, block plain and rich text, and a control around a table cell.
 - The second holds inline plain text locked against deletion, inline plain text with its contents locked, block rich text locked against deletion, and a combo box, a date, a check box and a drop-down list that each show a value.
 - The third holds block rich text of two paragraphs, inline rich text holding a tab, block rich text holding a table, block rich text after a plain paragraph, and inline rich text holding a bookmark.
 - The fourth holds block rich text around a table of two rows and two columns, and block and inline rich text that each hold a date field.
+- The fifth holds block and inline rich text that each hold a field whose result is already right, and inline rich text holding a name.
 
 A script placed the selection with Word's scripting interface and typed, deleted or formatted with `type text`, `type backspace` and the font object, then saved. It removed a table or a bookmark with `delete`. Each case ran on its own copy. The probe and scripts are not committed.
 
@@ -116,8 +117,15 @@ ECMA-376 says the control goes "when the its contents are modified", and does no
 | Inserting or deleting a row or column of a table in a block control | removed |
 | Updating a field in block and inline rich text | removed |
 | Deleting a field in block and inline rich text | removed |
+| Updating a field in block and inline rich text whose result is already right | removed |
+| Typing a value over the same value in inline rich text | removed |
 | A date field Word refreshes by itself when it opens the file | kept |
 | Adding a link or a comment to part of the text | kept |
 | Changing the paragraph style, or making the paragraph a list item | kept |
 
-A link, a comment, a style and a list keep the control in the engine too. An edit that leaves the contents as they were keeps it as well, such as a tracked deletion of text already marked as deleted.
+A link, a comment, a style and a list keep the control in the engine too.
+
+Writing a value counts even when it is the value already there. That holds for typing, for filling a list or a date, and for setting a field's result. The person confirmed the value, and Word removed the control in the two cases it was given. An edit that writes nothing keeps the control:
+
+- a tracked deletion of text already marked as deleted;
+- updating fields, for each field whose result is already right.
