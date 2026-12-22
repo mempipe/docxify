@@ -3036,3 +3036,36 @@ fn updating_a_field_in_nested_inline_controls_unwraps_whichever_are_one_time() {
         assert!(a.export().unwrap() == bytes);
     }
 }
+
+#[test]
+fn a_row_inserted_through_a_merge_that_starts_in_a_removed_control_continues_it() {
+    let mut body = ONE_TIME_CELL.to_string();
+    let width = r#"<w:tcW w:w="2000" w:type="dxa"/>"#;
+    let first = body.find(width).unwrap() + width.len();
+    body.insert_str(first, r#"<w:vMerge w:val="restart"/>"#);
+    let below = body.rfind("<w:tr>").unwrap();
+    let second = below + body[below..].find(width).unwrap() + width.len();
+    body.insert_str(second, "<w:vMerge/>");
+    let body = body.replacen("<w:p>", r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#, 1);
+    // Copying the lower row runs the merge through the new one. Copying the
+    // upper one starts a cell of its own above it.
+    for (like, merged) in [(1, 3), (0, 2)] {
+        let (_, mut a, mut b) = pair(&body);
+        type_in(&mut a, "Plain", "x");
+        let doc = a.view().unwrap();
+        let rows = doc.node(first_table(doc)).unwrap().children.clone();
+        a.apply(&Command::InsertRow {
+            row: rows[like],
+            below: false,
+            like: Some(rows[like]),
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(xml.matches("<w:tr>").count(), 3, "{xml}");
+        assert_eq!(xml.matches("<w:vMerge").count(), merged, "{xml}");
+        a.undo().unwrap();
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(xml.contains("<w:sdt>"), "{xml}");
+    }
+}

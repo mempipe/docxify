@@ -149,16 +149,21 @@ pub(super) fn attached(doc: &Document, mut id: NodeId) -> bool {
 }
 impl Shape {
     fn seeded(base: &Document) -> Self {
+        let mut origins = HashMap::new();
+        for id in base.stories().flat_map(|s| base.descendants(s.id)) {
+            let wrapper = base.n(id).preserved_cells.is_some();
+            if wrapper || matches!(base.n(id).kind, NodeKind::Cell(_)) {
+                origins.entry(id).or_insert_with(|| id.to_string());
+            }
+            if wrapper {
+                // A cell keeps the name `pieces` gives it here once the
+                // control around it is removed.
+                let cells = base.n(id).children.iter().enumerate();
+                origins.extend(cells.map(|(i, &cell)| (cell, format!("{id}#{i}"))));
+            }
+        }
         Self {
-            origins: base
-                .stories()
-                .flat_map(|s| base.descendants(s.id))
-                .filter(|id| {
-                    matches!(base.n(*id).kind, NodeKind::Cell(_))
-                        || base.n(*id).preserved_cells.is_some()
-                })
-                .map(|id| (id, id.to_string()))
-                .collect(),
+            origins,
             ..Self::default()
         }
     }
@@ -368,12 +373,17 @@ impl Shape {
          -> Result<(), SessionError> {
             // The new cell is made from the source cell, where a removed
             // control still holds the paragraphs it left in the shown one.
-            let in_control = |p| {
-                (doc.like(p).and_then(|p| base.node(p)?.parent))
+            // A cell the control itself held has no source: its copy is bare.
+            let in_control = |id| {
+                (base.node(id).and_then(|n| n.parent))
                     .is_some_and(|c| matches!(base.n(c).kind, NodeKind::ContentControl { .. }))
             };
             let p = (doc.n(template).children.iter().copied())
-                .find(|&p| matches!(doc.n(p).kind, NodeKind::Paragraph(_)) && !in_control(p));
+                .filter(|_| !in_control(template))
+                .find(|&p| {
+                    matches!(doc.n(p).kind, NodeKind::Paragraph(_))
+                        && !doc.like(p).is_some_and(in_control)
+                });
             let properties = match p {
                 Some(p) => doc.paragraph_like(p, false)?.1,
                 None => String::new(),
