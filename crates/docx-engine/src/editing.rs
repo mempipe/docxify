@@ -2099,15 +2099,23 @@ impl Working {
                 None,
             );
         }
-        let changed = (view.document.node(node))
+        let in_flow = view.places.items.contains_key(&node) || view.places.runs.contains_key(&node);
+        // A marker inside a field stands for the whole field.
+        let nodes = match in_flow {
+            true => view.document.removal_nodes(node)?,
+            false => vec![node],
+        };
+        let changed: HashSet<_> = (nodes.iter())
+            .filter_map(|&id| view.document.node(id))
             .filter(|n| is_content(&n.kind))
-            .and_then(|n| n.parent);
-        let one_time = (changed
-            .map(|parent| self.one_time_around(parent))
-            .transpose()?)
-        .unwrap_or_default();
+            .filter_map(|n| n.parent)
+            .collect();
+        let mut one_time = HashSet::new();
+        for parent in changed {
+            one_time.extend(self.one_time_around(parent)?);
+        }
         let view = self.built()?;
-        if !view.places.items.contains_key(&node) && !view.places.runs.contains_key(&node) {
+        if !in_flow {
             let view = self.view.as_ref().unwrap();
             view.shape().write(
                 &self.base,
@@ -2118,7 +2126,7 @@ impl Working {
             )?;
         } else {
             let mut spans = Vec::new();
-            for id in view.document.removal_nodes(node)? {
+            for id in nodes {
                 let Some((at, len)) = view.places.span(&id) else {
                     return Err(SessionError::Unsupported {
                         command: "remove_node",

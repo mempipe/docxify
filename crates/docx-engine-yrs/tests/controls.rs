@@ -3069,3 +3069,28 @@ fn a_row_inserted_through_a_merge_that_starts_in_a_removed_control_continues_it(
         assert!(xml.contains("<w:sdt>"), "{xml}");
     }
 }
+
+#[test]
+fn removing_a_bookmark_removes_a_one_time_control_only_with_the_field_around_it() {
+    let bookmark = |content: &str| {
+        format!(r#"<w:bookmarkStart w:id="1" w:name="Mark"/>{content}<w:bookmarkEnd w:id="1"/>"#)
+    };
+    let year = bookmark("<w:r><w:t>1999</w:t></w:r>");
+    let field = format!(
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{year}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+    );
+    for (content, kept) in [(&year, true), (&field, false)] {
+        let (bytes, mut a, mut b) = pair(&one_time_around(&format!("<w:p>{content}</w:p>")));
+        let start = node_where(
+            a.view().unwrap(),
+            |k| matches!(k, NodeKind::Marker { element, .. } if element.ends_with("bookmarkStart")),
+        );
+        a.apply(&Command::RemoveNode { node: start }).unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(xml.contains("1999"), kept, "{xml}");
+        assert_eq!(xml.contains("<w:sdt>"), kept, "{xml}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes);
+    }
+}
