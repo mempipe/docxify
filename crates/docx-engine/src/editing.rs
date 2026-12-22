@@ -731,10 +731,12 @@ fn plain_format(unit: &Unit) -> Format {
     }
 }
 
-/// The block or cell control around the paragraph a mark starts.
-fn control_around(base: &Document, mark: &Mark) -> Option<NodeId> {
-    let is_control = |k: &NodeKind| matches!(k, NodeKind::ContentControl { .. });
-    base.ancestor(mark.like()?, is_control)
+/// The block or cell control around a region, which its strands' keys and its
+/// scope name by a paragraph of the file. Joins made at once can delete every
+/// paragraph mark of a region, so the marks do not tell.
+fn control_around(base: &Document, key: &str) -> Option<NodeId> {
+    let paragraph = key.parse().ok().filter(|&id| base.node(id).is_some())?;
+    base.ancestor(paragraph, |k| matches!(k, NodeKind::ContentControl { .. }))
 }
 
 /// Every control a removal fact names.
@@ -748,17 +750,20 @@ fn removal_facts(state: &State) -> Result<HashSet<NodeId>, SessionError> {
 /// The controls that are not shown: those a removal fact names, and
 /// plain-text ones around content they cannot hold. Undo can expose a control
 /// around content added while it was removed. Only units a session states
-/// count, so a control stays around whatever the file has in it.
+/// count, so a control stays around whatever the file has in it. `around` is
+/// the control around the first region.
 fn removed_controls(
     base: &Document,
     units: &Reading,
+    mut around: Option<NodeId>,
     state: &State,
 ) -> Result<HashSet<NodeId>, SessionError> {
     let mut removed = removal_facts(state)?;
-    let mut block = None;
     for unit in units.range(..) {
-        if let Some(mark) = mark_of(unit)? {
-            block = control_around(base, &mark).filter(|&id| is_one_time(base, id));
+        if let Content::Item { kind, name } = &unit.content {
+            if kind == SCOPE {
+                around = control_around(base, name);
+            }
         }
         let object = matches!(&unit.content, Content::Item { kind, .. } if kind == NEW_INLINE);
         let linked = unit.one(LINK).is_some_and(|target| target != UNLINKED)
@@ -769,6 +774,7 @@ fn removed_controls(
         if !object && !linked {
             continue;
         }
+        let block = around.filter(|&id| is_one_time(base, id));
         let Some(id) = unit.one(CONTROL_OWNER).map(node).transpose()?.or(block) else {
             continue;
         };
@@ -793,6 +799,7 @@ fn control_removed(state: &State, id: NodeId) -> bool {
 fn group(
     base: &Document,
     units: &Reading,
+    mut around: Option<NodeId>,
     removed: &HashSet<NodeId>,
 ) -> Result<Vec<Located>, SessionError> {
     let mut inline_controls = Vec::new();
@@ -800,8 +807,6 @@ fn group(
     let mut one_time_format = None;
     let mut source_formats = HashMap::new();
     let mut paragraph_format = Format::default();
-    let mut in_removed = false;
-    let mut in_plain = false;
     let lost = || Paragraph {
         mark: Mark::Lost,
         revision: None,
@@ -813,18 +818,21 @@ fn group(
     let mut scope = None;
     let mut first = 0;
     let mut seen = HashSet::new();
+    let is_removed = |around: Option<NodeId>| around.is_some_and(|id| removed.contains(&id));
     for (at, unit) in units.range(..).enumerate() {
+        let in_removed = is_removed(around);
         if let Content::Item { kind, name } = &unit.content {
             if kind == SCOPE {
                 located.push(Located {
                     inline_controls: std::mem::take(&mut inline_controls),
-                    in_removed: std::mem::take(&mut in_removed),
+                    in_removed,
                     plain: std::mem::take(&mut paragraph_format),
                     first,
                     scope: scope.take(),
                     paragraph: current.take().unwrap_or_else(lost),
                 });
                 scope = Some(name.clone());
+                around = control_around(base, name);
                 first = at + 1;
                 continue;
             }
@@ -844,10 +852,9 @@ fn group(
             // inline one in its paragraph, a block or cell one in the first
             // paragraph left. Removing it again reveals the paragraph at its
             // original position.
-            let holder = control_around(base, &mark);
-            let shown = holder.filter(|id| !removed.contains(id));
             let held = matches!(mark, Mark::Made { .. })
-                && shown.is_some_and(|id| one_time_plain_text(base, id))
+                && !in_removed
+                && around.is_some_and(|id| one_time_plain_text(base, id))
                 && current
                     .as_ref()
                     .is_some_and(|p: &Paragraph| p.mark != Mark::Lost);
@@ -877,8 +884,6 @@ fn group(
             } else if let Some(source) = mark.like().and_then(|id| source_formats.get(&id)) {
                 paragraph_format = *source;
             }
-            in_removed = holder.is_some() && shown.is_none();
-            in_plain = shown.is_some_and(|id| base.n(id).kind.plain_text_multiline().is_some());
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
@@ -913,7 +918,7 @@ fn group(
                 inline.plain_default(format);
             } else if in_removed {
                 inline.plain_default(paragraph_format);
-            } else if in_plain {
+            } else if around.is_some_and(|id| base.n(id).kind.plain_text_multiline().is_some()) {
                 inline.plain_text(paragraph_format);
             }
             current.get_or_insert_with(lost).text.push(inline);
@@ -924,7 +929,7 @@ fn group(
     }
     located.push(Located {
         inline_controls,
-        in_removed,
+        in_removed: is_removed(around),
         plain: paragraph_format,
         first,
         scope,
@@ -939,8 +944,9 @@ pub fn paragraphs(base: &Document, raw: &State) -> Result<Vec<Paragraph>, Sessio
     let shape = Arc::new(tables::Shape::build(base, raw)?);
     let store = PositionState::new(raw.clone(), shape);
     let units = store.reading()?;
-    let removed = removed_controls(base, &units, &store)?;
-    Ok(group(base, &units, &removed)?
+    let around = (store.strands().first()).and_then(|s| control_around(base, &s.key));
+    let removed = removed_controls(base, &units, around, &store)?;
+    Ok(group(base, &units, around, &removed)?
         .into_iter()
         .map(|p| p.paragraph)
         .collect())
@@ -1623,13 +1629,14 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
         .collect();
     let seeded: HashMap<_, _> = body(base)?.into_iter().collect();
     let units = store.reading()?;
-    let removed = removed_controls(base, &units, store)?;
+    let around = (store.strands().first()).and_then(|s| control_around(base, &s.key));
+    let removed = removed_controls(base, &units, around, store)?;
     // A preserved-only document has no editable region. Do not invent a
     // paragraph for it; facts (such as control fills) still apply below.
     let located = if units.is_empty() && regions.is_empty() {
         Vec::new()
     } else {
-        group(base, &units, &removed)?
+        group(base, &units, around, &removed)?
     };
     // A source run stays a node only where its own strand holds the text, so
     // that one strand can be rebuilt without reading the others.

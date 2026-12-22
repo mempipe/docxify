@@ -115,17 +115,17 @@ fn restructure(
     let reading = |strands: &[Strand]| Reading::from_strands(strands.iter().map(|s| (s, None)));
     let (old_units, new_units) = (reading(old)?, reading(new)?);
     let end = start + old_units.len();
+    // The strands are all of one region.
+    let around = control_around(base, &new[0].key);
+    let removed = |units, state| removed_controls(base, units, around, state);
     let (before, after) = (
         group(
             base,
             &old_units,
-            &removed_controls(base, &old_units, &previous.state)?,
+            around,
+            &removed(&old_units, &previous.state)?,
         )?,
-        group(
-            base,
-            &new_units,
-            &removed_controls(base, &new_units, &view.state)?,
-        )?,
+        group(base, &new_units, around, &removed(&new_units, &view.state)?)?,
     );
     let within = |id| {
         seeded.contains_key(&id)

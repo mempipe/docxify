@@ -3122,6 +3122,81 @@ fn a_control_kept_removed_by_a_link_returns_when_the_link_goes() {
     }
 }
 
+/// Two people join the same two paragraphs, `One` and `Two`, each deleting the
+/// other's paragraph mark, so the text left has none.
+fn join_from_both_sides(a: &mut Replica, b: &mut Replica) {
+    let one = text_node(a.view().unwrap(), "One");
+    let paragraph = a.view().unwrap().node(one).unwrap().parent;
+    let paragraph = a.view().unwrap().node(paragraph.unwrap()).unwrap().parent;
+    let merge = Command::MergeParagraphs {
+        paragraph: paragraph.unwrap(),
+    };
+    a.apply(&Command::ReplaceRange {
+        from: at(one, 0),
+        to: at(one, 3),
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    a.apply(&merge).unwrap();
+    b.apply(&merge).unwrap();
+}
+
+#[test]
+fn text_that_lost_its_paragraph_mark_does_not_belong_to_the_control_before_it() {
+    let after = "<w:p><w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p>";
+    let control = &ONE_TIME_BLOCK[..ONE_TIME_BLOCK.find("</w:sdt>").unwrap() + 8];
+    let ordinary = control.replace("<w:temporary/>", "");
+    for control in [control, &ordinary] {
+        let (_, mut a, mut b) = pair(&format!("{control}{after}"));
+        format_all(&mut a, "Two", bold());
+        agreed(&mut a, &mut b);
+        join_from_both_sides(&mut a, &mut b);
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&xml), "Two", "{xml}");
+        let node = text_node(a.view().unwrap(), "Two");
+        a.apply(&Command::SetLink {
+            from: at(node, 0),
+            to: at(node, 2),
+            target: Some("https://example.org".into()),
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(xml.contains("<w:sdt>"), "{xml}");
+    }
+}
+
+#[test]
+fn a_link_keeps_a_control_removed_around_text_that_lost_its_paragraph_mark() {
+    for body in [ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (bytes, mut a, mut b) = pair(&body.replace("Ada", "OneTwo"));
+        let mut typist = Replica::join(3, &bytes, &a.save()).unwrap();
+        type_in(&mut typist, "Plain", "x");
+        agreed(&mut a, &mut typist);
+        let node = text_node(a.view().unwrap(), "OneTwox");
+        a.apply(&Command::SplitParagraph { at: at(node, 3) })
+            .unwrap();
+        agreed(&mut a, &mut b);
+        join_from_both_sides(&mut a, &mut b);
+        agreed(&mut a, &mut b);
+        agreed(&mut a, &mut typist);
+        let node = text_node(a.view().unwrap(), "Twox");
+        a.apply(&Command::SetLink {
+            from: at(node, 0),
+            to: at(node, 2),
+            target: Some("https://example.org".into()),
+        })
+        .unwrap();
+        agreed(&mut a, &mut typist);
+        typist.undo().unwrap();
+        let xml = agreed(&mut a, &mut typist);
+        assert!(!xml.contains("<w:sdt>"), "{xml}");
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut typist);
+        assert!(xml.contains("<w:sdt>"), "{xml}");
+    }
+}
+
 #[test]
 fn updating_a_field_removes_the_one_time_control_around_its_result() {
     let sdt = |alias: &str, content: &str| {
