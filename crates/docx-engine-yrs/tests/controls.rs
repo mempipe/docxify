@@ -3122,15 +3122,17 @@ fn a_control_kept_removed_by_a_link_returns_when_the_link_goes() {
     }
 }
 
+fn paragraph_around(doc: &Document, text: NodeId) -> NodeId {
+    let run = doc.node(text).unwrap().parent.unwrap();
+    doc.node(run).unwrap().parent.unwrap()
+}
+
 /// Two people join the same two paragraphs, `One` and `Two`, each deleting the
 /// other's paragraph mark, so the text left has none.
 fn join_from_both_sides(a: &mut Replica, b: &mut Replica) {
     let one = text_node(a.view().unwrap(), "One");
-    let paragraph = a.view().unwrap().node(one).unwrap().parent;
-    let paragraph = a.view().unwrap().node(paragraph.unwrap()).unwrap().parent;
-    let merge = Command::MergeParagraphs {
-        paragraph: paragraph.unwrap(),
-    };
+    let paragraph = paragraph_around(a.view().unwrap(), one);
+    let merge = Command::MergeParagraphs { paragraph };
     a.apply(&Command::ReplaceRange {
         from: at(one, 0),
         to: at(one, 3),
@@ -3220,4 +3222,44 @@ fn updating_a_field_removes_the_one_time_control_around_its_result() {
     a.undo().unwrap();
     agreed(&mut a, &mut b);
     assert!(a.export().unwrap() == bytes);
+}
+
+#[test]
+fn a_returned_control_holds_one_paragraph_when_its_first_mark_is_gone() {
+    let first = r#"<w:sdt><w:sdtPr><w:alias w:val="First"/><w:id w:val="4"/><w:text/></w:sdtPr><w:sdtContent><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>First</w:t></w:r></w:p></w:sdtContent></w:sdt>"#;
+    let block = &ONE_TIME_BLOCK[ONE_TIME_BLOCK.find("<w:sdt>").unwrap()..];
+    for body in [block, ONE_TIME_CELL] {
+        let body = format!("{first}{}", body.replace("Ada", "OneTwoThree"));
+        let (_, mut a, mut b) = pair(&body);
+        type_in(&mut a, "Plain", "x");
+        let node = text_node(a.view().unwrap(), "OneTwoThreex");
+        a.apply(&Command::SplitParagraph { at: at(node, 3) })
+            .unwrap();
+        agreed(&mut a, &mut b);
+        let one = text_node(b.view().unwrap(), "One");
+        let paragraph = paragraph_around(b.view().unwrap(), one);
+        b.apply(&Command::ReplaceRange {
+            from: at(one, 0),
+            to: at(one, 3),
+            text: String::new(),
+            track: None,
+        })
+        .unwrap();
+        b.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+        agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "TwoThreex");
+        b.apply(&Command::SplitParagraph { at: at(node, 3) })
+            .unwrap();
+        // The new paragraph is like its own region's, not the control before it.
+        format_all(&mut b, "First", bold());
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&xml), "First", "{xml}");
+        assert_eq!(xml.matches("<w:jc").count(), 1, "{xml}");
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        let control = &xml[xml.rfind("<w:sdt>").unwrap()..xml.rfind("</w:sdt>").unwrap()];
+        assert_eq!(control.matches("<w:p>").count(), 1, "{control}");
+    }
 }

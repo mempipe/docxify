@@ -739,6 +739,14 @@ fn control_around(base: &Document, key: &str) -> Option<NodeId> {
     base.ancestor(paragraph, |k| matches!(k, NodeKind::ContentControl { .. }))
 }
 
+/// The mark of the paragraph at a position. Joins made at once can leave its
+/// region without one, and a mark of the region before is not a template.
+fn mark_before(units: &Reading, at: usize) -> Option<&Unit> {
+    (units.range(..at).rev())
+        .take_while(|u| !matches!(&u.content, Content::Item { kind, .. } if kind == SCOPE))
+        .find(|u| matches!(&u.content, Content::Item { kind, .. } if kind == MARK))
+}
+
 /// Every control a removal fact names.
 fn removal_facts(state: &State) -> Result<HashSet<NodeId>, SessionError> {
     (state.facts().range(REMOVED_CONTROL.to_string()..))
@@ -855,9 +863,7 @@ fn group(
             let held = matches!(mark, Mark::Made { .. })
                 && !in_removed
                 && around.is_some_and(|id| one_time_plain_text(base, id))
-                && current
-                    .as_ref()
-                    .is_some_and(|p: &Paragraph| p.mark != Mark::Lost);
+                && current.is_some();
             if identity.is_some_and(|id| !seen.insert(id)) || control.is_some() || held {
                 current
                     .get_or_insert_with(lost)
@@ -2650,15 +2656,9 @@ impl Working {
         let insert_at = if track.is_some() { at + len } else { at };
         let insert = (!text.is_empty()).then_some(insert_at);
         let one_time = self.one_time_at(&units, at..at + len, track.is_some(), insert)?;
-        let mark = units
-            .range(..insert_at)
-            .rev()
-            .find_map(|unit| mark_of(unit).transpose());
-        let like = mark.transpose()?.and_then(|m| m.like());
-        let mark_unit = units
-            .range(..insert_at)
-            .rev()
-            .find(|u| matches!(mark_of(u), Ok(Some(_))));
+        let mark_unit = mark_before(&units, insert_at);
+        let mark = mark_unit.map(mark_of).transpose()?.flatten();
+        let like = mark.and_then(|m| m.like());
         let mut inherited_style = mark_unit.and_then(|u| u.one(STYLE)).map(str::to_string);
         let inherited_numbering = mark_unit.and_then(|u| u.one(NUMBERING)).map(str::to_string);
         let inherited_plain = mark_unit.map(plain_format).unwrap_or_default();
@@ -2882,12 +2882,8 @@ impl Working {
             .filter_map(|i| units.get(i))
             .find_map(|u| inline_of(u).transpose())
             .transpose()?;
-        let like = units
-            .range(..at)
-            .rev()
-            .find_map(|u| mark_of(u).transpose())
-            .transpose()?
-            .and_then(|m| m.like());
+        let mark = mark_before(&units, at).map(mark_of).transpose()?.flatten();
+        let like = mark.and_then(|m| m.like());
         let basis = named_source
             .or_else(|| inline.as_ref().and_then(Inline::basis))
             .or(like);
