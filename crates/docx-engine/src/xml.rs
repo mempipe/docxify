@@ -87,8 +87,12 @@ pub fn w_val<'a>(node: Node<'a, '_>, child_local: &str) -> Option<&'a str> {
 /// A WordprocessingML on/off property: present with no `w:val`, or with a
 /// true value, means on.
 pub fn on_off(node: Node, child_local: &str) -> Option<bool> {
-    child(node, W, child_local)
-        .map(|c| !matches!(w_attr(c, "val"), Some("0" | "false" | "off" | "none")))
+    child(node, W, child_local).map(|c| {
+        !matches!(
+            w_attr(c, "val").map(str::trim),
+            Some("0" | "false" | "off" | "none")
+        )
+    })
 }
 
 /// The element's qualified name exactly as the source spells it, so

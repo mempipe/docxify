@@ -1322,6 +1322,34 @@ fn typing_removes_a_one_time_control_around_a_paragraph_or_a_cell() {
 }
 
 #[test]
+fn a_control_that_turns_one_time_off_stays_when_typed_in() {
+    for (value, stays) in [
+        ("false", true),
+        (" false ", true),
+        (" 0 ", true),
+        (" 1 ", false),
+    ] {
+        let bytes = with_body(&format!(
+            r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:temporary w:val="{value}"/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#
+        ));
+        let mut doc = EditingDocument::open(&bytes).unwrap();
+        let at = at_start(&doc, "Ada");
+        edit(
+            &mut doc,
+            Command::InsertText {
+                at,
+                text: "x".into(),
+            },
+        );
+        assert_eq!(
+            has_control(&doc.export().unwrap(), "Name"),
+            stays,
+            "{value:?}"
+        );
+    }
+}
+
+#[test]
 fn a_one_time_plain_text_control_keeps_its_formatting_when_typing_removes_it() {
     let bytes = with_body(
         r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#,
