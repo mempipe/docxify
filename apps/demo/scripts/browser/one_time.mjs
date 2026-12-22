@@ -131,6 +131,18 @@ export async function run(mode, a, b) {
     await item(-2, -2);
     await a.send("Input.insertText", { text: "Q" });
   }, ["Kept", "StartAQXdaTail"], "StartA#daTail");
+  // A browser can replace the control's element while it takes in a letter.
+  await nested("typing in an Item the browser rebuilt", async () => {
+    await item(-1, -1);
+    await a.ev(`(() => {
+      const { id } = pm().state.selection.$from.parent.attrs;
+      const span = pm().dom.querySelector('.inline-control[data-node="' + id + '"]');
+      const copy = span.cloneNode(true);
+      span.replaceWith(copy);
+      getSelection().collapse(document.createTreeWalker(copy.querySelector(".control-value"), NodeFilter.SHOW_TEXT).nextNode(), 2);
+      document.execCommand("insertText", false, "Q");
+    })()`);
+  }, ["Kept", "StartAdQXaTail"], "StartAd#aTail");
   await nested("deleting Item past its end", async () => {
     await item(-3, 1);
     await press("Backspace");

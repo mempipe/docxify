@@ -60,7 +60,7 @@ const inlineControlDOM = (input: boolean) => (node: PMNode): DOMOutputSpec => {
   // Native composition can cross an inline span boundary. An uneditable
   // character on each side keeps the browser inside the chosen text container.
   const edge: DOMOutputSpec = ["span", { contenteditable: "false", "aria-hidden": "true" }, "\u200b"];
-  return ["span", { ...attrs, ...(label && { role: "group", "aria-label": label }) }, edge, ["span", { class: "control-value" }, 0], edge];
+  return ["span", { ...attrs, ...(node.attrs.temporary && { "data-temporary": "" }), ...(label && { role: "group", "aria-label": label }) }, edge, ["span", { class: "control-value" }, 0], edge];
 };
 
 const atomDOM = (tag: "div" | "span", body = false) => (node: PMNode) => {
@@ -123,7 +123,7 @@ export const schema = new Schema({
       toDOM: inlineControlDOM(true),
       parseDOM: [{
         tag: "span.inline-control[data-node]",
-        getAttrs: (dom) => ({ id: dom.dataset.node }),
+        getAttrs: (dom) => ({ id: dom.dataset.node, temporary: dom.dataset.temporary !== undefined }),
         // A browser-rebuilt span still holds the noneditable edge characters outside its value.
         contentElement: (dom) => dom.querySelector<HTMLElement>(".control-value") ?? dom,
       }],
