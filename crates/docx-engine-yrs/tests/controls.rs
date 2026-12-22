@@ -3121,3 +3121,28 @@ fn a_control_kept_removed_by_a_link_returns_when_the_link_goes() {
         }
     }
 }
+
+#[test]
+fn updating_a_field_removes_the_one_time_control_around_its_result() {
+    let sdt = |alias: &str, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="{alias}"/><w:temporary/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let code = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r>"#;
+    let result = r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let body = format!("<w:p>{}{}</w:p>", sdt("Code", code), sdt("Year", result));
+    let (bytes, mut a, mut b) = pair(&body);
+    a.apply(&Command::UpdateFields {
+        now: "2026-12-21T09:00:00".into(),
+        pages: None,
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(xml.contains(">2026<"), "{xml}");
+    assert!(xml.contains(r#"w:val="Code""#), "{xml}");
+    assert!(!xml.contains(r#"w:val="Year""#), "{xml}");
+    a.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert!(a.export().unwrap() == bytes);
+}

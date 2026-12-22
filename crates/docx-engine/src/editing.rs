@@ -3097,6 +3097,10 @@ impl Working {
             return Err(unbuilt("the field has no source identity"));
         }
         let nodes = self.built()?.document.field_result_nodes(field, text)?;
+        let mut one_time = HashSet::new();
+        for &node in &nodes {
+            one_time.extend(self.one_time_around(node)?);
+        }
         let value: Vec<_> = nodes
             .into_iter()
             .enumerate()
@@ -3107,7 +3111,6 @@ impl Working {
             serde_json::to_vec(&value).expect("field serializes"),
             false,
         )?;
-        let one_time = self.one_time_around(field)?;
         self.remove_controls(one_time)
     }
 
