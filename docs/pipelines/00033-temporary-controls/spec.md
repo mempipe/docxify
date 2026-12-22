@@ -129,3 +129,11 @@ Writing a value counts even when it is the value already there. That holds for t
 
 - a tracked deletion of text already marked as deleted;
 - updating fields, for each field whose result is already right.
+
+### D9 — The shared format becomes `docx-engine.yrs/21`
+
+Proposed: awaiting operator approval.
+
+A replica on `docx-engine.yrs/20` reads the record of a removed control for inline controls only. It would still show a block or cell control that a new replica shows as gone, so two people in one session would export different files. A replica refuses a state with another format's name, so the two never share a session.
+
+A `/20` session cannot be opened by the new engine. The demo keeps no sessions, so nothing stored needs migrating. [00010 D3](../00010-edits-beside-hidden-text/spec.md) made the same choice for `/20`.
