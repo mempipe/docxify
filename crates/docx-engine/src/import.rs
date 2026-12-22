@@ -694,7 +694,7 @@ impl<'a> Importer<'a> {
         ro: Option<&'static str>,
     ) -> NodeId {
         let props = child(el, W, "sdtPr");
-        let (control, placeholder, data_bound, lock) = crate::controls::read_control(el);
+        let (control, placeholder, data_bound, lock, temporary) = crate::controls::read_control(el);
         let content = child(el, W, "sdtContent");
         let inline_typed = || {
             matches!(self.nodes[parent.index()].kind, NodeKind::Paragraph(_))
@@ -723,7 +723,7 @@ impl<'a> Importer<'a> {
             e.parent_element()
                 .is_some_and(|p| bindings(e) != bindings(p))
         };
-        let temporary = props.and_then(|p| on_off(p, "temporary")).unwrap_or(false)
+        let temporary = temporary
             && !crate::controls::deletion_locked(lock.as_deref())
             && !declares(el)
             && !content.is_some_and(declares);
@@ -1031,7 +1031,7 @@ fn holds(el: X) -> Option<&'static str> {
         .filter(|d| d.is_element() && d.tag_name().namespace() == Some(W))
         .find_map(|d| match d.tag_name().name() {
             "sdt" => {
-                let (_, _, _, lock) = crate::controls::read_control(d);
+                let (_, _, _, lock, _) = crate::controls::read_control(d);
                 crate::controls::deletion_locked(lock.as_deref())
                     .then_some("a deletion-locked content control")
             }
