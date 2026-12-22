@@ -1322,32 +1322,6 @@ fn typing_removes_a_one_time_control_around_a_paragraph_or_a_cell() {
 }
 
 #[test]
-fn typing_removes_a_control_that_compatibility_branches_make_one_time() {
-    let temporary = |value: &str| {
-        let branch = format!("<w:temporary{value}/>");
-        format!(
-            r#"<mc:AlternateContent><mc:Choice Requires="w14">{branch}</mc:Choice><mc:Fallback>{branch}</mc:Fallback></mc:AlternateContent>"#
-        )
-    };
-    for (value, stays) in [("", false), (r#" w:val="0""#, true)] {
-        let bytes = with_body(&format!(
-            r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/>{}</w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#,
-            temporary(value)
-        ));
-        let mut doc = EditingDocument::open(&bytes).unwrap();
-        let at = at_start(&doc, "Ada");
-        edit(
-            &mut doc,
-            Command::InsertText {
-                at,
-                text: "x".into(),
-            },
-        );
-        assert_eq!(has_control(&doc.export().unwrap(), "Name"), stays);
-    }
-}
-
-#[test]
 fn a_one_time_plain_text_control_keeps_its_formatting_when_typing_removes_it() {
     let bytes = with_body(
         r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#,

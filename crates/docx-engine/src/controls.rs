@@ -17,9 +17,7 @@ use crate::format::{self as markup, without};
 use crate::import::IN_CONTENT_CONTROL;
 use crate::ir::{Control, ListItem, Made, NodeId, NodeKind, ParagraphInfo, RunInfo, Support};
 use crate::structure::{fits, refuse};
-use crate::xml::{
-    child, elements, escape_attr, is, is_on, on_off, w_attr, w_local, MC, W, W14, W15,
-};
+use crate::xml::{child, elements, escape_attr, is, on_off, w_attr, w_local, MC, W, W14, W15};
 use crate::Document;
 
 /// Type elements that hold nothing a value fills.
@@ -58,11 +56,10 @@ fn possible_children<'a, 'i>(parent: X<'a, 'i>, visit: &mut impl FnMut(X<'a, 'i>
 }
 
 /// Writes must respect the type and protection in every branch a consumer could open.
-pub(crate) fn read_control(sdt: X) -> (Control, bool, bool, Option<String>, bool) {
+pub(crate) fn read_control(sdt: X) -> (Control, bool, bool, Option<String>) {
     let (mut control, placeholder) = control_of(child(sdt, W, "sdtPr"));
     let mut bound = false;
     let mut lock = None;
-    let mut temporary = false;
     possible_children(sdt, &mut |props| {
         if !is(props, W, "sdtPr") {
             return;
@@ -74,7 +71,6 @@ pub(crate) fn read_control(sdt: X) -> (Control, bool, bool, Option<String>, bool
                 };
             }
             bound |= is(p, W, "dataBinding") || is(p, W15, "dataBinding");
-            temporary |= is(p, W, "temporary") && is_on(p);
             if is(p, W, "lock") {
                 lock = match (lock, w_attr(p, "val")) {
                     (Some("contentLocked"), Some("sdtLocked"))
@@ -87,13 +83,7 @@ pub(crate) fn read_control(sdt: X) -> (Control, bool, bool, Option<String>, bool
             }
         });
     });
-    (
-        control,
-        placeholder,
-        bound,
-        lock.map(str::to_owned),
-        temporary,
-    )
+    (control, placeholder, bound, lock.map(str::to_owned))
 }
 
 /// Whether people type in a control's content, as Word lets them in a
