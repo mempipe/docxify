@@ -108,7 +108,7 @@ Proposed: awaiting operator approval.
 These edits change what the control holds, so they remove it like the deletions in [D1](#d1--typing-and-deleting-remove-the-control-formatting-does-not):
 
 - inserting or removing a row or column of a table in the control;
-- updating a field in it, or setting the field's result.
+- updating a field, or setting its result, when the control is around the result. A control around only the field's instruction stays.
 
 ECMA-376 says the control goes "when the its contents are modified", and does not limit how. Word does the same:
 
