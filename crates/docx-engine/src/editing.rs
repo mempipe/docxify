@@ -757,9 +757,6 @@ fn removed_controls(
     let mut removed = removal_facts(state)?;
     let mut block = None;
     for unit in units.range(..) {
-        if matches!(&unit.content, Content::Item { kind, .. } if kind == SCOPE) {
-            block = None;
-        }
         if let Some(mark) = mark_of(unit)? {
             block = control_around(base, &mark).filter(|&id| is_one_time(base, id));
         }

@@ -3094,3 +3094,30 @@ fn removing_a_bookmark_removes_a_one_time_control_only_with_the_field_around_it(
         assert!(a.export().unwrap() == bytes);
     }
 }
+
+#[test]
+fn a_control_kept_removed_by_a_link_returns_when_the_link_goes() {
+    for body in [ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "x");
+        agreed(&mut a, &mut b);
+        for (target, kept) in [
+            (Some("https://example.org".to_string()), false),
+            (None, true),
+        ] {
+            let node = text_node(b.view().unwrap(), if kept { "Ad" } else { "Adax" });
+            b.apply(&Command::SetLink {
+                from: at(node, 0),
+                to: at(node, 2),
+                target,
+            })
+            .unwrap();
+            agreed(&mut a, &mut b);
+            if !kept {
+                a.undo().unwrap();
+            }
+            let xml = agreed(&mut a, &mut b);
+            assert_eq!(xml.contains("<w:sdt>"), kept, "{xml}");
+        }
+    }
+}
