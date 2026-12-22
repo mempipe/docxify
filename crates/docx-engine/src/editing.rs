@@ -1420,13 +1420,12 @@ fn apply_document_facts(document: &mut Document, store: &State) -> Result<(), Se
 ///
 /// Its text keeps its own region, so a join across its former edge is still
 /// refused, and a form's fill stays read-only, until the file is reopened.
-fn unwrap_controls(document: &mut Document, removed: &HashSet<NodeId>) -> Result<(), SessionError> {
+fn unwrap_controls(document: &mut Document, removed: &HashSet<NodeId>) {
     for &id in removed {
         if document.node(id).is_some_and(|n| n.parent.is_some()) {
-            document.unwrap(id).map_err(unbuilt)?;
+            document.unwrap(id);
         }
     }
-    Ok(())
 }
 
 /// States what facts say of source nodes: of all of them, or of `only`.
@@ -1775,7 +1774,7 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
                 .map(|next| &next.paragraph),
         )?;
     }
-    unwrap_controls(&mut document, &removed)?;
+    unwrap_controls(&mut document, &removed);
     Ok(View {
         document,
         places,

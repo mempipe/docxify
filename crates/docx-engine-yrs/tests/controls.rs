@@ -3003,3 +3003,36 @@ fn a_caret_in_an_emptied_one_time_control_stays_beside_the_text_before_it() {
         assert_eq!(point, at(start, 5));
     }
 }
+
+#[test]
+fn updating_a_field_in_nested_inline_controls_unwraps_whichever_are_one_time() {
+    let date = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let sdt = |alias: &str, temporary: &str, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="{alias}"/>{temporary}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    for (outer, left) in [("", 1), ("<w:temporary/>", 0)] {
+        let inner = sdt("Inner", "<w:temporary/>", date);
+        let body = format!(
+            "<w:p>{}</w:p><w:p>{date}</w:p>",
+            sdt("Outer", outer, &inner)
+        );
+        let (bytes, mut a, mut b) = pair(&body);
+        a.apply(&Command::UpdateFields {
+            now: "2026-12-21T09:00:00".into(),
+            pages: None,
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(xml.matches("<w:sdt>").count(), left, "{xml}");
+        assert_eq!(xml.matches(">2026<").count(), 2, "{xml}");
+        // The order controls are unwrapped in is random.
+        for _ in 0..20 {
+            assert_eq!(part(&a.export().unwrap(), "word/document.xml"), xml);
+        }
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes);
+    }
+}

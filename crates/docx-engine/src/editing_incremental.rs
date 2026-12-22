@@ -42,7 +42,7 @@ pub(super) fn update(
         if !restructure(base, &mut view, previous, index, start)? {
             return Ok(None);
         }
-        unwrap_controls(&mut view.document, &removal_facts(&view.state)?)?;
+        unwrap_controls(&mut view.document, &removal_facts(&view.state)?);
     }
     Ok(Some(Arc::new(view)))
 }

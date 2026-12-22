@@ -14,19 +14,15 @@ use crate::structure::{fits, refuse, Leaf};
 use crate::Document;
 
 impl Document {
-    /// Puts a container's children in its place, and detaches it.
-    pub(crate) fn unwrap(&mut self, id: NodeId) -> Result<(), EditError> {
-        let Some(parent) = self.n(id).parent else {
-            return Ok(());
-        };
-        let inner = self.n(id).children.clone();
-        let children: Vec<NodeId> = (self.n(parent).children.iter())
-            .flat_map(|&child| match child == id {
-                true => inner.clone(),
-                false => vec![child],
-            })
-            .collect();
-        self.arrange(parent, &children)
+    /// Puts an attached control's children in its place, and detaches it.
+    /// What a control may hold, its parent may.
+    pub(crate) fn unwrap(&mut self, id: NodeId) {
+        let (parent, at) = self.detach(id);
+        let inner = std::mem::take(&mut self.nodes[id.index()].children);
+        for child in &inner {
+            self.nodes[child.index()].parent = Some(parent);
+        }
+        self.nodes[parent.index()].children.splice(at..at, inner);
     }
 
     /// Makes `parent` hold exactly `children`, in this order. A child comes
