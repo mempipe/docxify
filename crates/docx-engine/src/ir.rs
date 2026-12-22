@@ -796,7 +796,7 @@ pub enum NodeKind {
         placeholder: bool,
         /// `w:temporary`: the first edit of the content removes the control
         /// (ECMA-376 Part 1, §17.5.2.43), unless a lock forbids deleting it.
-        #[serde(skip)]
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
         temporary: bool,
     },
     Table(TableInfo),

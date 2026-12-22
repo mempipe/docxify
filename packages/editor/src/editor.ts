@@ -602,14 +602,12 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
   return end;
 }
 
-const isControl = (node: PMNode) => node.type === schema.nodes.inline_control || node.type === schema.nodes.control;
-
 /** How many one-time controls around `$pos` the edit that made `doc` removed. */
 function removedAround($pos: ResolvedPos, doc: PMNode): number {
   let removed = 0;
   for (let depth = $pos.depth; depth > 0; depth--) {
     const node = $pos.node(depth);
-    if (isControl(node) && !holds(doc, node.attrs.id)) removed++;
+    if (node.attrs.temporary && !holds(doc, node.attrs.id)) removed++;
   }
   return removed;
 }
@@ -718,21 +716,12 @@ function relabel(tr: Transaction, fresh: PMNode, start = 0) {
   for (const change of changes) change();
 }
 
-/** The controls `other` does not have but still holds some contents of, each before those inside it. */
-function unwrappedIn(doc: PMNode, other: PMNode): Located[] {
-  // An atom, such as a tracked deletion, holds names that are not drawn.
-  const inside = (node: InspectNode): NodeId[] => [node.id, ...(node.children ?? []).flatMap(inside)];
-  const names = (node: PMNode): NodeId[] =>
-    node.attrs.node ? inside(node.attrs.node) : [leafOf(node) ?? node.attrs.id];
+/** The one-time controls in `doc` that `other` does not have, each before those inside it. */
+function oneTimeOnlyIn(doc: PMNode, other: PMNode): Located[] {
   const kept = new Set<NodeId>();
-  other.descendants((node) => names(node).forEach((name) => kept.add(name)));
+  other.descendants((node) => void (node.attrs.temporary && kept.add(node.attrs.id)));
   const found: Located[] = [];
-  doc.descendants((node, pos) => {
-    if (!isControl(node) || kept.has(node.attrs.id)) return;
-    let stayed = false;
-    node.descendants((child) => void (stayed ||= names(child).some((name) => kept.has(name))));
-    if (stayed) found.push({ node, pos });
-  });
+  doc.descendants((node, pos) => void (node.attrs.temporary && !kept.has(node.attrs.id) && found.push({ node, pos })));
   return found;
 }
 
@@ -751,14 +740,14 @@ function unwrap(tr: Transaction, controls: Located[], start = 0): Transaction {
  *
  * An edit can remove a one-time control and leave its contents, and undo brings
  * it back around them. Those contents are compared without the control, so a
- * caret in them keeps its place. A control that comes or goes with all its
- * contents is compared whole, so its text is not matched with the text beside it.
+ * caret in them keeps its place. Any other control comes and goes with its
+ * contents, so it is compared whole.
  */
 export function update(tr: Transaction, start: number, end: number, want: PMNode): number | undefined {
   const blocksTo = (to: number) => schema.nodes.doc.create(null, tr.doc.slice(start, to).content);
   const old = blocksTo(end);
-  const gone = unwrappedIn(old, want);
-  const back = unwrappedIn(want, old);
+  const gone = oneTimeOnlyIn(old, want);
+  const back = oneTimeOnlyIn(want, old);
   unwrap(tr, gone, start);
   const bare = back.length ? unwrap(EditorState.create({ doc: want }).tr, back).doc : want;
   const steps = tr.steps.length;

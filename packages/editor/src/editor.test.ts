@@ -39,9 +39,9 @@ test("a replacement after an emoji uses character offsets in the engine", () => 
   });
 });
 
-test("a control that returns with its contents is one change, ending after it", () => {
+test("an ordinary control returns whole, and a one-time control returns around its contents", () => {
   const text = (id: NodeId, value: string) => schema.text(value, [schema.marks.leaf.create({ id })]);
-  const control = (id: NodeId, value: string) => schema.node("inline_control", { id }, [text(`${id}t`, value)]);
+  const control = (temporary: boolean) => schema.node("inline_control", { id: "n3", temporary }, [text("n4", "John ")]);
   const line = (...content: PMNode[]) => schema.node("doc", null, [schema.node("paragraph", { id: "n1", info: {} }, content)]);
   const change = (from: PMNode, to: PMNode) => {
     const { tr } = EditorState.create({ doc: from });
@@ -49,12 +49,14 @@ test("a control that returns with its contents is one change, ending after it", 
     assert.ok(tr.doc.eq(to));
     return { end, steps: tr.steps.length };
   };
-  const [before, after] = [text("n2", "By "), text("n9", "Jones")];
-  assert.deepEqual(change(line(before, after), line(before, control("n3", "John "), after)), { end: 11, steps: 1 });
-  assert.deepEqual(change(line(before, control("n3", "John "), after), line(before, after)), { end: 4, steps: 1 });
+  // The engine can give the name of a control's text to other text once the control is gone.
+  const [before, after, reused] = [text("n2", "By "), text("n5", "Jones"), text("n4", "Jones")];
+  assert.equal(change(line(before, reused), line(before, control(false), after)).end, 11);
+  assert.deepEqual(change(line(before, after), line(before, control(false), after)), { end: 11, steps: 1 });
+  assert.deepEqual(change(line(before, control(false), after), line(before, after)), { end: 4, steps: 1 });
   // Only the control returned, so there is no change for the caret to go to.
-  assert.equal(change(line(before, text("n3t", "John "), after), line(before, control("n3", "John "), after)).end, undefined);
-  assert.equal(change(line(before, text("n3t", "Jxohn "), after), line(before, control("n3", "John "), after)).end, 6);
+  assert.equal(change(line(before, text("n4", "John "), after), line(before, control(true), after)).end, undefined);
+  assert.equal(change(line(before, text("n4", "Jxohn "), after), line(before, control(true), after)).end, 6);
 });
 
 test("a held selection keeps both its ends as the engine names them, or nothing if one cannot be kept", () => {
