@@ -718,12 +718,21 @@ function relabel(tr: Transaction, fresh: PMNode, start = 0) {
   for (const change of changes) change();
 }
 
-/** The controls in `doc` that `other` does not have, each before those inside it. */
-function controlsOnlyIn(doc: PMNode, other: PMNode): Located[] {
+/** The controls `other` does not have but still holds some contents of, each before those inside it. */
+function unwrappedIn(doc: PMNode, other: PMNode): Located[] {
+  // An atom, such as a tracked deletion, holds names that are not drawn.
+  const inside = (node: InspectNode): NodeId[] => [node.id, ...(node.children ?? []).flatMap(inside)];
+  const names = (node: PMNode): NodeId[] =>
+    node.attrs.node ? inside(node.attrs.node) : [leafOf(node) ?? node.attrs.id];
   const kept = new Set<NodeId>();
-  other.descendants((node) => void (isControl(node) && kept.add(node.attrs.id)));
+  other.descendants((node) => names(node).forEach((name) => kept.add(name)));
   const found: Located[] = [];
-  doc.descendants((node, pos) => void (isControl(node) && !kept.has(node.attrs.id) && found.push({ node, pos })));
+  doc.descendants((node, pos) => {
+    if (!isControl(node) || kept.has(node.attrs.id)) return;
+    let stayed = false;
+    node.descendants((child) => void (stayed ||= names(child).some((name) => kept.has(name))));
+    if (stayed) found.push({ node, pos });
+  });
   return found;
 }
 
@@ -740,15 +749,16 @@ function unwrap(tr: Transaction, controls: Located[], start = 0): Transaction {
  * Makes the blocks of `tr.doc` from `start` to `end` those of `want`. Returns
  * where the change ends, if anything but a control or a label changed.
  *
- * An edit can remove a one-time control, and undo brings it back. Only the
- * control comes and goes, so its contents are compared without it, and a caret
- * in them keeps its place.
+ * An edit can remove a one-time control and leave its contents, and undo brings
+ * it back around them. Those contents are compared without the control, so a
+ * caret in them keeps its place. A control that comes or goes with all its
+ * contents is compared whole, so its text is not matched with the text beside it.
  */
-function update(tr: Transaction, start: number, end: number, want: PMNode): number | undefined {
+export function update(tr: Transaction, start: number, end: number, want: PMNode): number | undefined {
   const blocksTo = (to: number) => schema.nodes.doc.create(null, tr.doc.slice(start, to).content);
   const old = blocksTo(end);
-  const gone = controlsOnlyIn(old, want);
-  const back = controlsOnlyIn(want, old);
+  const gone = unwrappedIn(old, want);
+  const back = unwrappedIn(want, old);
   unwrap(tr, gone, start);
   const bare = back.length ? unwrap(EditorState.create({ doc: want }).tr, back).doc : want;
   const steps = tr.steps.length;

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
-import { changedRange, clipboardContent, copiedText, erasesHidden, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, textChange } from "./editor.ts";
+import { changedRange, clipboardContent, copiedText, erasesHidden, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, textChange, update } from "./editor.ts";
 import { buildDoc, schema } from "./model.ts";
 import type { InspectNode, NodeId, Point } from "./types.ts";
 
@@ -37,6 +37,24 @@ test("a replacement after an emoji uses character offsets in the engine", () => 
   assert.deepEqual(textChange(view("😀ab"), view("😀Xb"), 4), {
     from: { node: "n3", offset: 1 }, to: { node: "n3", offset: 2 }, at: [3, 4], text: "X",
   });
+});
+
+test("a control that returns with its contents is one change, ending after it", () => {
+  const text = (id: NodeId, value: string) => schema.text(value, [schema.marks.leaf.create({ id })]);
+  const control = (id: NodeId, value: string) => schema.node("inline_control", { id }, [text(`${id}t`, value)]);
+  const line = (...content: PMNode[]) => schema.node("doc", null, [schema.node("paragraph", { id: "n1", info: {} }, content)]);
+  const change = (from: PMNode, to: PMNode) => {
+    const { tr } = EditorState.create({ doc: from });
+    const end = update(tr, 0, from.content.size, to);
+    assert.ok(tr.doc.eq(to));
+    return { end, steps: tr.steps.length };
+  };
+  const [before, after] = [text("n2", "By "), text("n9", "Jones")];
+  assert.deepEqual(change(line(before, after), line(before, control("n3", "John "), after)), { end: 11, steps: 1 });
+  assert.deepEqual(change(line(before, control("n3", "John "), after), line(before, after)), { end: 4, steps: 1 });
+  // Only the control returned, so there is no change for the caret to go to.
+  assert.equal(change(line(before, text("n3t", "John "), after), line(before, control("n3", "John "), after)).end, undefined);
+  assert.equal(change(line(before, text("n3t", "Jxohn "), after), line(before, control("n3", "John "), after)).end, 6);
 });
 
 test("a held selection keeps both its ends as the engine names them, or nothing if one cannot be kept", () => {
