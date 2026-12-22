@@ -2480,16 +2480,16 @@ fn typing_in_a_removed_one_time_control_rebuilds_only_its_paragraph() {
     let mut a = Replica::seed(1, &bytes).unwrap();
     type_in(&mut a, "Name", "Ada");
     a.take_redraw().unwrap();
-    for _ in 0..2 {
+    for (value, middle) in [("Ada", "x"), ("Axa", "y")] {
         let doc = a.view().unwrap();
-        let node = text_node(doc, "da");
-        let at = Point::Text {
-            node,
-            offset: doc.text(node).unwrap().find("da").unwrap(),
-        };
-        a.apply(&Command::InsertText {
-            at,
-            text: "x".into(),
+        let node = text_node(doc, value);
+        let start = doc.text(node).unwrap().find(value).unwrap();
+        let point = |offset| Point::Text { node, offset };
+        a.apply(&Command::ReplaceRange {
+            from: point(start + 1),
+            to: point(start + 2),
+            text: middle.into(),
+            track: None,
         })
         .unwrap();
         let redraw = a.take_redraw().unwrap();
