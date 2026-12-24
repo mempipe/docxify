@@ -3375,3 +3375,40 @@ fn a_filled_control_keeps_the_namespaces_of_the_paragraph_it_came_from() {
         text_node(&doc, "Large");
     }
 }
+
+#[test]
+fn a_line_break_or_a_picture_put_in_a_one_time_control_removes_it() {
+    let block = one_time_around("<w:p><w:r><w:t>Ada</w:t></w:r></w:p>");
+    let inline = r#"<w:p><w:r><w:t>Name </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Rich"/><w:id w:val="6"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    let png = entries(&generated("image"))
+        .into_iter()
+        .find(|(name, _)| name == "word/media/image1.png")
+        .unwrap()
+        .1;
+    for body in [block.as_str(), inline] {
+        for (picture, to) in [(false, None), (false, Some(2)), (true, None)] {
+            let (bytes, mut a, mut b) = pair(body);
+            let node = text_node(a.view().unwrap(), "Ada");
+            let (point, to) = (at(node, 1), to.map(|end| at(node, end)));
+            if picture {
+                let command = Command::InsertPicture {
+                    at: point,
+                    to,
+                    media: a.media_name(&png).unwrap(),
+                    width_emu: 914400,
+                    height_emu: 457200,
+                    description: None,
+                    id: None,
+                };
+                a.apply_all_with_media(&[command], &[&png]).unwrap();
+            } else {
+                a.apply(&Command::InsertBreak { at: point, to }).unwrap();
+            }
+            let xml = agreed(&mut a, &mut b);
+            assert!(!xml.contains("<w:sdt>"), "{xml}");
+            a.undo().unwrap();
+            agreed(&mut a, &mut b);
+            assert!(a.export().unwrap() == bytes);
+        }
+    }
+}

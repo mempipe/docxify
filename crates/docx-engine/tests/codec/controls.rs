@@ -976,6 +976,8 @@ fn a_paragraph_split_from_a_removed_plain_text_control_keeps_its_format() {
     };
     edit(&mut doc, Command::SplitParagraph { at });
     let xml = part(&doc.export().unwrap(), DOCUMENT);
+    let marks = xml.matches("<w:pPr><w:rPr><w:b/>").count();
+    assert_eq!(marks, 2, "{xml}");
     assert!(
         run_with(&xml, "X1 ").contains("<w:b/>"),
         "{}",
