@@ -11,7 +11,7 @@
 
 Each new test failed before the change it covers, or with the line it guards taken out.
 
-- `cargo test --release -p docx-engine -p docx-engine-yrs` passed 598 tests, 45 of them new. The new ones are in `crates/docx-engine/tests/codec/controls.rs` and `crates/docx-engine-yrs/tests/controls.rs`. They cover:
+- `cargo test --release -p docx-engine -p docx-engine-yrs` passed 599 tests, 46 of them new. The new ones are in `crates/docx-engine/tests/codec/controls.rs` and `crates/docx-engine-yrs/tests/controls.rs`. They cover:
   - the edits that remove a control ([D1](spec.md)), in inline, block and cell controls, nested ones included, and formatting or removing a bookmark, which keep it. A style, a list, a link and a comment have no test: those commands never record a removal;
   - the controls that stay ([D2](spec.md)), and a control whose `w:temporary` is off, also with spaces around the value;
   - undo, redo, clearing, and edits from two replicas, compared with a fresh export after each sync ([D3](spec.md));
@@ -41,7 +41,7 @@ Others:
 
 - "Update fields now" skips a field whose result is already right, so a one-time control around it stays. Word removed it.
 - Check box and drop-down list fills were not checked in Word ([D1](spec.md)).
-- After a sync, if the first person undoes the edit that removed the control, it comes back around text the second person typed since ([D3](spec.md)).
+- An edit made while the control is not shown does not keep it removed ([D3](spec.md)). So undoing the edit that removed it brings it back around text someone else typed since. If a link was all that kept it removed, taking the link back does the same. The next edit in its text removes it.
 - Joins can delete the paragraph marks that hold a plain-text control's format ([D4](spec.md)).
   - If someone takes the format back, and the file's own paragraph is then joined away, a paragraph split from it shows the format again.
   - Undoing a split after others joined the paragraphs can lose the format. If no mark is left, bold, italic and underline given to the restored control do nothing until the file is reopened.

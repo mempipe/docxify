@@ -72,13 +72,13 @@ A control whose `w:lock` is `sdtLocked` or `sdtContentLocked` stays, and the eng
 
 ### D3 — The removal is part of the edit
 
-Proposed: awaiting operator approval. New since the approval: the shared format, and that each person's removal counts only for edits made before they sync.
+Proposed: awaiting operator approval. New since the approval: the shared format, and that an edit counts only while the control is shown.
 
 The edit that changes the contents also records the removal, in the same step. So:
 
 - Undo of that edit brings the control back with its earlier contents.
 - Clearing the contents afterwards does not. The clause's note says such a control "should not return once replaced with content".
-- Replicas share the removal. Two people who each change the contents before they sync each record one, so the control stays removed until both edits are undone. After a sync, an edit in the text left behind is an ordinary edit and records none.
+- Replicas share the removal. Two people who each change the contents before they sync each record one, so the control stays removed until both edits are undone. While the control is not shown, an edit in its former text is an ordinary edit and records none.
 - The shared format becomes `docx-engine.yrs/21`, for the reason in [00010 D3](../00010-edits-beside-hidden-text/spec.md): a `/20` replica would still show a removed block or cell control.
 
 The alternative was to work the removal out on each read, from whether the contents differ from the file. Clearing the contents would then bring the control back, against the note.
