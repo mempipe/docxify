@@ -2057,8 +2057,11 @@ impl Working {
             }
         }
         if !changes {
-            return Ok(around);
+            return Ok(HashSet::new());
         }
+        // One that is not shown is not around its former content.
+        let shown = &self.built()?.places.controls;
+        around.retain(|id| shown.contains_key(id));
         if let Some((paragraph, _)) = self.built()?.point_at(range.start) {
             around.extend(self.one_time_around(paragraph)?);
         }

@@ -3263,3 +3263,34 @@ fn a_returned_control_holds_one_paragraph_when_its_first_mark_is_gone() {
         assert_eq!(control.matches("<w:p>").count(), 1, "{control}");
     }
 }
+
+#[test]
+fn a_control_a_link_hides_returns_after_an_edit_in_its_text() {
+    let inline = r#"<w:p><w:r><w:t>Name </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    for body in [inline, ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "x");
+        agreed(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "Adax");
+        b.apply(&Command::SetLink {
+            from: at(node, 0),
+            to: at(node, 1),
+            target: Some("https://example.org".into()),
+        })
+        .unwrap();
+        agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        let node = text_node(a.view().unwrap(), "da");
+        a.apply(&Command::ReplaceRange {
+            from: at(node, 0),
+            to: at(node, 1),
+            text: "D".into(),
+            track: None,
+        })
+        .unwrap();
+        assert!(!agreed(&mut a, &mut b).contains("<w:sdt>"));
+        b.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(xml.contains("<w:sdt>"), "{xml}");
+    }
+}
