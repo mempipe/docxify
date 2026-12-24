@@ -3412,3 +3412,28 @@ fn a_line_break_or_a_picture_put_in_a_one_time_control_removes_it() {
         }
     }
 }
+
+#[test]
+fn nested_controls_leave_their_namespaces_in_one_order() {
+    const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    let inner = format!(
+        r#"<w:sdt xmlns:q="{W}"><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><q:p><aa:r><q:t>Ada</q:t></aa:r></q:p></w:sdtContent></w:sdt>"#
+    );
+    let body =
+        one_time_around(&inner).replacen("<w:sdt>", &format!(r#"<w:sdt xmlns:aa="{W}">"#), 1);
+    // The order was random, so one pass can miss it.
+    for _ in 0..20 {
+        let (_, mut a, mut b) = pair(&body);
+        type_in(&mut a, "Plain", "x");
+        agreed(&mut a, &mut b);
+        let node = text_node(a.view().unwrap(), "Adax");
+        let text = "y".into();
+        a.apply(&Command::InsertText {
+            at: at(node, 4),
+            text,
+        })
+        .unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == b.export().unwrap());
+    }
+}

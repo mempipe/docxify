@@ -38,7 +38,7 @@ mod inlines;
 #[path = "editing_tables.rs"]
 mod tables;
 use crate::{Change, Fill, ListKind, NumRef, Track};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::{check_text, Command, Document, Format, NodeId, NodeKind, Point, Support, TextRange};
@@ -748,7 +748,7 @@ fn mark_before(units: &Reading, at: usize) -> Option<&Unit> {
 }
 
 /// Every control a removal fact names.
-fn removal_facts(state: &State) -> Result<HashSet<NodeId>, SessionError> {
+fn removal_facts(state: &State) -> Result<BTreeSet<NodeId>, SessionError> {
     (state.facts().range(REMOVED_CONTROL.to_string()..))
         .map_while(|(key, _)| key.strip_prefix(REMOVED_CONTROL))
         .map(|key| node(key.split('/').next().unwrap_or_default()))
@@ -764,8 +764,8 @@ fn removed_controls(
     base: &Document,
     units: &Reading,
     mut around: Option<NodeId>,
-    mut removed: HashSet<NodeId>,
-) -> Result<HashSet<NodeId>, SessionError> {
+    mut removed: BTreeSet<NodeId>,
+) -> Result<BTreeSet<NodeId>, SessionError> {
     for unit in units.range(..) {
         if let Content::Item { kind, name } = &unit.content {
             if kind == SCOPE {
@@ -807,7 +807,7 @@ fn group(
     base: &Document,
     units: &Reading,
     mut around: Option<NodeId>,
-    removed: &HashSet<NodeId>,
+    removed: &BTreeSet<NodeId>,
 ) -> Result<Vec<Located>, SessionError> {
     let mut inline_controls = Vec::new();
     let mut control = None;
@@ -1428,7 +1428,10 @@ fn apply_document_facts(document: &mut Document, store: &State) -> Result<(), Se
 ///
 /// Its text keeps its own region, so a join across its former edge is still
 /// refused, and a form's fill stays read-only, until the file is reopened.
-fn unwrap_controls(document: &mut Document, removed: &HashSet<NodeId>) {
+///
+/// The order decides that of the namespaces the content takes, which every
+/// replica must export alike.
+fn unwrap_controls(document: &mut Document, removed: &BTreeSet<NodeId>) {
     for &id in removed {
         if document.node(id).is_some_and(|n| n.parent.is_some()) {
             document.unwrap(id);
