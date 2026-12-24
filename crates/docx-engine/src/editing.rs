@@ -704,13 +704,6 @@ fn inline_of(unit: &Unit) -> Result<Option<Inline>, SessionError> {
     }
 }
 
-impl Paragraph {
-    /// Whether it is empty but for paragraph marks a restored control hides.
-    fn shows_no_text(&self) -> bool {
-        (self.text.iter()).all(|i| matches!(i, Inline::HiddenBoundary { owner: None }))
-    }
-}
-
 struct Located {
     inline_controls: Vec<(NodeId, Format)>,
     /// The block or cell control around the paragraph was removed.
@@ -778,17 +771,20 @@ fn removed_controls(
                 Content::Char(_) => true,
                 Content::Item { kind, .. } => kind == INLINE || object,
             };
-        if !object && !linked {
+        let split = matches!(mark_of(unit)?, Some(Mark::Made { .. }));
+        if !object && !linked && !split {
             continue;
         }
         let block = around.filter(|&id| is_one_time(base, id));
-        let Some(id) = unit.one(CONTROL_OWNER).map(node).transpose()?.or(block) else {
+        let owner = unit.one(CONTROL_OWNER).filter(|_| !split);
+        let Some(id) = owner.map(node).transpose()?.or(block) else {
             continue;
         };
         let Some(multi_line) = base.node(id).and_then(|n| n.kind.plain_text_multiline()) else {
             continue;
         };
         if linked
+            || split
             || matches!(inline_of(unit)?, Some(Inline::Object {object, ..})
             if object.kind.refusal_in_plain_text(multi_line).is_some())
         {
@@ -855,15 +851,9 @@ fn group(
                 _ => None,
             };
             // A split made while the control was removed can survive undo of
-            // the removal. The restored control keeps its text together: an
-            // inline one in its paragraph, a block or cell one in the first
-            // paragraph left. Removing it again reveals the paragraph at its
-            // original position.
-            let held = matches!(mark, Mark::Made { .. })
-                && !in_removed
-                && around.is_some_and(|id| one_time_plain_text(base, id))
-                && current.is_some();
-            if identity.is_some_and(|id| !seen.insert(id)) || control.is_some() || held {
+            // the removal. The restored inline control keeps its text together.
+            // Removing it again reveals the paragraph at its original position.
+            if identity.is_some_and(|id| !seen.insert(id)) || control.is_some() {
                 current
                     .get_or_insert_with(lost)
                     .text
@@ -1525,7 +1515,7 @@ fn write_paragraph(
         .map_err(unbuilt)?;
     // A placeholder takes no units: its nodes are where its paragraph's
     // text starts, so a caret beside one is in that paragraph.
-    if located.paragraph.shows_no_text() {
+    if located.paragraph.text.is_empty() {
         for id in target.document.descendants(node) {
             if target.document.n(id).support.is_placeholder_content() {
                 target.places.items.insert(id, (located.first, 0));

@@ -2607,70 +2607,50 @@ fn undo_keeps_a_one_time_plain_text_control_removed_around_what_it_cannot_hold()
 }
 
 #[test]
-fn undo_brings_a_one_time_plain_text_control_back_around_one_paragraph() {
+fn undo_keeps_a_one_time_control_removed_around_a_paragraph_someone_added() {
+    let prompt = ONE_TIME_BLOCK.replace("<w:temporary/>", "<w:temporary/><w:showingPlcHdr/>");
     for (body, join) in [
         (ONE_TIME_BLOCK, false),
         (ONE_TIME_BLOCK, true),
         (ONE_TIME_CELL, false),
         (ONE_TIME_CELL, true),
+        (&prompt, false),
     ] {
-        let centered = r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>Ada"#;
-        let body = body.replace("<w:p><w:r><w:t>Ada", centered);
-        let (_, mut a, mut b) = pair(&body);
-        type_in(&mut a, "Plain", "x");
+        let (bytes, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "xy");
         sync(&mut a, &mut b);
-        let node = text_node(b.view().unwrap(), "Ada");
+        let node = text_node(b.view().unwrap(), "xy");
+        let paragraph = paragraph_around(b.view().unwrap(), node);
         b.apply(&Command::SplitParagraph { at: at(node, 1) })
             .unwrap();
         if join {
             // Joining an emptied paragraph takes away the file's own mark, so
             // the paragraph Enter made is the only one left.
-            let doc = b.view().unwrap();
-            let node = text_node(doc, "A");
-            let paragraph = doc.node(doc.node(node).unwrap().parent.unwrap()).unwrap();
-            let paragraph = paragraph.parent.unwrap();
-            b.apply(&Command::ReplaceText {
-                node,
-                range: None,
-                text: String::new(),
+            let from = Point::Start { start: paragraph };
+            let to = Point::End { end: paragraph };
+            let (text, track) = (String::new(), None);
+            b.apply(&Command::ReplaceRange {
+                from,
+                to,
+                text,
+                track,
             })
             .unwrap();
             b.apply(&Command::MergeParagraphs { paragraph }).unwrap();
         }
         let split = agreed(&mut a, &mut b);
-        assert!(!split.contains("<w:sdt>"), "{split}");
         a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt>"), "{xml}");
+        assert_eq!(
+            xml.matches("</w:p>").count(),
+            split.matches("</w:p>").count(),
+            "{xml}"
+        );
+        while b.undo().unwrap() {}
         agreed(&mut a, &mut b);
-        let sdt = exported_control(&a.export().unwrap());
-        assert_eq!(sdt.matches("</w:p>").count(), 1, "{sdt}");
-        assert!(sdt.contains(r#"<w:jc w:val="center"/>"#), "{sdt}");
-        let text: String = runs(&sdt).into_iter().map(|(text, _)| text).collect();
-        assert_eq!(text, if join { "da" } else { "Ada" }, "{sdt}");
-        a.redo().unwrap();
-        assert_eq!(agreed(&mut a, &mut b), split);
+        assert!(a.export().unwrap() == bytes);
     }
-}
-
-#[test]
-fn undo_brings_a_one_time_prompt_back_after_another_replica_split_the_typing() {
-    let body = ONE_TIME_BLOCK
-        .replace("<w:temporary/>", "<w:temporary/><w:showingPlcHdr/>")
-        .replace("Ada", "Click here");
-    let (_, mut a, mut b) = pair(&body);
-    type_in(&mut a, "Plain", "xy");
-    sync(&mut a, &mut b);
-    let node = text_node(b.view().unwrap(), "xy");
-    b.apply(&Command::SplitParagraph { at: at(node, 1) })
-        .unwrap();
-    sync(&mut a, &mut b);
-    a.undo().unwrap();
-    agreed(&mut a, &mut b);
-    let sdt = exported_control(&a.export().unwrap());
-    assert_eq!(sdt.matches("</w:p>").count(), 1, "{sdt}");
-    assert!(
-        sdt.contains("Click here") && sdt.contains("showingPlcHdr"),
-        "{sdt}"
-    );
 }
 
 #[test]
@@ -3221,7 +3201,7 @@ fn updating_a_field_removes_the_one_time_control_around_its_result() {
 }
 
 #[test]
-fn a_returned_control_holds_one_paragraph_when_its_first_mark_is_gone() {
+fn a_paragraph_made_once_the_first_mark_is_gone_is_like_its_own_region() {
     let first = r#"<w:sdt><w:sdtPr><w:alias w:val="First"/><w:id w:val="4"/><w:text/></w:sdtPr><w:sdtContent><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>First</w:t></w:r></w:p></w:sdtContent></w:sdt>"#;
     let block = &ONE_TIME_BLOCK[ONE_TIME_BLOCK.find("<w:sdt>").unwrap()..];
     for body in [block, ONE_TIME_CELL] {
@@ -3253,10 +3233,6 @@ fn a_returned_control_holds_one_paragraph_when_its_first_mark_is_gone() {
         let xml = agreed(&mut a, &mut b);
         assert_eq!(bold_text(&xml), "First", "{xml}");
         assert_eq!(xml.matches("<w:jc").count(), 1, "{xml}");
-        a.undo().unwrap();
-        let xml = agreed(&mut a, &mut b);
-        let control = &xml[xml.rfind("<w:sdt>").unwrap()..xml.rfind("</w:sdt>").unwrap()];
-        assert_eq!(control.matches("<w:p>").count(), 1, "{control}");
     }
 }
 

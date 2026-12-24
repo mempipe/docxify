@@ -131,9 +131,8 @@ impl<'a> InlineWriter<'a> {
     }
 
     fn unchanged(&self, p: &Paragraph) -> bool {
-        let text: &[Inline] = if p.shows_no_text() { &[] } else { &p.text };
         matches!(p.mark, Mark::Base(id) if self.seeded.get(&id).is_some_and(|runs|
-            runs.iter().flat_map(|r| &r.text).eq(text)))
+            runs.iter().flat_map(|r| &r.text).eq(&p.text)))
             && !self.has_repeat(&p.text)
     }
 
