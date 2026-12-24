@@ -14,8 +14,6 @@ A script placed the selection with Word's scripting interface and typed, deleted
 
 ### D1 — Any change to the contents removes the innermost control around it
 
-Proposed: awaiting operator approval. New since the approval: only the innermost control counts.
-
 > Which edits count as changing the contents: typing and deleting, a fill of a check box, list or date, and formatting the value?
 
 ECMA-376 says the control goes "when the its contents are modified", and does not limit how. So these remove it:

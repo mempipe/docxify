@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # One-time controls stay after they are edited

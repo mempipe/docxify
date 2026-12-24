@@ -20,7 +20,7 @@ Each new test failed before the change it covers, or with the line it guards tak
 - The whole browser suite passed in Chrome: 33 features, 3,103 checks. `node apps/demo/scripts/check-browser.mjs one_time` is the new one. It checks the caret after typing, joining, splitting, tracked deletion and undo, in nested controls and in a second tab.
 - A temporary test, not committed, ran random sequences of 16 edits, undos, redos and syncs on two replicas. They typed, split, joined, linked, formatted, made lists, tracked deletions, and changed tables and fields, in and around one-time controls: inline, block, cell, nested, side by side, around parts of a field, and in merged cells.
   - After every step the shown document matched a fresh export, except where a namespace is declared, listed below. No plain-text control held content or mixed formatting it cannot. After every sync the replicas agreed and the export opened.
-  - The final engine ran 13,800 sequences, and 7,500 more where each control's tags declare a namespace its content uses. All passed but a few, which stop on a crash `main` also has: insert a row or column, press Enter in an empty new cell, join the paragraphs, then undo.
+  - The final engine ran 10,800 sequences, and 7,500 more where each control's tags declare a namespace its content uses. All passed but a few, which stop on a crash `main` also has: insert a row or column, press Enter in an empty new cell, join the paragraphs, then undo.
 - A second temporary test made the same edits in two tables that differ only in `w:temporary`: 3,000 sequences of typing, inserting and removing rows, undo and redo, in tables with merged cells in and beside cell controls. The cells were the same after every edit. The tables differed only where a control still in place refused a row copy.
 - A third temporary test ran the same 9,800 sequences on `main` and on this branch, with ordinary controls only. The exports were the same in all but eight. In those, two people had joined the same paragraphs at once. `main` then gave the text the format of the control before it, and in four of them showed a document that differed from its export. This branch did neither.
 - Typing in the first paragraph of a 4,000-paragraph document took 730 µs per keystroke, against 706 µs on `main`: the best of five runs of 300 keystrokes through the replica, in a native release build. The browser build was not measured.
@@ -30,6 +30,8 @@ Each new test failed before the change it covers, or with the line it guards tak
 - Word 16.115.3 for Mac opened two engine exports and saved them as PDF. `verify33--typed.docx` filled both controls of `control-one-time.docx` with text, which the engine applies as typing. `verify33--forms.docx` filled a check box, a drop-down list, a combo box, a date and a block text control, and typed in an inline rich-text control, all one-time. Word showed each value where the control was, and the typed name in the bold of the control's `w:sdtPr/w:rPr`. The inputs and PDFs are under `target/word-compare/verify33--*`.
 
 ## Limits
+
+The follow-ups are in #106.
 
 Until the file is reopened, a removed control still shapes a few things:
 
