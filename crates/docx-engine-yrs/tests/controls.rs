@@ -3482,3 +3482,28 @@ fn an_edit_changes_only_the_innermost_control_around_it() {
         assert!(a.export().unwrap() == bytes);
     }
 }
+
+#[test]
+fn a_table_edit_that_names_a_missing_node_is_refused() {
+    let (bytes, mut a, _) = pair(ONE_TIME_CELL);
+    let missing: NodeId = "n9999".parse().unwrap();
+    for command in [
+        Command::InsertRow {
+            row: missing,
+            below: true,
+            like: None,
+        },
+        Command::InsertColumn {
+            table: missing,
+            index: 0,
+            like: 0,
+        },
+        Command::RemoveColumn {
+            table: missing,
+            index: 0,
+        },
+    ] {
+        assert!(a.apply(&command).is_err());
+        assert!(a.export().unwrap() == bytes);
+    }
+}

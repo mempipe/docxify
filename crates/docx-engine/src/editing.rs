@@ -2035,7 +2035,10 @@ fn is_one_time(doc: &Document, id: NodeId) -> bool {
 fn one_time_around(doc: &Document, node: NodeId) -> Option<NodeId> {
     let parent = |&id: &NodeId| doc.node(id).and_then(|n| n.parent);
     std::iter::successors(Some(node), parent)
-        .find(|&id| matches!(doc.n(id).kind, NodeKind::ContentControl { .. }))
+        .find(|&id| {
+            doc.node(id)
+                .is_some_and(|n| matches!(n.kind, NodeKind::ContentControl { .. }))
+        })
         .filter(|&id| is_one_time(doc, id))
 }
 
