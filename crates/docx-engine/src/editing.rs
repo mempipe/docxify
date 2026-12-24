@@ -2061,7 +2061,8 @@ impl Working {
         if !changes {
             return Ok(HashSet::new());
         }
-        // One that is not shown is not around its former content.
+        // One that is not shown is not around its former content. A record for
+        // it would only make every later keystroke rebuild the whole document.
         let shown = &self.built()?.places.controls;
         around.retain(|id| shown.contains_key(id));
         if let Some((paragraph, _)) = self.built()?.point_at(range.start) {
@@ -2089,11 +2090,6 @@ impl Working {
     }
 
     fn remove_control(&mut self, id: NodeId) -> Result<(), SessionError> {
-        // Its content is ordinary text from then on. Another record would
-        // only make every later keystroke rebuild the whole document.
-        if control_removed(&self.positions.state, id) {
-            return Ok(());
-        }
         let (client, clock) = self.positions.next_identity();
         self.positions.state.set_fact(
             format!("{REMOVED_CONTROL}{id}/{client}.{clock}"),
