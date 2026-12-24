@@ -2,7 +2,7 @@
 
 - [x] Check in Word which edits remove a one-time control, and in which controls ([D1](spec.md), [D2](spec.md)).
 - [x] Read `w:temporary` at import, unless the control must stay ([D2](spec.md)). Report it in the inspection: the editor needs it to tell a control that can leave its contents behind from one that comes and goes with them.
-- [x] Record the removal in the edit that changes the contents, and give a removed block, cell or form control's place to its content when the document is built ([D1](spec.md), [D3](spec.md)).
+- [x] Record the removal in the edit that changes the contents. When the document is built, give a removed block, cell or form control's place to its content, which takes the namespaces the control's tags declared ([D1](spec.md), [D3](spec.md)).
 - [x] Keep a plain-text control's format on its content, and bring the control back only around content it can hold ([D4](spec.md)).
 - [x] Keep the editor's caret in place when the control goes and when it returns.
 - [x] Check that replicas converge, and that Word opens the export.
@@ -11,14 +11,16 @@
 
 Each new test failed before the change it covers, or with the line it guards taken out.
 
-- `cargo test --release -p docx-engine -p docx-engine-yrs` passed 595 tests, 42 of them new. The new ones are in `crates/docx-engine/tests/codec/controls.rs` and `crates/docx-engine-yrs/tests/controls.rs`. They cover:
+- `cargo test --release -p docx-engine -p docx-engine-yrs` passed 598 tests, 45 of them new. The new ones are in `crates/docx-engine/tests/codec/controls.rs` and `crates/docx-engine-yrs/tests/controls.rs`. They cover:
   - the edits that remove a control ([D1](spec.md)), in inline, block and cell controls, nested ones included, and formatting or removing a bookmark, which keep it. A style, a list, a link and a comment have no test: those commands never record a removal;
   - the controls that stay ([D2](spec.md)), and a control whose `w:temporary` is off, also with spaces around the value;
   - undo, redo, clearing, and edits from two replicas, compared with a fresh export after each sync ([D3](spec.md));
   - what a removed plain-text control's text keeps, and what undo hides or refuses to wrap ([D4](spec.md)).
 - `moon check --all` passed 23 tasks with Rust 1.100.0 from rustup.
 - The whole browser suite passed in Chrome: 33 features, 3,103 checks. `node apps/demo/scripts/check-browser.mjs one_time` is the new one. It checks the caret after typing, joining, splitting, tracked deletion and undo, in nested controls and in a second tab.
-- A temporary test, not committed, ran 54,000 random sequences of 16 edits, undos, redos and syncs on two replicas. They typed, split, joined, linked, formatted, tracked deletions, and changed tables and fields, in and around inline, block, cell and nested one-time controls. The shown document matched a fresh export after every step, the replicas agreed after every sync, and no plain-text control held content or mixed formatting it cannot. The same test failed on the code before these fixes. After later engine changes it ran 45,000 more without a failure. Neither run had controls nested in a line around a field, or merged cells, so both missed two faults there. The final engine ran 21,000 with those layouts, two controls side by side, a field split between two controls, and two people joining the same paragraphs at once. All passed but two, which stop on a crash `main` also has: insert a row, press Enter in an empty new cell, join the paragraphs, then undo.
+- A temporary test, not committed, ran random sequences of 16 edits, undos, redos and syncs on two replicas. They typed, split, joined, linked, formatted, tracked deletions, and changed tables and fields, in and around one-time controls: inline, block, cell, nested, side by side, around parts of a field, and in merged cells.
+  - After every step the shown document matched a fresh export, and no plain-text control held content or mixed formatting it cannot. After every sync the replicas agreed and the export opened.
+  - The final engine passed 3,000 sequences, and 5,000 more where the control's tags declare a namespace its content uses. Earlier versions of these fixes passed about 120,000, except two that stop on a crash `main` also has: insert a row, press Enter in an empty new cell, join the paragraphs, then undo.
 - A second temporary test made the same edits in two tables that differ only in `w:temporary`: 3,000 sequences of typing, inserting and removing rows, undo and redo, in tables with merged cells in and beside cell controls. The cells were the same after every edit. The tables differed only where a control still in place refused a row copy.
 - A third temporary test ran the same 9,800 sequences on `main` and on this branch, with ordinary controls only. The exports were the same in all but eight. In those, two people had joined the same paragraphs at once. `main` then gave the text the format of the control before it, and in four of them showed a document that differed from its export. This branch did neither.
 - Typing in the first paragraph of a 4,000-paragraph document took 730 µs per keystroke, against 706 µs on `main`: the best of five runs of 300 keystrokes through the replica, in a native release build. The browser build was not measured.
