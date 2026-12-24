@@ -12,8 +12,6 @@ A script placed the selection with Word's scripting interface and typed, deleted
 
 ### D1 — Any change to the contents removes the control
 
-Proposed: awaiting operator approval. New since the approval: table and field changes, writing the value already there, and following the clause in the two deletions where Word keeps the control.
-
 > Which edits count as changing the contents: typing and deleting, a fill of a check box, list or date, and formatting the value?
 
 ECMA-376 says the control goes "when the its contents are modified", and does not limit how. So these remove it:
@@ -72,8 +70,6 @@ A control whose `w:lock` is `sdtLocked` or `sdtContentLocked` stays, and the eng
 
 ### D3 — The removal is part of the edit
 
-Proposed: awaiting operator approval. New since the approval: the shared format, and that an edit counts only while the control is shown.
-
 The edit that changes the contents also records the removal, in the same step. So:
 
 - Undo of that edit brings the control back with its earlier contents.
@@ -85,7 +81,9 @@ The alternative was to work the removal out on each read, from whether the conte
 
 ### D4 — A removed plain-text control follows 00006 D3, and its text keeps its format
 
-A one-time block or cell control behaves as [00006 D3](../00006-text-content-controls/spec.md) already decides for an inline one. Undo keeps it removed around a link, a picture or a refused line break that a session added. A paragraph added meanwhile is hidden while the control is back. The engine works this out on each build and records nothing more.
+A one-time block or cell control behaves as [00006 D3](../00006-text-content-controls/spec.md) already decides for an inline one. Undo keeps it removed around a link, a picture or a refused line break that a session added. The engine works this out on each build and records nothing more.
+
+A paragraph added meanwhile keeps it removed too, until that paragraph is taken back. This differs from an inline control, which returns and hides the break. Hiding it would drop a break its author never undid.
 
 The text a removed plain-text control leaves keeps the control's bold, italic and underline. Formatting given to a character afterwards wins.
 
