@@ -2038,12 +2038,8 @@ fn is_one_time(doc: &Document, id: NodeId) -> bool {
 /// itself or the nearest around it. As in Word, an edit in a control inside
 /// another does not change the outer one.
 fn one_time_around(doc: &Document, node: NodeId) -> Option<NodeId> {
-    let parent = |&id: &NodeId| doc.node(id).and_then(|n| n.parent);
-    std::iter::successors(Some(node), parent)
-        .find(|&id| {
-            doc.node(id)
-                .is_some_and(|n| matches!(n.kind, NodeKind::ContentControl { .. }))
-        })
+    doc.node(node)?;
+    doc.ancestor(node, |k| matches!(k, NodeKind::ContentControl { .. }))
         .filter(|&id| is_one_time(doc, id))
 }
 
