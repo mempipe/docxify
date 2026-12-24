@@ -2043,14 +2043,15 @@ fn one_time_around(doc: &Document, node: NodeId) -> Option<NodeId> {
 }
 
 impl Working {
-    /// The one-time controls whose contents change when `range` is deleted and
-    /// something is put at `insert`.
+    /// The one-time controls whose contents change when `range` is deleted,
+    /// with the inline controls in `removed`, and something is put at `insert`.
     fn one_time_at(
         &mut self,
         units: &Reading,
         range: std::ops::Range<usize>,
         tracked: bool,
         insert: Option<usize>,
+        removed: &[NodeId],
     ) -> Result<HashSet<NodeId>, SessionError> {
         // One that is not shown is not around its former content. A record for
         // it would only make every later keystroke rebuild the whole document.
@@ -2059,7 +2060,7 @@ impl Working {
         let inserted = insert.map(|at| view.control_at(at));
         let mut around: HashSet<_> = inserted.into_iter().collect();
         for unit in units.range(range.clone()) {
-            if self.unit_is_content(unit)? && !(tracked && self.outlasts_tracking(unit)?) {
+            if self.unit_is_content(unit, removed)? && !(tracked && self.outlasts_tracking(unit)?) {
                 let owner = unit.one(CONTROL_OWNER).map(node).transpose()?;
                 around.insert(owner.filter(|id| view.places.controls.contains_key(id)));
             }
@@ -2617,7 +2618,7 @@ impl Working {
             len
         };
         let removed = self.check_replacement(command, &units, at, len, track.is_some())?;
-        self.remove_controls(removed)?;
+        self.remove_controls(removed.iter().copied())?;
         // Use the named text/run's properties when there is a target.
         // Otherwise use the adjoining text, or the paragraph in an empty
         // paragraph. A derived paragraph with no template is explicitly bare.
@@ -2644,7 +2645,7 @@ impl Working {
         }
         let insert_at = if track.is_some() { at + len } else { at };
         let insert = (!text.is_empty()).then_some(insert_at);
-        let one_time = self.one_time_at(&units, at..at + len, track.is_some(), insert)?;
+        let one_time = self.one_time_at(&units, at..at + len, track.is_some(), insert, &removed)?;
         let mark_unit = mark_before(&units, insert_at);
         let mark = mark_unit.map(mark_of).transpose()?.flatten();
         let like = mark.and_then(|m| m.like());
@@ -2798,9 +2799,9 @@ impl Working {
 
     /// Whether deleting a unit changes the contents around it. The edge of a
     /// control stays, unless the edit removes the control.
-    fn unit_is_content(&self, unit: &Unit) -> Result<bool, SessionError> {
+    fn unit_is_content(&self, unit: &Unit, removed: &[NodeId]) -> Result<bool, SessionError> {
         Ok(match inline_of(unit)? {
-            Some(Inline::ControlEdge { id, .. }) => control_removed(&self.positions.state, id),
+            Some(Inline::ControlEdge { id, .. }) => removed.contains(&id),
             Some(Inline::Source { node, .. }) => is_content(&self.base.n(node).kind),
             _ => true,
         })
@@ -2819,8 +2820,8 @@ impl Working {
             .or(named);
         let units = self.positions.reading()?;
         let removed = self.check_replacement("insert inline", &units, start, end - start, false)?;
-        self.remove_controls(removed)?;
-        let one_time = self.one_time_at(&units, start..end, false, Some(start))?;
+        self.remove_controls(removed.iter().copied())?;
+        let one_time = self.one_time_at(&units, start..end, false, Some(start), &removed)?;
         self.insert_object_at(start, end - start, named, kind)?;
         self.positions.delete(start + 1, end - start)?;
         self.remove_controls(one_time)
@@ -3355,7 +3356,7 @@ impl Working {
                 }
                 // Either way the named paragraph loses its end, which changes
                 // the contents of the controls around it, and only those.
-                let one_time = self.one_time_at(&units, next..next + 1, false, None)?;
+                let one_time = self.one_time_at(&units, next..next + 1, false, None, &[])?;
                 self.positions.delete(mark, 1)?;
                 self.remove_controls(one_time)?;
             }

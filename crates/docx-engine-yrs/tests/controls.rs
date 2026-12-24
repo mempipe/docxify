@@ -3507,3 +3507,29 @@ fn a_table_edit_that_names_a_missing_node_is_refused() {
         assert!(a.export().unwrap() == bytes);
     }
 }
+
+#[test]
+fn removing_a_bookmark_beside_a_removed_control_keeps_the_one_around_it() {
+    let inner = r#"<w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt>"#;
+    let mark = r#"<w:bookmarkStart w:id="1" w:name="Mark"/><w:bookmarkEnd w:id="1"/>"#;
+    let line = format!("<w:p>{inner}{mark}<w:r><w:t>Tail</w:t></w:r></w:p>");
+    let (_, mut a, mut b) = pair(&one_time_around(&line));
+    type_in(&mut a, "Plain", "x");
+    assert!(!agreed(&mut a, &mut b).contains("Plain"));
+    let (from, to) = {
+        let doc = a.view().unwrap();
+        (at(text_node(doc, "Adax"), 4), at(text_node(doc, "Tail"), 0))
+    };
+    a.apply(&Command::ReplaceRange {
+        from,
+        to,
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(
+        xml.contains("Rich") && !xml.contains("bookmarkStart"),
+        "{xml}"
+    );
+}
