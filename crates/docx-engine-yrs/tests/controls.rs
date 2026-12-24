@@ -2,7 +2,7 @@
 mod common;
 use common::*;
 use docx_engine::{Command, Document, NodeId, NodeKind, Point};
-use docx_engine_yrs::Replica;
+use docx_engine_yrs::{Redraw, Replica};
 
 /// A rich-text control showing its placeholder, between two paragraphs, as
 /// Word writes one: the placeholder's runs take the `PlaceholderText` style,
@@ -2446,5 +2446,1122 @@ fn undo_restores_a_control_only_while_its_contents_fit() {
                 "{restored}"
             );
         }
+    }
+}
+
+#[test]
+fn a_one_time_control_stays_removed_while_either_replicas_typing_stands() {
+    for (body, alias) in [(PLACEHOLDER, "Product"), (INLINE, "Name")] {
+        let tag = format!(r#"<w:alias w:val="{alias}"/>"#);
+        let bytes = with_body(&body.replace(&tag, &format!("{tag}<w:temporary/>")));
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+        type_in(&mut a, alias, "A");
+        type_in(&mut b, alias, "B");
+        sync(&mut a, &mut b);
+        let has_control =
+            |r: &mut Replica| part(&r.export().unwrap(), "word/document.xml").contains("<w:sdt>");
+        assert!(!has_control(&mut a), "{alias}");
+        let mut joined = Replica::join(3, &bytes, &a.save()).unwrap();
+        assert_eq!(joined.export().unwrap(), a.export().unwrap(), "{alias}");
+        a.undo().unwrap();
+        sync(&mut a, &mut b);
+        assert!(!has_control(&mut a), "{alias}: one typing stands");
+        b.undo().unwrap();
+        sync(&mut a, &mut b);
+        assert_eq!(a.export().unwrap(), bytes, "{alias}");
+    }
+}
+
+#[test]
+fn typing_in_a_removed_one_time_control_rebuilds_only_its_paragraph() {
+    let tag = r#"<w:alias w:val="Name"/>"#;
+    let bytes = with_body(&INLINE.replace(tag, &format!("{tag}<w:temporary/>")));
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    type_in(&mut a, "Name", "Ada");
+    a.take_redraw().unwrap();
+    for (value, middle) in [("Ada", "x"), ("Axa", "y")] {
+        let doc = a.view().unwrap();
+        let node = text_node(doc, value);
+        let start = doc.text(node).unwrap().find(value).unwrap();
+        let point = |offset| Point::Text { node, offset };
+        a.apply(&Command::ReplaceRange {
+            from: point(start + 1),
+            to: point(start + 2),
+            text: middle.into(),
+            track: None,
+        })
+        .unwrap();
+        let redraw = a.take_redraw().unwrap();
+        assert!(matches!(redraw, Redraw::Splices(_)), "{redraw:?}");
+    }
+}
+
+/// A one-time plain-text control around a paragraph that reads `Ada`.
+const ONE_TIME_BLOCK: &str = r#"<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Ada</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>After</w:t></w:r></w:p>"#;
+/// The same control around the first cell of a two-by-two table.
+const ONE_TIME_CELL: &str = r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Ada</w:t></w:r></w:p></w:tc></w:sdtContent></w:sdt><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>A2</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>B2</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+
+fn pair(body: &str) -> (Vec<u8>, Replica, Replica) {
+    let bytes = with_body(body);
+    let a = Replica::seed(1, &bytes).unwrap();
+    let b = Replica::join(2, &bytes, &a.save()).unwrap();
+    (bytes, a, b)
+}
+
+/// The document both replicas export, which each also shows.
+fn agreed(a: &mut Replica, b: &mut Replica) -> String {
+    sync(a, b);
+    for replica in [&mut *a, &mut *b] {
+        let shown = replica.view().unwrap().export().unwrap();
+        assert!(
+            shown == replica.export().unwrap(),
+            "cached and fresh exports differ"
+        );
+    }
+    part(&a.export().unwrap(), "word/document.xml")
+}
+
+/// The text of each run, and whether the run states bold.
+fn runs(xml: &str) -> Vec<(String, bool)> {
+    xml.split("<w:r>")
+        .skip(1)
+        .filter_map(|run| {
+            let run = &run[..run.find("</w:r>")?];
+            let text = &run[run.find("<w:t>").or(run.find("<w:t "))?..];
+            let text = &text[text.find('>')? + 1..text.find("</w:t>")?];
+            Some((text.to_string(), run.contains("<w:b/>")))
+        })
+        .collect()
+}
+
+fn bold_text(xml: &str) -> String {
+    (runs(xml).into_iter())
+        .filter_map(|(text, bold)| bold.then_some(text))
+        .collect()
+}
+
+fn first_table(doc: &Document) -> NodeId {
+    doc.stories()
+        .flat_map(|s| doc.descendants(s.id))
+        .find(|id| matches!(doc.node(*id).unwrap().kind, NodeKind::Table(_)))
+        .unwrap()
+}
+
+fn format_all(replica: &mut Replica, text: &str, format: docx_engine::Format) {
+    let node = text_node(replica.view().unwrap(), text);
+    replica
+        .apply(&Command::FormatRange {
+            from: at(node, 0),
+            to: at(node, text.len()),
+            format,
+        })
+        .unwrap();
+}
+
+fn bold() -> docx_engine::Format {
+    docx_engine::Format {
+        bold: Some(true),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn undo_keeps_a_one_time_plain_text_control_removed_around_what_it_cannot_hold() {
+    for (case, body, link) in [
+        ("break in a block", ONE_TIME_BLOCK, false),
+        ("link in a block", ONE_TIME_BLOCK, true),
+        ("break in a cell", ONE_TIME_CELL, false),
+        ("link in a cell", ONE_TIME_CELL, true),
+    ] {
+        let (bytes, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "x");
+        sync(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "Ada");
+        let command = if link {
+            Command::SetLink {
+                from: at(node, 0),
+                to: at(node, 2),
+                target: Some("https://example.org".into()),
+            }
+        } else {
+            Command::InsertBreak {
+                at: at(node, 1),
+                to: None,
+            }
+        };
+        b.apply(&command).unwrap();
+        sync(&mut a, &mut b);
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt>"), "{case}: {xml}");
+        if body == ONE_TIME_CELL {
+            let table = first_table(a.view().unwrap());
+            let refused = a.apply(&Command::RemoveColumn { table, index: 1 });
+            assert!(refused.is_err(), "{case}: the source grid has the control");
+        }
+        b.undo().unwrap();
+        sync(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes, "{case}: not restored");
+    }
+}
+
+#[test]
+fn undo_keeps_a_one_time_control_removed_around_a_second_paragraph() {
+    let prompt = ONE_TIME_BLOCK.replace("<w:temporary/>", "<w:temporary/><w:showingPlcHdr/>");
+    for (body, join) in [
+        (ONE_TIME_BLOCK, false),
+        (ONE_TIME_BLOCK, true),
+        (ONE_TIME_CELL, false),
+        (ONE_TIME_CELL, true),
+        (&prompt, false),
+    ] {
+        let (bytes, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "xy");
+        sync(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "xy");
+        let paragraph = paragraph_around(b.view().unwrap(), node);
+        b.apply(&Command::SplitParagraph { at: at(node, 1) })
+            .unwrap();
+        if join {
+            // The paragraph Enter made is the only one left, so the control
+            // can hold it.
+            let from = Point::Start { start: paragraph };
+            let to = Point::End { end: paragraph };
+            let (text, track) = (String::new(), None);
+            b.apply(&Command::ReplaceRange {
+                from,
+                to,
+                text,
+                track,
+            })
+            .unwrap();
+            b.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+        }
+        let split = agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(xml.contains("<w:sdt>"), join, "{xml}");
+        assert_eq!(
+            xml.matches("</w:p>").count(),
+            split.matches("</w:p>").count(),
+            "{xml}"
+        );
+        while b.undo().unwrap() {}
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes);
+    }
+}
+
+#[test]
+fn a_removed_one_time_control_keeps_a_format_given_to_its_whole_value_meanwhile() {
+    let inline = r#"<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>"#;
+    for body in [inline, ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        format_all(&mut a, "Ada", bold());
+        type_in(&mut b, "Plain", "x");
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt>"), "{xml}");
+        assert_eq!(bold_text(&xml), "Adax", "{xml}");
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:b/>"), "{xml}");
+    }
+}
+
+#[test]
+fn undoing_a_whole_value_format_reaches_a_paragraph_split_from_a_removed_control() {
+    for body in [ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        format_all(&mut a, "Ada", bold());
+        sync(&mut a, &mut b);
+        type_in(&mut b, "Plain", "x");
+        let node = text_node(b.view().unwrap(), "Ada");
+        b.apply(&Command::SplitParagraph { at: at(node, 1) })
+            .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&xml), "Adax", "{xml}");
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:b/>"), "{xml}");
+        a.redo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&xml), "Adax", "{xml}");
+    }
+}
+
+#[test]
+fn formatting_part_of_a_removed_one_time_value_does_not_outlast_the_removal() {
+    let inline = r#"<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    for body in [inline, ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "x");
+        sync(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "Ada");
+        b.apply(&Command::FormatRange {
+            from: at(node, 0),
+            to: at(node, 1),
+            format: bold(),
+        })
+        .unwrap();
+        let removed = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&removed), "A", "{removed}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        let sdt = exported_control(&a.export().unwrap());
+        assert_eq!(bold_text(&sdt), "", "{sdt}");
+        a.redo().unwrap();
+        assert_eq!(agreed(&mut a, &mut b), removed);
+    }
+}
+
+#[test]
+fn formatting_after_typing_twice_in_a_removed_one_time_control_reaches_only_its_range() {
+    let (_, mut a, mut b) = pair(ONE_TIME_BLOCK);
+    type_in(&mut a, "Plain", "x");
+    // The second edit rebuilds only this paragraph.
+    let node = text_node(a.view().unwrap(), "Ada");
+    let text = "y".into();
+    a.apply(&Command::InsertText {
+        at: at(node, 0),
+        text,
+    })
+    .unwrap();
+    let node = text_node(a.view().unwrap(), "da");
+    let offset = (a.view().unwrap().text(node).unwrap()).find("da").unwrap();
+    a.apply(&Command::FormatRange {
+        from: at(node, offset),
+        to: at(node, offset + 2),
+        format: bold(),
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert_eq!(bold_text(&xml), "da", "{xml}");
+}
+
+/// A one-time control around `content`, between two paragraphs.
+fn one_time_around(content: &str) -> String {
+    format!(
+        r#"<w:p><w:r><w:t>Before</w:t></w:r></w:p><w:sdt><w:sdtPr><w:alias w:val="Rich"/><w:id w:val="6"/><w:temporary/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt><w:p><w:r><w:t>After</w:t></w:r></w:p>"#
+    )
+}
+
+fn table_of(cells: &[&str]) -> String {
+    let cell = |content: &&str| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>{content}</w:tc>"#)
+    };
+    let rows: String = (cells.chunks(2))
+        .map(|row| format!("<w:tr>{}</w:tr>", row.iter().map(cell).collect::<String>()))
+        .collect();
+    format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>{rows}</w:tbl>"#
+    )
+}
+
+fn node_where(doc: &Document, found: fn(&NodeKind) -> bool) -> NodeId {
+    doc.stories()
+        .flat_map(|s| doc.descendants(s.id))
+        .find(|id| found(&doc.node(*id).unwrap().kind))
+        .unwrap()
+}
+
+#[test]
+fn changing_a_table_or_a_field_in_a_one_time_control_removes_it() {
+    let paragraph = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
+    let cells = ["A1", "B1", "A2", "B2"].map(paragraph);
+    let table = table_of(&cells.each_ref().map(String::as_str));
+    let table = one_time_around(&format!("{table}<w:p/>"));
+    let field = r#"<w:r><w:t>On </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t> it ends</w:t></w:r>"#;
+    let block = one_time_around(&format!("<w:p>{field}</w:p>"));
+    let inline = format!(
+        r#"<w:p><w:r><w:t>Name</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Rich"/><w:id w:val="6"/><w:temporary/></w:sdtPr><w:sdtContent>{field}</w:sdtContent></w:sdt></w:p>"#
+    );
+    let row = |doc: &Document| node_where(doc, |k| matches!(k, NodeKind::Row(_)));
+    let begin = |doc: &Document| node_where(doc, |k| matches!(k, NodeKind::Marker { .. }));
+    type Edit<'a> = &'a dyn Fn(&Document) -> Command;
+    let on_table: [Edit; 4] = [
+        &|doc| Command::InsertRow {
+            row: row(doc),
+            below: true,
+            like: None,
+        },
+        &|doc| Command::RemoveNode { node: row(doc) },
+        &|doc| Command::InsertColumn {
+            table: first_table(doc),
+            index: 1,
+            like: 0,
+        },
+        &|doc| Command::RemoveColumn {
+            table: first_table(doc),
+            index: 1,
+        },
+    ];
+    let on_field: [Edit; 3] = [
+        &|_| Command::UpdateFields {
+            now: "2026-12-21T09:00:00".into(),
+            pages: None,
+        },
+        &|doc| Command::SetFieldResult {
+            field: begin(doc),
+            text: "2027".into(),
+        },
+        &|doc| Command::RemoveNode { node: begin(doc) },
+    ];
+    let cases = (on_table.iter().map(|edit| (&table, edit)))
+        .chain(on_field.iter().map(|edit| (&block, edit)))
+        .chain(on_field.iter().map(|edit| (&inline, edit)));
+    for (body, edit) in cases {
+        let (bytes, mut a, mut b) = pair(body);
+        let command = edit(a.view().unwrap());
+        a.apply(&command).unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt>"), "{command:?}: {xml}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes, "{command:?}: not restored");
+    }
+}
+
+#[test]
+fn a_cell_is_copied_after_a_one_time_control_in_it_is_removed() {
+    let start = ONE_TIME_BLOCK.find("<w:sdt>").unwrap();
+    let end = ONE_TIME_BLOCK.find("</w:sdt>").unwrap() + 8;
+    let control = &ONE_TIME_BLOCK[start..end];
+    let centered = control.replace("<w:p>", r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#);
+    for (control, whole_bold) in [(centered.as_str(), false), (control, true)] {
+        let cell = format!("{control}<w:p/>");
+        let body = format!("{}<w:p/>", table_of(&[&cell, "<w:p/>"]));
+        for column in [false, true] {
+            let (_, mut a, mut b) = pair(&body);
+            if whole_bold {
+                format_all(&mut a, "Ada", bold());
+            }
+            type_in(&mut a, "Plain", "x");
+            let doc = a.view().unwrap();
+            let command = if column {
+                Command::InsertColumn {
+                    table: first_table(doc),
+                    index: 1,
+                    like: 0,
+                }
+            } else {
+                Command::InsertRow {
+                    row: node_where(doc, |k| matches!(k, NodeKind::Row(_))),
+                    below: true,
+                    like: None,
+                }
+            };
+            a.apply(&command).unwrap();
+            let xml = agreed(&mut a, &mut b);
+            let cells = xml.matches("<w:tc>").count();
+            assert_eq!(cells, if column { 3 } else { 4 }, "{xml}");
+            a.undo().unwrap();
+            a.undo().unwrap();
+            assert!(agreed(&mut a, &mut b).contains("<w:sdt>"));
+        }
+    }
+}
+
+#[test]
+fn a_tracked_deletion_that_changes_nothing_keeps_a_one_time_control() {
+    let body = one_time_around(
+        r#"<w:p><w:r><w:t>Ada</w:t></w:r><w:del w:id="1" w:author="Bob" w:date="2026-11-16T10:00:00Z"><w:r><w:delText>gone</w:delText></w:r></w:del><w:r><w:t>Tail</w:t></w:r></w:p>"#,
+    );
+    let (bytes, mut a, _) = pair(&body);
+    let mut delete = |from: &str, to: &str| {
+        let doc = a.view().unwrap();
+        let (from, to) = (text_node(doc, from), text_node(doc, to));
+        a.apply(&Command::ReplaceRange {
+            from: at(from, 3),
+            to: at(to, usize::from(from == to) * 4),
+            text: String::new(),
+            track: Some(docx_engine::Track {
+                author: "Alice".into(),
+                date: "2026-12-21T10:00:00Z".into(),
+            }),
+        })
+        .unwrap();
+        a.export().unwrap()
+    };
+    assert!(delete("Ada", "Tail") == bytes, "nothing was deleted");
+    let out = delete("Tail", "Tail");
+    assert!(!part(&out, "word/document.xml").contains("<w:sdt>"));
+}
+
+#[test]
+fn a_tracked_deletion_removes_only_the_one_time_controls_it_changes() {
+    let control = |id: u32, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:id w:val="{id}"/><w:temporary/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let first = control(6, "<w:r><w:t>Start</w:t></w:r>");
+    let second = control(
+        8,
+        r#"<w:del w:id="1" w:author="Bob" w:date="2026-11-16T10:00:00Z"><w:r><w:delText>gone</w:delText></w:r></w:del><w:r><w:t>Ada</w:t></w:r>"#,
+    );
+    let (bytes, mut a, mut b) = pair(&format!("<w:p>{first}{second}</w:p>"));
+    let doc = a.view().unwrap();
+    let (from, to) = (text_node(doc, "Start"), text_node(doc, "Ada"));
+    a.apply(&Command::ReplaceRange {
+        from: at(from, 3),
+        to: at(to, 0),
+        text: String::new(),
+        track: Some(docx_engine::Track {
+            author: "Alice".into(),
+            date: "2026-12-21T10:00:00Z".into(),
+        }),
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(!xml.contains(r#"<w:id w:val="6"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:id w:val="8"/>"#), "{xml}");
+    a.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert!(a.export().unwrap() == bytes, "not restored");
+}
+
+#[test]
+fn deleting_across_the_edge_of_a_control_keeps_the_one_time_controls_it_leaves_as_they_were() {
+    let control = |id: u32, temporary: &str, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="C{id}"/><w:id w:val="{id}"/>{temporary}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let run = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+    let line = |inner: &str| format!("<w:p>{}{inner}{}</w:p>", run("Start"), run("Tail"));
+    let once = "<w:temporary/>";
+    let inline = line(&control(6, once, &run("Ada")));
+    let nested = control(8, once, &line(&control(6, "", &run("Ada"))));
+    for (body, chars) in [(&inline, 0), (&inline, 2), (&nested, 0)] {
+        let (bytes, mut a, mut b) = pair(body);
+        let doc = a.view().unwrap();
+        let (from, to) = (text_node(doc, "Ada"), text_node(doc, "Tail"));
+        a.apply(&Command::ReplaceRange {
+            from: at(from, 3),
+            to: at(to, chars),
+            text: String::new(),
+            track: None,
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(
+            xml.matches("<w:sdt>").count(),
+            body.matches("<w:sdt>").count()
+        );
+        assert_eq!(a.export().unwrap() == bytes, chars == 0, "{xml}");
+    }
+
+    let empty = control(8, once, &line(&control(6, "", "")));
+    let (bytes, mut a, mut b) = pair(&empty);
+    let node = crate::control(a.view().unwrap(), "C6");
+    a.apply(&Command::RemoveNode { node }).unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(!xml.contains("<w:sdt>"), "{xml}");
+    a.undo().unwrap();
+    assert!(a.export().unwrap() == bytes, "not restored");
+}
+
+#[test]
+fn a_caret_in_an_emptied_one_time_control_stays_beside_the_text_before_it() {
+    let once = r#"<w:sdt><w:sdtPr><w:id w:val="6"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt>"#;
+    let line = format!("<w:p><w:r><w:t>Start</w:t></w:r>{once}<w:r><w:t>Tail</w:t></w:r></w:p>");
+    let (_, mut a, mut b) = pair(&line);
+    let doc = a.view().unwrap();
+    let (start, value, tail) = ["Start", "Ada", "Tail"].map(|t| text_node(doc, t)).into();
+    let (key, token) = b.sticky(&at(value, 0)).unwrap().unwrap();
+    a.apply(&Command::ReplaceRange {
+        from: at(value, 0),
+        to: at(tail, 0),
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    agreed(&mut a, &mut b);
+    for replica in [&mut a, &mut b] {
+        let (_, point) = replica.resolve(&key, &token).unwrap().unwrap();
+        assert_eq!(point, at(start, 5));
+    }
+}
+
+#[test]
+fn updating_a_field_in_nested_inline_controls_removes_the_inner_one() {
+    let date = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let sdt = |alias: &str, temporary: &str, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="{alias}"/>{temporary}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    for outer in ["", "<w:temporary/>"] {
+        let inner = sdt("Inner", "<w:temporary/>", date);
+        let body = format!(
+            "<w:p>{}</w:p><w:p>{date}</w:p>",
+            sdt("Outer", outer, &inner)
+        );
+        let (bytes, mut a, mut b) = pair(&body);
+        a.apply(&Command::UpdateFields {
+            now: "2026-12-21T09:00:00".into(),
+            pages: None,
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(xml.contains("Outer") && !xml.contains("Inner"), "{xml}");
+        assert_eq!(xml.matches(">2026<").count(), 2, "{xml}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes);
+    }
+}
+
+#[test]
+fn a_row_inserted_through_a_merge_that_starts_in_a_removed_control_continues_it() {
+    let mut body = ONE_TIME_CELL.to_string();
+    let width = r#"<w:tcW w:w="2000" w:type="dxa"/>"#;
+    let first = body.find(width).unwrap() + width.len();
+    body.insert_str(first, r#"<w:vMerge w:val="restart"/>"#);
+    let below = body.rfind("<w:tr>").unwrap();
+    let second = below + body[below..].find(width).unwrap() + width.len();
+    body.insert_str(second, "<w:vMerge/>");
+    let body = body.replacen("<w:p>", r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#, 1);
+    // Copying the lower row runs the merge through the new one. Copying the
+    // upper one starts a cell of its own above it.
+    for (like, merged) in [(1, 3), (0, 2)] {
+        let (_, mut a, mut b) = pair(&body);
+        type_in(&mut a, "Plain", "x");
+        let doc = a.view().unwrap();
+        let rows = doc.node(first_table(doc)).unwrap().children.clone();
+        a.apply(&Command::InsertRow {
+            row: rows[like],
+            below: false,
+            like: Some(rows[like]),
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(xml.matches("<w:tr>").count(), 3, "{xml}");
+        assert_eq!(xml.matches("<w:vMerge").count(), merged, "{xml}");
+        a.undo().unwrap();
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(xml.contains("<w:sdt>"), "{xml}");
+    }
+}
+
+#[test]
+fn removing_a_bookmark_removes_a_one_time_control_only_with_the_field_around_it() {
+    let bookmark = |content: &str| {
+        format!(r#"<w:bookmarkStart w:id="1" w:name="Mark"/>{content}<w:bookmarkEnd w:id="1"/>"#)
+    };
+    let year = bookmark("<w:r><w:t>1999</w:t></w:r>");
+    let field = format!(
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{year}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#
+    );
+    for (content, kept) in [(&year, true), (&field, false)] {
+        let (bytes, mut a, mut b) = pair(&one_time_around(&format!("<w:p>{content}</w:p>")));
+        let start = node_where(
+            a.view().unwrap(),
+            |k| matches!(k, NodeKind::Marker { element, .. } if element.ends_with("bookmarkStart")),
+        );
+        a.apply(&Command::RemoveNode { node: start }).unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(xml.contains("1999"), kept, "{xml}");
+        assert_eq!(xml.contains("<w:sdt>"), kept, "{xml}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes);
+    }
+}
+
+#[test]
+fn a_control_kept_removed_by_a_link_returns_when_the_link_goes() {
+    for body in [ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "x");
+        agreed(&mut a, &mut b);
+        for (target, kept) in [
+            (Some("https://example.org".to_string()), false),
+            (None, true),
+        ] {
+            let node = text_node(b.view().unwrap(), if kept { "Ad" } else { "Adax" });
+            b.apply(&Command::SetLink {
+                from: at(node, 0),
+                to: at(node, 2),
+                target,
+            })
+            .unwrap();
+            agreed(&mut a, &mut b);
+            if !kept {
+                a.undo().unwrap();
+            }
+            let xml = agreed(&mut a, &mut b);
+            assert_eq!(xml.contains("<w:sdt>"), kept, "{xml}");
+        }
+    }
+}
+
+fn paragraph_around(doc: &Document, text: NodeId) -> NodeId {
+    let run = doc.node(text).unwrap().parent.unwrap();
+    doc.node(run).unwrap().parent.unwrap()
+}
+
+/// Two people join the same two paragraphs, `One` and `Two`, each deleting the
+/// other's paragraph mark, so the text left has none.
+fn join_from_both_sides(a: &mut Replica, b: &mut Replica) {
+    let one = text_node(a.view().unwrap(), "One");
+    let paragraph = paragraph_around(a.view().unwrap(), one);
+    let merge = Command::MergeParagraphs { paragraph };
+    a.apply(&Command::ReplaceRange {
+        from: at(one, 0),
+        to: at(one, 3),
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    a.apply(&merge).unwrap();
+    b.apply(&merge).unwrap();
+}
+
+#[test]
+fn text_that_lost_its_paragraph_mark_does_not_belong_to_the_control_before_it() {
+    let after = "<w:p><w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p>";
+    let control = &ONE_TIME_BLOCK[..ONE_TIME_BLOCK.find("</w:sdt>").unwrap() + 8];
+    let ordinary = control.replace("<w:temporary/>", "");
+    for control in [control, &ordinary] {
+        let (_, mut a, mut b) = pair(&format!("{control}{after}"));
+        format_all(&mut a, "Two", bold());
+        agreed(&mut a, &mut b);
+        join_from_both_sides(&mut a, &mut b);
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&xml), "Two", "{xml}");
+        let node = text_node(a.view().unwrap(), "Two");
+        a.apply(&Command::SetLink {
+            from: at(node, 0),
+            to: at(node, 2),
+            target: Some("https://example.org".into()),
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(xml.contains("<w:sdt>"), "{xml}");
+    }
+}
+
+#[test]
+fn a_link_keeps_a_control_removed_around_text_that_lost_its_paragraph_mark() {
+    for body in [ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (bytes, mut a, mut b) = pair(&body.replace("Ada", "OneTwo"));
+        let mut typist = Replica::join(3, &bytes, &a.save()).unwrap();
+        type_in(&mut typist, "Plain", "x");
+        agreed(&mut a, &mut typist);
+        let node = text_node(a.view().unwrap(), "OneTwox");
+        a.apply(&Command::SplitParagraph { at: at(node, 3) })
+            .unwrap();
+        agreed(&mut a, &mut b);
+        join_from_both_sides(&mut a, &mut b);
+        agreed(&mut a, &mut b);
+        agreed(&mut a, &mut typist);
+        let node = text_node(a.view().unwrap(), "Twox");
+        a.apply(&Command::SetLink {
+            from: at(node, 0),
+            to: at(node, 2),
+            target: Some("https://example.org".into()),
+        })
+        .unwrap();
+        agreed(&mut a, &mut typist);
+        typist.undo().unwrap();
+        let xml = agreed(&mut a, &mut typist);
+        assert!(!xml.contains("<w:sdt>"), "{xml}");
+        a.undo().unwrap();
+        let xml = agreed(&mut a, &mut typist);
+        assert!(xml.contains("<w:sdt>"), "{xml}");
+    }
+}
+
+#[test]
+fn updating_a_field_removes_the_one_time_control_around_its_result() {
+    let sdt = |alias: &str, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="{alias}"/><w:temporary/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let code = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r>"#;
+    let result = r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
+    let body = format!("<w:p>{}{}</w:p>", sdt("Code", code), sdt("Year", result));
+    let (bytes, mut a, mut b) = pair(&body);
+    a.apply(&Command::UpdateFields {
+        now: "2026-12-21T09:00:00".into(),
+        pages: None,
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(xml.contains(">2026<"), "{xml}");
+    assert!(xml.contains(r#"w:val="Code""#), "{xml}");
+    assert!(!xml.contains(r#"w:val="Year""#), "{xml}");
+    a.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert!(a.export().unwrap() == bytes);
+}
+
+#[test]
+fn a_paragraph_made_once_the_first_mark_is_gone_is_like_its_own_region() {
+    let first = r#"<w:sdt><w:sdtPr><w:alias w:val="First"/><w:id w:val="4"/><w:text/></w:sdtPr><w:sdtContent><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>First</w:t></w:r></w:p></w:sdtContent></w:sdt>"#;
+    let block = &ONE_TIME_BLOCK[ONE_TIME_BLOCK.find("<w:sdt>").unwrap()..];
+    for body in [block, ONE_TIME_CELL] {
+        let body = format!("{first}{}", body.replace("Ada", "OneTwoThree"));
+        let (_, mut a, mut b) = pair(&body);
+        type_in(&mut a, "Plain", "x");
+        let node = text_node(a.view().unwrap(), "OneTwoThreex");
+        a.apply(&Command::SplitParagraph { at: at(node, 3) })
+            .unwrap();
+        agreed(&mut a, &mut b);
+        let one = text_node(b.view().unwrap(), "One");
+        let paragraph = paragraph_around(b.view().unwrap(), one);
+        b.apply(&Command::ReplaceRange {
+            from: at(one, 0),
+            to: at(one, 3),
+            text: String::new(),
+            track: None,
+        })
+        .unwrap();
+        b.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+        agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "TwoThreex");
+        b.apply(&Command::SplitParagraph { at: at(node, 3) })
+            .unwrap();
+        // The new paragraph is like its own region's, not the control before it.
+        format_all(&mut b, "First", bold());
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(bold_text(&xml), "First", "{xml}");
+        assert_eq!(xml.matches("<w:jc").count(), 1, "{xml}");
+    }
+}
+
+#[test]
+fn a_control_a_link_hides_returns_after_an_edit_in_its_text() {
+    let inline = r#"<w:p><w:r><w:t>Name </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    for body in [inline, ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (_, mut a, mut b) = pair(body);
+        type_in(&mut a, "Plain", "x");
+        agreed(&mut a, &mut b);
+        let node = text_node(b.view().unwrap(), "Adax");
+        b.apply(&Command::SetLink {
+            from: at(node, 0),
+            to: at(node, 1),
+            target: Some("https://example.org".into()),
+        })
+        .unwrap();
+        agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        let node = text_node(a.view().unwrap(), "da");
+        a.apply(&Command::ReplaceRange {
+            from: at(node, 0),
+            to: at(node, 1),
+            text: "D".into(),
+            track: None,
+        })
+        .unwrap();
+        assert!(!agreed(&mut a, &mut b).contains("<w:sdt>"));
+        b.undo().unwrap();
+        let xml = agreed(&mut a, &mut b);
+        assert!(xml.contains("<w:sdt>"), "{xml}");
+    }
+}
+
+/// Removing a control drops its tags, and with them the namespaces they
+/// declare. Its content can use those, and so can what is made from it.
+#[test]
+fn the_text_a_control_leaves_keeps_the_namespaces_its_tags_declared() {
+    const Q: &str = r#"xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
+    let properties =
+        r#"<w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr>"#;
+    let run = "<q:r><q:rPr><q:b/></q:rPr><q:t>Ada</q:t></q:r>";
+    let paragraph = format!("<q:p><q:pPr><q:jc q:val=\"center\"/></q:pPr>{run}</q:p>");
+    let around = |content: &str| {
+        [
+            format!("<w:sdt {Q}>{properties}<w:sdtContent>{content}</w:sdtContent></w:sdt>"),
+            format!("<w:sdt>{properties}<w:sdtContent {Q}>{content}</w:sdtContent></w:sdt>"),
+        ]
+    };
+    let blocks = around(&paragraph).map(|control| format!("{control}<w:p/>"));
+    let lines = around(run).map(|control| format!("<w:p>{control}</w:p>"));
+    let nested = around(&paragraph).map(|control| one_time_around(&control));
+    let cells = around(&format!("<q:tc><q:tcPr/>{paragraph}</q:tc>")).map(|control| {
+        let start = ONE_TIME_CELL.find("<w:sdt>").unwrap();
+        let end = ONE_TIME_CELL.find("</w:sdt>").unwrap() + "</w:sdt>".len();
+        format!(
+            "{}{control}{}",
+            &ONE_TIME_CELL[..start],
+            &ONE_TIME_CELL[end..]
+        )
+    });
+    for body in [blocks, lines, nested, cells].concat() {
+        let (bytes, mut a, mut b) = pair(&body);
+        let mut reads = |a: &mut Replica, text: &str| {
+            let xml = agreed(a, &mut b);
+            let doc = Document::open(&a.export().unwrap()).unwrap_or_else(|e| panic!("{e}: {xml}"));
+            find_text(&doc, text).unwrap_or_else(|| panic!("no {text:?}: {xml}"));
+            xml
+        };
+        type_in(&mut a, "Plain", "x");
+        reads(&mut a, "Adax");
+        let node = text_node(a.view().unwrap(), "Adax");
+        a.apply(&Command::InsertText {
+            at: at(node, 4),
+            text: "y".into(),
+        })
+        .unwrap();
+        // The second edit is in what was the nested control's outer one.
+        let xml = reads(&mut a, "Adaxy");
+        assert!(!xml.contains("<w:sdt"), "{xml}");
+        let node = text_node(a.view().unwrap(), "Adaxy");
+        a.apply(&Command::SplitParagraph { at: at(node, 2) })
+            .unwrap();
+        reads(&mut a, "axy");
+        while a.undo().unwrap() {
+            reads(&mut a, "a");
+        }
+        assert!(a.export().unwrap() == bytes);
+    }
+}
+
+#[test]
+fn a_filled_control_keeps_the_namespaces_of_the_paragraph_it_came_from() {
+    let body = r#"<w:p><w:r><w:t>First</w:t></w:r></w:p><w:p xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>Size </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Size"/><w:id w:val="5"/><w:temporary/><w:dropDownList><w:listItem w:displayText="Small" w:value="S"/><w:listItem w:displayText="Large" w:value="L"/></w:dropDownList></w:sdtPr><w:sdtContent><w:r><w:rPr><q:b/></w:rPr><w:t>Small</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    for fill_first in [true, false] {
+        let (_, mut a, mut b) = pair(body);
+        for fills in [fill_first, !fill_first] {
+            let doc = a.view().unwrap();
+            let command = match fills {
+                true => Command::FillContentControl {
+                    control: control(doc, "Size"),
+                    fill: docx_engine::Fill::Item("L".into()),
+                },
+                false => Command::MergeParagraphs {
+                    paragraph: paragraph_around(doc, text_node(doc, "First")),
+                },
+            };
+            a.apply(&command).unwrap();
+        }
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt"), "{xml}");
+        let doc = Document::open(&a.export().unwrap()).unwrap_or_else(|e| panic!("{e}: {xml}"));
+        text_node(&doc, "Large");
+    }
+}
+
+#[test]
+fn a_line_break_or_a_picture_put_in_a_one_time_control_removes_it() {
+    let block = one_time_around("<w:p><w:r><w:t>Ada</w:t></w:r></w:p>");
+    let inline = r#"<w:p><w:r><w:t>Name </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Rich"/><w:id w:val="6"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    let png = entries(&generated("image"))
+        .into_iter()
+        .find(|(name, _)| name == "word/media/image1.png")
+        .unwrap()
+        .1;
+    for body in [block.as_str(), inline] {
+        for (picture, to) in [(false, None), (false, Some(2)), (true, None)] {
+            let (bytes, mut a, mut b) = pair(body);
+            let node = text_node(a.view().unwrap(), "Ada");
+            let (point, to) = (at(node, 1), to.map(|end| at(node, end)));
+            if picture {
+                let command = Command::InsertPicture {
+                    at: point,
+                    to,
+                    media: a.media_name(&png).unwrap(),
+                    width_emu: 914400,
+                    height_emu: 457200,
+                    description: None,
+                    id: None,
+                };
+                a.apply_all_with_media(&[command], &[&png]).unwrap();
+            } else {
+                a.apply(&Command::InsertBreak { at: point, to }).unwrap();
+            }
+            let xml = agreed(&mut a, &mut b);
+            assert!(!xml.contains("<w:sdt>"), "{xml}");
+            a.undo().unwrap();
+            agreed(&mut a, &mut b);
+            assert!(a.export().unwrap() == bytes);
+        }
+    }
+}
+
+#[test]
+fn an_edit_records_a_control_as_removed_once() {
+    let field = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let (bytes, mut a, mut b) = pair(&one_time_around(&field.repeat(3)));
+    a.apply(&Command::UpdateFields {
+        now: "2026-12-21T09:00:00".into(),
+        pages: None,
+    })
+    .unwrap();
+    agreed(&mut a, &mut b);
+    let saved = a.save();
+    let records = saved.windows(12).filter(|w| w == b"sdt-removed/").count();
+    assert_eq!(records, 1);
+    a.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert!(a.export().unwrap() == bytes);
+}
+
+#[test]
+fn nested_controls_leave_their_namespaces_in_one_order() {
+    const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    let inner = format!(
+        r#"<w:sdt xmlns:q="{W}"><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><q:p><aa:r><q:t>Ada</q:t></aa:r></q:p></w:sdtContent></w:sdt>"#
+    );
+    let body =
+        one_time_around(&inner).replacen("<w:sdt>", &format!(r#"<w:sdt xmlns:aa="{W}">"#), 1);
+    // The order was random, so one pass can miss it.
+    for _ in 0..20 {
+        let (_, mut a, mut b) = pair(&body);
+        // The first two letters each remove a control. The third rebuilds only
+        // the paragraph.
+        for text in ["x", "y", "z"] {
+            let node = text_node(a.view().unwrap(), "da");
+            let (at, text) = (at(node, 0), text.into());
+            a.apply(&Command::InsertText { at, text }).unwrap();
+            agreed(&mut a, &mut b);
+        }
+        assert!(a.export().unwrap() == b.export().unwrap());
+    }
+}
+
+/// What Word 16.115.3 keeps after `x` is typed at the end of each text.
+#[test]
+fn an_edit_changes_only_the_innermost_control_around_it() {
+    let run = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let paragraph = |content: &str| format!("<w:p>{content}</w:p>");
+    let sdt = |alias: &str, content: &str| {
+        let temporary = alias.replace("Once", "<w:temporary/>").replace("Kept", "");
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="{alias}"/>{temporary}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let once = |content: &str| sdt("Once", content);
+    let kept = |content: &str| sdt("Kept", content);
+    let body = [
+        once(&once(&paragraph(&run("Jan")))),
+        once(&format!(
+            "{}{}",
+            paragraph(&run("Kim")),
+            kept(&paragraph(&run("Leo")))
+        )),
+        once(&format!(
+            "{}<w:p/>",
+            table_of(&[&paragraph(&run("Max")), &paragraph(&run("T2"))])
+        )),
+        once(&paragraph(&format!("{}{}", run("say"), kept(&run("Ned"))))),
+        kept(&once(&paragraph(&run("Dee")))),
+        "<w:p/>".to_string(),
+    ]
+    .concat();
+    for (text, removed) in [
+        ("Jan", 1),
+        ("Kim", 1),
+        ("Leo", 0),
+        ("Max", 1),
+        ("say", 1),
+        ("Ned", 0),
+        ("Dee", 1),
+    ] {
+        let (bytes, mut a, mut b) = pair(&body);
+        let mut left = part(&bytes, "word/document.xml")
+            .matches("<w:temporary/>")
+            .count();
+        let node = text_node(a.view().unwrap(), text);
+        let at = at(node, text.len());
+        let text = "x".into();
+        a.apply(&Command::InsertText { at, text }).unwrap();
+        left -= removed;
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(xml.matches("<w:temporary/>").count(), left, "{xml}");
+        assert_eq!(xml.matches("Kept").count(), 3, "{xml}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes);
+    }
+}
+
+#[test]
+fn a_table_edit_that_names_a_missing_node_is_refused() {
+    let (bytes, mut a, _) = pair(ONE_TIME_CELL);
+    let missing: NodeId = "n9999".parse().unwrap();
+    for command in [
+        Command::InsertRow {
+            row: missing,
+            below: true,
+            like: None,
+        },
+        Command::InsertColumn {
+            table: missing,
+            index: 0,
+            like: 0,
+        },
+        Command::RemoveColumn {
+            table: missing,
+            index: 0,
+        },
+    ] {
+        assert!(a.apply(&command).is_err());
+        assert!(a.export().unwrap() == bytes);
+    }
+}
+
+#[test]
+fn removing_a_bookmark_beside_a_removed_control_keeps_the_one_around_it() {
+    let inner = r#"<w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt>"#;
+    let mark = r#"<w:bookmarkStart w:id="1" w:name="Mark"/><w:bookmarkEnd w:id="1"/>"#;
+    let line = format!("<w:p>{inner}{mark}<w:r><w:t>Tail</w:t></w:r></w:p>");
+    let (_, mut a, mut b) = pair(&one_time_around(&line));
+    type_in(&mut a, "Plain", "x");
+    assert!(!agreed(&mut a, &mut b).contains("Plain"));
+    let (from, to) = {
+        let doc = a.view().unwrap();
+        (at(text_node(doc, "Adax"), 4), at(text_node(doc, "Tail"), 0))
+    };
+    a.apply(&Command::ReplaceRange {
+        from,
+        to,
+        text: String::new(),
+        track: None,
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(
+        xml.contains("Rich") && !xml.contains("bookmarkStart"),
+        "{xml}"
+    );
+}
+
+#[test]
+fn styling_a_paragraph_that_lost_its_mark_keeps_the_control_around_it() {
+    for body in [ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (bytes, mut a, mut b) = pair(&body.replace("Ada", "OneTwo"));
+        let mut typist = Replica::join(3, &bytes, &a.save()).unwrap();
+        type_in(&mut typist, "Plain", "x");
+        agreed(&mut a, &mut typist);
+        let node = text_node(a.view().unwrap(), "OneTwox");
+        a.apply(&Command::SplitParagraph { at: at(node, 3) })
+            .unwrap();
+        agreed(&mut a, &mut b);
+        join_from_both_sides(&mut a, &mut b);
+        agreed(&mut a, &mut b);
+        agreed(&mut a, &mut typist);
+        typist.undo().unwrap();
+        assert!(agreed(&mut a, &mut typist).contains("<w:sdt>"));
+        let node = text_node(a.view().unwrap(), "Two");
+        let paragraph = paragraph_around(a.view().unwrap(), node);
+        a.apply(&Command::SetList {
+            from: Point::Start { start: paragraph },
+            to: Point::End { end: paragraph },
+            kind: Some(docx_engine::ListKind::Bullet),
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut typist);
+        assert!(
+            xml.contains("<w:sdt>") && xml.contains("<w:numPr>"),
+            "{xml}"
+        );
     }
 }

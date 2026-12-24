@@ -254,6 +254,11 @@ export type NodeData =
        */
       placeholder?: boolean;
       tag?: string | null;
+      /**
+       * `w:temporary`: the first edit of the content removes the control
+       * (ECMA-376 Part 1, §17.5.2.43), unless a lock forbids deleting it.
+       */
+      temporary?: boolean;
       type: "content_control";
     }
   | (TableInfo & {

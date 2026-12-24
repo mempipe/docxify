@@ -28,7 +28,7 @@
 
 import { baseKeymap } from "prosemirror-commands";
 import { keymap } from "prosemirror-keymap";
-import { Fragment, Mark, Slice, type Node as PMNode, type ResolvedPos } from "prosemirror-model";
+import { Fragment, Mark, NodeRange, Slice, type Node as PMNode, type ResolvedPos } from "prosemirror-model";
 import {
   AllSelection,
   type Command as PMCommand,
@@ -446,16 +446,12 @@ type Select = number | "change";
 type Redraw = (select?: Select) => void;
 
 /**
- * Places the caret as `select` asks and brings it into view. A redraw that
- * replaced nothing, as one that only set marks, keeps the caret it has.
+ * Places the caret as `select` asks, given where the redraw's change ended,
+ * and brings it into view. A redraw that replaced nothing, as one that only
+ * set marks, keeps the caret it has.
  */
-function reveal(tr: Transaction, select: Select) {
-  let at = select === "change" ? undefined : select;
-  if (select === "change") {
-    tr.mapping.maps.forEach((map, i) =>
-      map.forEach((_from, _to, _start, end) => void (at = tr.mapping.slice(i + 1).map(end))),
-    );
-  }
+function reveal(tr: Transaction, select: Select, changed?: number) {
+  const at = select === "change" ? changed : select;
   if (at !== undefined) tr.setSelection(Selection.near(tr.doc.resolve(Math.min(at, tr.doc.content.size))));
   if (at !== undefined || tr.steps.length) tr.scrollIntoView();
 }
@@ -584,17 +580,19 @@ const SYNC = "docx-engine-sync";
  * after the edit can give way to it, which shortens that suffix by the
  * placeholder's atoms. */
 function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, doc: PMNode): number {
+  // A one-time control the edit removed no longer opens before it or closes after it.
+  const removed = removedAround($to, doc);
   const splitsParagraph = command.command === "split_paragraph" ||
     (command.command === "replace_range" && command.text.includes("\n"));
   if (splitsParagraph && $from.pos === $to.pos && $to.parent.type === schema.nodes.inline_control) {
     // The engine splits outside the control. Its position after redraw tells
     // which side it chose, even when the value is empty at a paragraph end.
     const before = $to.before();
-    const stayed = doc.nodeAt(before)?.attrs.id === $to.parent.attrs.id;
+    const stayed = doc.nodeAt(before - removed)?.attrs.id === $to.parent.attrs.id;
     const outside = stayed ? $to.after() : before;
-    return doc.content.size - ($to.doc.content.size - outside);
+    return doc.content.size - ($to.doc.content.size - outside) + removed;
   }
-  const suffix = doc.content.size - ($to.doc.content.size - $to.pos);
+  const suffix = doc.content.size - ($to.doc.content.size - $to.pos) + removed;
   if (command.command === "replace_range" && !command.text) return suffix;
   let end = suffix;
   for (let i = $to.index(); i < $to.parent.childCount; i++) {
@@ -602,6 +600,25 @@ function replacementEnd(command: Command, $from: ResolvedPos, $to: ResolvedPos, 
     end++;
   }
   return end;
+}
+
+/** How many one-time controls around `$pos` the edit that made `doc` removed. */
+function removedAround($pos: ResolvedPos, doc: PMNode): number {
+  let removed = 0;
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    const node = $pos.node(depth);
+    if (node.attrs.temporary && !holds(doc, node.attrs.id)) removed++;
+  }
+  return removed;
+}
+
+function holds(doc: PMNode, id: unknown): boolean {
+  let found = false;
+  doc.descendants((node) => {
+    found ||= node.attrs.id === id;
+    return !found;
+  });
+  return found;
 }
 
 /** A copy with only node types and text: no attributes or marks. */
@@ -699,6 +716,56 @@ function relabel(tr: Transaction, fresh: PMNode, start = 0) {
   for (const change of changes) change();
 }
 
+/** The one-time controls in `doc` that `other` does not have, each before those inside it. */
+function oneTimeOnlyIn(doc: PMNode, other: PMNode): Located[] {
+  const kept = new Set<NodeId>();
+  other.descendants((node) => void (node.attrs.temporary && kept.add(node.attrs.id)));
+  const found: Located[] = [];
+  doc.descendants((node, pos) => void (node.attrs.temporary && !kept.has(node.attrs.id) && found.push({ node, pos })));
+  return found;
+}
+
+/** Leaves the contents of `controls`, whose positions count from `start`, in their place. */
+function unwrap(tr: Transaction, controls: Located[], start = 0): Transaction {
+  for (const { pos } of [...controls].reverse()) {
+    const $start = tr.doc.resolve(start + pos + 1);
+    tr.lift(new NodeRange($start, tr.doc.resolve($start.end()), $start.depth), $start.depth - 1);
+  }
+  return tr;
+}
+
+/**
+ * Makes the blocks of `tr.doc` from `start` to `end` those of `want`. Returns
+ * where the change ends, if anything but a control or a label changed.
+ *
+ * An edit can remove a one-time control and leave its contents, and undo brings
+ * it back around them. Those contents are compared without the control, so a
+ * caret in them keeps its place. Any other control comes and goes with its
+ * contents, so it is compared whole.
+ */
+export function update(tr: Transaction, start: number, end: number, want: PMNode): number | undefined {
+  const blocksTo = (to: number) => schema.nodes.doc.create(null, tr.doc.slice(start, to).content);
+  const old = blocksTo(end);
+  const gone = oneTimeOnlyIn(old, want);
+  const back = oneTimeOnlyIn(want, old);
+  unwrap(tr, gone, start);
+  const bare = back.length ? unwrap(EditorState.create({ doc: want }).tr, back).doc : want;
+  const steps = tr.steps.length;
+  patch(tr, shape(blocksTo(end - 2 * gone.length)), shape(bare), bare, start);
+  let changed: number | undefined;
+  if (tr.steps.length > steps) tr.mapping.maps[steps].forEach((_from, _to, _start, end) => void (changed = end));
+  for (const { node, pos } of back) {
+    const inside = back.filter((other) => other.pos > pos && other.pos < pos + node.nodeSize).length;
+    const from = start + pos;
+    const to = from + node.nodeSize - 2 - 2 * inside;
+    const $from = tr.doc.resolve(from);
+    tr.wrap(new NodeRange($from, tr.doc.resolve(to), $from.depth), [{ type: node.type, attrs: node.attrs }]);
+    if (changed !== undefined && changed >= from) changed += changed <= to ? 1 : 2;
+  }
+  relabel(tr, want, start);
+  return changed;
+}
+
 /** The story, or the table cell or content control in it, a splice names, and where its content starts. */
 function container(doc: PMNode, story: NodeId, flow: NodeId): Located | null {
   if (flow === story) return { node: doc, pos: 0 };
@@ -790,15 +857,15 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   const redraw: Redraw = (select) => {
     const fresh = draw();
     const tr = view.state.tr.setMeta(SYNC, true);
+    let changed: number | undefined;
     if (!tr.doc.eq(fresh)) {
       // Only types and text are compared, and attributes and marks are set in
       // place: a list item added above renumbers the items below it, and a
       // shared session's view can renumber the nodes it created after any
       // change. Replacing a paragraph for that would move the caret out of it.
-      patch(tr, shape(tr.doc), shape(fresh), fresh, 0);
-      relabel(tr, fresh);
+      changed = update(tr, 0, tr.doc.content.size, fresh);
     }
-    if (select !== undefined) reveal(tr, select);
+    if (select !== undefined) reveal(tr, select, changed);
     view.dispatch(tr);
   };
 
@@ -811,6 +878,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const block = blocks();
     // A table drawn again here already shows its cells as they are now.
     const drawn = new Set<NodeId>();
+    let changed: number | undefined;
     for (const { flow, at, removed, blocks: ids } of splices) {
       if (drawn.has(flow)) continue;
       const parent = container(tr.doc, story.id, flow);
@@ -818,15 +886,16 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       if (!parent || at + removed > parent.node.childCount) return redraw(select);
       let from = parent.pos;
       for (let i = 0; i < at; i++) from += parent.node.child(i).nodeSize;
-      const old: PMNode[] = [];
-      for (let i = at; i < at + removed; i++) old.push(parent.node.child(i));
+      let to = from;
+      for (let i = at; i < at + removed; i++) to += parent.node.child(i).nodeSize;
       const fresh = session.inspectChildren(flow, at, at + ids.length).map(block);
       for (const node of fresh) node.descendants((n) => void (n.type === schema.nodes.cell && drawn.add(n.attrs.id)));
       const want = schema.nodes.doc.create(null, fresh);
-      patch(tr, shape(schema.nodes.doc.create(null, old)), shape(want), want, from);
-      relabel(tr, want, from);
+      const steps = tr.steps.length;
+      const here = update(tr, from, to, want);
+      changed = here ?? (changed === undefined ? undefined : tr.mapping.slice(steps).map(changed));
     }
-    if (select !== undefined) reveal(tr, select);
+    if (select !== undefined) reveal(tr, select, changed);
     view.dispatch(tr);
   };
 
@@ -1085,7 +1154,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       return;
     }
     session.record(editor);
-    const pos = back ? pastHidden(before, at[0], 1) : replacementEnd(command, $from, $to, view.state.doc);
+    const { doc } = view.state;
+    const pos = back ? pastHidden(before, at[0], 1) - removedAround($from, doc) : replacementEnd(command, $from, $to, doc);
     placeCaret(pos);
   };
 
@@ -1290,11 +1360,14 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         events.refused(CONTROL);
       } else if (neighbour.type !== schema.nodes.paragraph) {
         events.refused(TABLE);
-      } else if (forward) {
-        run({ command: "merge_paragraphs", paragraph: $cursor.parent.attrs.id }, $cursor.pos);
-      } else {
-        // The caret ends up where the previous paragraph's text ended.
-        run({ command: "merge_paragraphs", paragraph: neighbour.attrs.id }, $cursor.pos - 2);
+      } else if (untracked()) {
+        // The caret ends up where the first paragraph's text ended, which a
+        // one-time control the join removed no longer opens before.
+        const paragraph = forward ? $cursor.parent.attrs.id : neighbour.attrs.id;
+        const end = forward ? $cursor.pos : $cursor.pos - 2;
+        if (apply([{ command: "merge_paragraphs", paragraph }])) {
+          placeCaret(end - removedAround($cursor, view.state.doc));
+        }
       }
       return true;
     };

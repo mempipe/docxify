@@ -1,7 +1,7 @@
 use super::common;
 
 use common::*;
-use docx_engine::{Command, Control, Document, EditError, Fill, NodeId, NodeKind};
+use docx_engine::{Command, Control, Document, EditError, Fill, Format, NodeId, NodeKind};
 
 const DOCUMENT: &str = "word/document.xml";
 
@@ -572,4 +572,787 @@ fn a_fill_requires_a_type_outside_compatibility_branches() {
             assert_eq!(doc.export().unwrap(), bytes);
         }
     }
+}
+
+/// `name` with `w:temporary` added to the controls with these aliases.
+fn one_time(name: &str, aliases: &[&str]) -> Vec<u8> {
+    let bytes = generated(name);
+    let mut xml = part(&bytes, DOCUMENT);
+    for alias in aliases {
+        let tag = format!(r#"<w:alias w:val="{alias}"/>"#);
+        assert_eq!(xml.matches(&tag).count(), 1, "{alias}");
+        xml = xml.replace(&tag, &format!("{tag}<w:temporary/>"));
+    }
+    rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()))
+}
+
+fn has_control(bytes: &[u8], alias: &str) -> bool {
+    part(bytes, DOCUMENT).contains(&format!(r#"<w:alias w:val="{alias}"/>"#))
+}
+
+#[test]
+fn a_fill_removes_a_one_time_control_and_keeps_what_it_put_there() {
+    for (alias, value) in fills() {
+        let base = one_time("content-controls", &[alias]);
+        let mut doc = EditingDocument::open(&base).unwrap();
+        let command = fill(&doc, alias, value.clone());
+        edit(&mut doc, command);
+        let out = doc.export().unwrap();
+        assert_valid(alias, &out);
+        assert!(!has_control(&out, alias), "{alias} stayed");
+        let kept = match &value {
+            Fill::Text(text) => text.split('\n').next().unwrap().to_string(),
+            Fill::Checked(_) => "☒".into(),
+            Fill::Item(value) => if value == "M" { "Medium" } else { "Sea green" }.into(),
+            Fill::Date(_) => "Monday, November 16, 2026".into(),
+        };
+        assert!(
+            texts(&Document::open(&out).unwrap())
+                .concat()
+                .contains(&kept),
+            "{alias}: {kept}"
+        );
+        assert_editor_undo(alias, &base, &mut doc);
+    }
+}
+
+#[test]
+fn typing_or_deleting_removes_a_one_time_control_but_formatting_does_not() {
+    let base = one_time("content-controls", &["Notes"]);
+    for name in ["typing", "deleting", "formatting"] {
+        let mut doc = EditingDocument::open(&base).unwrap();
+        let node = text_node(&doc, "West");
+        let command = match name {
+            "typing" => Command::InsertText {
+                at: at(node, 1),
+                text: "x".into(),
+            },
+            "deleting" => Command::ReplaceText {
+                node,
+                range: Some(docx_engine::TextRange { start: 0, end: 1 }),
+                text: String::new(),
+            },
+            _ => Command::FormatRange {
+                from: at(node, 0),
+                to: at(node, 4),
+                format: docx_engine::Format {
+                    bold: Some(true),
+                    ..Default::default()
+                },
+            },
+        };
+        edit(&mut doc, command);
+        let out = doc.export().unwrap();
+        assert_valid(name, &out);
+        assert_eq!(has_control(&out, "Notes"), name == "formatting", "{name}");
+        assert_editor_undo(name, &base, &mut doc);
+    }
+}
+
+#[test]
+fn a_one_time_control_does_not_come_back_when_its_contents_are_cleared() {
+    let base = one_time("content-controls", &["Notes"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let command = fill(&doc, "Notes", Fill::Text("Ada".into()));
+    edit(&mut doc, command);
+    let ada = text_node(&doc, "Ada");
+    edit(
+        &mut doc,
+        Command::ReplaceText {
+            node: ada,
+            range: None,
+            text: String::new(),
+        },
+    );
+    let out = doc.export().unwrap();
+    assert_valid("cleared", &out);
+    assert!(!has_control(&out, "Notes"));
+}
+
+#[test]
+fn a_one_time_control_locked_against_deletion_stays_when_its_contents_change() {
+    let locked = |name, alias| {
+        let bytes = one_time(name, &[alias]);
+        let xml = part(&bytes, DOCUMENT).replace(
+            "<w:temporary/>",
+            r#"<w:temporary/><w:lock w:val="sdtLocked"/>"#,
+        );
+        rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()))
+    };
+    for (alias, value) in fills() {
+        let mut doc = EditingDocument::open(&locked("content-controls", alias)).unwrap();
+        let command = fill(&doc, alias, value);
+        edit(&mut doc, command);
+        assert!(has_control(&doc.export().unwrap(), alias), "{alias} went");
+    }
+    let mut doc = EditingDocument::open(&locked("control-placeholders", "Notes")).unwrap();
+    let at = docx_engine::Point::Start {
+        start: paragraph_with(&doc, "Enter notes."),
+    };
+    let text = "Typed".into();
+    edit(&mut doc, Command::InsertText { at, text });
+    let out = doc.export().unwrap();
+    assert!(part(&out, DOCUMENT).contains("Typed"));
+    assert!(has_control(&out, "Notes"), "Notes went");
+}
+
+#[test]
+fn merging_or_removing_inside_a_one_time_control_removes_it() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let (start, end) = (
+        xml.find("<w:sdt>").unwrap(),
+        xml.rfind("</w:sdt>").unwrap() + 8,
+    );
+    let cell = "<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc>";
+    let controls = [
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Name"/><w:id w:val="301"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t><w:tab/><w:t>L</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>"#.to_string(),
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/><w:id w:val="302"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:bookmarkStart w:id="1" w:name="Mark"/><w:r><w:t>First</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p><w:p><w:r><w:t>Second</w:t><w:tab/><w:t>tab</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
+        format!(r#"<w:sdt><w:sdtPr><w:alias w:val="Grid"/><w:id w:val="303"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Above</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="2000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{cell}</w:tr></w:tbl><w:p><w:r><w:t>Below</w:t></w:r></w:p></w:sdtContent></w:sdt>"#),
+    ];
+    let xml = format!("{}{}{}", &xml[..start], controls.concat(), &xml[end..]);
+    let base = rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()));
+    // Node IDs are the same each time the same bytes are opened.
+    let probe = EditingDocument::open(&base).unwrap();
+    let inside = |alias, kind: fn(&NodeKind) -> bool| {
+        (probe.descendants(control(&probe, alias)).into_iter())
+            .find(|&id| kind(&probe.node(id).unwrap().kind))
+            .unwrap()
+    };
+    let tab = |k: &NodeKind| matches!(k, NodeKind::Tab);
+    let cases = [
+        (
+            "Name",
+            Command::RemoveNode {
+                node: inside("Name", tab),
+            },
+        ),
+        (
+            "Notes",
+            Command::RemoveNode {
+                node: inside("Notes", tab),
+            },
+        ),
+        (
+            "Notes",
+            Command::MergeParagraphs {
+                paragraph: paragraph_with(&probe, "First"),
+            },
+        ),
+        (
+            "Grid",
+            Command::RemoveNode {
+                node: inside("Grid", |k| matches!(k, NodeKind::Table(_))),
+            },
+        ),
+    ];
+    for (alias, command) in cases {
+        let mut doc = EditingDocument::open(&base).unwrap();
+        let name = format!("{command:?}");
+        edit(&mut doc, command);
+        let out = doc.export().unwrap();
+        assert_valid(alias, &out);
+        assert!(!has_control(&out, alias), "{name} left {alias}");
+        assert_editor_undo(alias, &base, &mut doc);
+    }
+
+    // Removing a bookmark leaves the contents as they were, and Word keeps
+    // the control.
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let node = inside("Notes", |k| matches!(k, NodeKind::Marker { .. }));
+    edit(&mut doc, Command::RemoveNode { node });
+    let out = doc.export().unwrap();
+    assert!(!part(&out, DOCUMENT).contains("bookmarkStart"));
+    assert!(has_control(&out, "Notes"));
+
+    // Word keeps the control when the paragraph before it joins its first
+    // paragraph, since its contents stay as they were. The engine refuses
+    // that join, which keeps it too.
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let paragraph = paragraph_with(&doc, "today.");
+    assert!(doc.run(Command::MergeParagraphs { paragraph }).is_err());
+    assert!(has_control(&doc.export().unwrap(), "Notes"));
+}
+
+/// The run that holds exactly `text`.
+fn run_with<'x>(xml: &'x str, text: &str) -> &'x str {
+    let at = xml
+        .find(&format!(">{text}</w:t>"))
+        .unwrap_or_else(|| panic!("no run {text:?}"));
+    &xml[xml[..at]
+        .rfind("<w:r>")
+        .or_else(|| xml[..at].rfind("<w:r "))
+        .unwrap()..at]
+}
+
+fn at_start(doc: &Document, needle: &str) -> docx_engine::Point {
+    docx_engine::Point::Text {
+        node: text_node(doc, needle),
+        offset: 0,
+    }
+}
+
+#[test]
+fn later_edits_keep_a_removed_one_time_control_removed() {
+    // Each edit after the first rebuilds only the paragraph it changes.
+    let base = one_time("control-placeholders", &["Notes"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let start = docx_engine::Point::Start {
+        start: paragraph_with(&doc, "Enter notes."),
+    };
+    for text in ["A", "B", "C"] {
+        let at = match text {
+            "A" => start,
+            _ => at_start(&doc, "A"),
+        };
+        edit(
+            &mut doc,
+            Command::InsertText {
+                at,
+                text: text.into(),
+            },
+        );
+    }
+    let out = doc.export().unwrap();
+    assert!(!has_control(&out, "Notes"));
+    assert!(part(&out, DOCUMENT).contains("CBA"));
+
+    let base = one_time("content-controls", &["Agree"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let command = fill(&doc, "Agree", Fill::Checked(true));
+    edit(&mut doc, command);
+    let at = docx_engine::Point::End {
+        end: paragraph_with(&doc, "☒"),
+    };
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "!".into(),
+        },
+    );
+    assert!(!has_control(&doc.export().unwrap(), "Agree"));
+}
+
+#[test]
+fn clearing_a_removed_one_time_control_does_not_bring_its_prompt_back() {
+    let base = one_time("control-placeholders", &["Notes"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let at = docx_engine::Point::Start {
+        start: paragraph_with(&doc, "Enter notes."),
+    };
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "Typed".into(),
+        },
+    );
+    let node = text_node(&doc, "Typed");
+    edit(
+        &mut doc,
+        Command::ReplaceText {
+            node,
+            range: None,
+            text: String::new(),
+        },
+    );
+    let out = doc.export().unwrap();
+    assert!(!part(&out, DOCUMENT).contains("Enter notes."));
+    assert!(!has_control(&out, "Notes"));
+}
+
+#[test]
+fn a_removed_plain_text_control_takes_later_formatting() {
+    let not_bold = Format {
+        bold: Some(false),
+        ..Default::default()
+    };
+    let base = one_time("content-controls", &["Name"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let command = fill(&doc, "Name", Fill::Text("Ada".into()));
+    edit(&mut doc, command);
+    let node = text_node(&doc, "Ada");
+    let (from, to) = (
+        docx_engine::Point::Text { node, offset: 0 },
+        docx_engine::Point::Text { node, offset: 1 },
+    );
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from,
+            to,
+            format: not_bold,
+        },
+    );
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(
+        !run_with(&xml, "A").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "A")
+    );
+    assert!(run_with(&xml, "da").contains("<w:b/>"));
+
+    let base = one_time("content-controls", &["Address"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let paragraph = paragraph_with(&doc, "1 Old Street");
+    let (from, to) = (
+        docx_engine::Point::Start { start: paragraph },
+        docx_engine::Point::End { end: paragraph },
+    );
+    let bold = Format {
+        bold: Some(true),
+        ..Default::default()
+    };
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from,
+            to,
+            format: bold,
+        },
+    );
+    let at = at_start(&doc, "1 Old");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "X".into(),
+        },
+    );
+    let node = text_node(&doc, "X1 Old");
+    let (from, to) = (
+        docx_engine::Point::Text { node, offset: 0 },
+        docx_engine::Point::Text { node, offset: 1 },
+    );
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from,
+            to,
+            format: not_bold,
+        },
+    );
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(!has_control(&doc.export().unwrap(), "Address"));
+    assert!(
+        !run_with(&xml, "X").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "X")
+    );
+}
+
+#[test]
+fn a_paragraph_split_from_a_removed_plain_text_control_keeps_its_format() {
+    let base = one_time("content-controls", &["Address"]);
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let paragraph = paragraph_with(&doc, "1 Old Street");
+    let (from, to) = (
+        docx_engine::Point::Start { start: paragraph },
+        docx_engine::Point::End { end: paragraph },
+    );
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from,
+            to,
+            format: Format {
+                bold: Some(true),
+                ..Default::default()
+            },
+        },
+    );
+    let at = at_start(&doc, "1 Old");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "X".into(),
+        },
+    );
+    let at = docx_engine::Point::Text {
+        node: text_node(&doc, "X1 Old"),
+        offset: 3,
+    };
+    edit(&mut doc, Command::SplitParagraph { at });
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    let marks = xml.matches("<w:pPr><w:rPr><w:b/>").count();
+    assert_eq!(marks, 2, "{xml}");
+    assert!(
+        run_with(&xml, "X1 ").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "X1 ")
+    );
+    assert!(
+        run_with(&xml, "Old Street").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "Old Street")
+    );
+
+    // Emptying the first paragraph and joining it takes away the mark the
+    // control's format was stated on.
+    let node = text_node(&doc, "X1 ");
+    edit(
+        &mut doc,
+        Command::ReplaceText {
+            node,
+            range: None,
+            text: String::new(),
+        },
+    );
+    let paragraphs = doc.paragraphs();
+    let second = paragraph_with(&doc, "Old Street");
+    let paragraph = paragraphs[paragraphs.iter().position(|&p| p == second).unwrap() - 1];
+    edit(&mut doc, Command::MergeParagraphs { paragraph });
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(
+        run_with(&xml, "Old Street").contains("<w:b/>"),
+        "{}",
+        run_with(&xml, "Old Street")
+    );
+}
+
+#[test]
+fn removing_a_control_inside_a_cell_leaves_column_edits_alone() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    let cell = |body: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p>{body}</w:p></w:tc>"#
+        )
+    };
+    let inner = r#"<w:sdt><w:sdtPr><w:alias w:val="In"/><w:id w:val="402"/></w:sdtPr><w:sdtContent><w:r><w:t>In</w:t></w:r></w:sdtContent></w:sdt>"#;
+    let table = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{}{}</w:tr></w:tbl>"#,
+        cell(inner),
+        cell("<w:r><w:t>B1</w:t></w:r>")
+    );
+    let base = rewrite(
+        &bytes,
+        DOCUMENT,
+        Some(format!("{}{table}{}", &xml[..start], &xml[end..]).as_bytes()),
+    );
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let node = control(&doc, "In");
+    edit(&mut doc, Command::RemoveNode { node });
+    let table = (doc
+        .descendants(doc.stories().next().unwrap().id)
+        .into_iter())
+    .find(|&id| matches!(doc.node(id).unwrap().kind, NodeKind::Table(_)))
+    .unwrap();
+    edit(&mut doc, Command::RemoveColumn { table, index: 1 });
+    assert!(!part(&doc.export().unwrap(), DOCUMENT).contains("B1"));
+}
+
+#[test]
+fn a_removed_cell_control_refuses_column_edits_until_reopened() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    let cell = |text: &str| {
+        format!(
+            r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"#
+        )
+    };
+    let table = format!(
+        r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:sdt><w:sdtPr><w:alias w:val="Cell"/><w:id w:val="401"/><w:temporary/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>{}</w:tr><w:tr>{}{}</w:tr></w:tbl>"#,
+        cell("A1"),
+        cell("B1"),
+        cell("KeepA"),
+        cell("KeepB")
+    );
+    let base = rewrite(
+        &bytes,
+        DOCUMENT,
+        Some(format!("{}{table}{}", &xml[..start], &xml[end..]).as_bytes()),
+    );
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let at = at_start(&doc, "A1");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "x".into(),
+        },
+    );
+    assert!(!has_control(&doc.export().unwrap(), "Cell"));
+    let table = (doc
+        .descendants(doc.stories().next().unwrap().id)
+        .into_iter())
+    .find(|&id| matches!(doc.node(id).unwrap().kind, NodeKind::Table(_)))
+    .unwrap();
+    let refused = doc.run(Command::RemoveColumn { table, index: 0 });
+    assert!(
+        matches!(refused, Err(SessionError::Unsupported { .. })),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_removed_cell_control_in_a_nested_table_leaves_the_outer_columns_alone() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    let cell = |body: &str| {
+        format!(r#"<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>{body}</w:tc>"#)
+    };
+    let text = |text: &str| cell(&format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"));
+    let table = |cells: &str| {
+        format!(
+            r#"<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid><w:tr>{cells}</w:tr></w:tbl>"#
+        )
+    };
+    let inner = table(&format!(
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Cell"/><w:id w:val="401"/><w:temporary/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>{}"#,
+        text("Inner"),
+        text("InnerB")
+    ));
+    let outer = table(&format!(
+        "{}{}",
+        cell(&format!("{inner}<w:p/>")),
+        text("OuterB")
+    ));
+    let base = rewrite(
+        &bytes,
+        DOCUMENT,
+        Some(format!("{}{outer}{}", &xml[..start], &xml[end..]).as_bytes()),
+    );
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let at = at_start(&doc, "Inner");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at,
+            text: "x".into(),
+        },
+    );
+    assert!(!has_control(&doc.export().unwrap(), "Cell"));
+    let tables: Vec<_> = (doc
+        .descendants(doc.stories().next().unwrap().id)
+        .into_iter())
+    .filter(|&id| matches!(doc.node(id).unwrap().kind, NodeKind::Table(_)))
+    .collect();
+    let refused = doc.run(Command::RemoveColumn {
+        table: tables[1],
+        index: 1,
+    });
+    assert!(
+        matches!(refused, Err(SessionError::Unsupported { .. })),
+        "{refused:?}"
+    );
+    edit(
+        &mut doc,
+        Command::RemoveColumn {
+            table: tables[0],
+            index: 1,
+        },
+    );
+    let xml = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(!xml.contains("OuterB") && xml.contains("InnerB"), "{xml}");
+}
+
+#[test]
+fn an_unedited_one_time_plain_text_control_is_exported_as_it_was() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    for content in [
+        r#"<w:bookmarkStart w:id="1" w:name="Mark"/><w:p><w:r><w:t>Ada</w:t></w:r></w:p><w:bookmarkEnd w:id="1"/>"#,
+        r#"<w:p><w:hyperlink w:anchor="Mark"><w:r><w:t>Ada</w:t></w:r></w:hyperlink></w:p>"#,
+        r#"<w:p><w:r><w:t>Ada</w:t><w:br/><w:t>Bob</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t>Ada</w:t></w:r></w:p><w:p><w:r><w:t>Bob</w:t></w:r></w:p>"#,
+    ] {
+        let control = format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:id w:val="401"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        );
+        let base = rewrite(
+            &bytes,
+            DOCUMENT,
+            Some(format!("{}{control}{}", &xml[..start], &xml[end..]).as_bytes()),
+        );
+        let mut doc = EditingDocument::open(&base).unwrap();
+        assert!(doc.export().unwrap() == base, "{content}");
+        // An edit elsewhere leaves it too.
+        let at = at_start(&doc, "A form with");
+        edit(
+            &mut doc,
+            Command::InsertText {
+                at,
+                text: "x".into(),
+            },
+        );
+        assert!(
+            part(&doc.export().unwrap(), DOCUMENT).contains(&control),
+            "{content}"
+        );
+    }
+}
+
+#[test]
+fn filling_a_control_inside_a_one_time_control_keeps_the_outer_one() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT);
+    let start = xml
+        .find(r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/>"#)
+        .unwrap();
+    let end = xml.rfind("</w:sdt>").unwrap() + 8;
+    let inner = r#"<w:sdt><w:sdtPr><w:alias w:val="Inner"/><w:id w:val="402"/><w:dropDownList><w:listItem w:displayText="Alpha" w:value="A"/><w:listItem w:displayText="Beta" w:value="B"/></w:dropDownList></w:sdtPr><w:sdtContent><w:r><w:t>Beta</w:t></w:r></w:sdtContent></w:sdt>"#;
+    let outer = format!(
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Outer"/><w:id w:val="401"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t xml:space="preserve">Pick: </w:t></w:r>{inner}</w:p></w:sdtContent></w:sdt>"#
+    );
+    let xml = format!("{}{}{}", &xml[..start], outer, &xml[end..]);
+    let base = rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()));
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let command = fill(&doc, "Inner", Fill::Item("A".into()));
+    edit(&mut doc, command);
+    let out = doc.export().unwrap();
+    assert!(has_control(&out, "Outer") && has_control(&out, "Inner"));
+    assert!(part(&out, DOCUMENT).contains("Alpha</w:t>"));
+    assert_editor_undo("nested", &base, &mut doc);
+}
+
+#[test]
+fn deleting_only_a_bookmark_keeps_a_one_time_control() {
+    let bytes = generated("control-one-time");
+    let xml = part(&bytes, DOCUMENT).replacen(
+        r#"<w:temporary/><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:p>"#,
+        r#"<w:temporary/></w:sdtPr><w:sdtContent><w:p>"#,
+        1,
+    );
+    let xml = xml.replacen(
+        r#"<w:sdtContent><w:p><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Enter notes.</w:t></w:r></w:p></w:sdtContent>"#,
+        r#"<w:sdtContent><w:p><w:r><w:t>Ada</w:t></w:r><w:bookmarkStart w:id="1" w:name="Mark"/><w:bookmarkEnd w:id="1"/><w:r><w:t>Bob</w:t></w:r></w:p></w:sdtContent>"#,
+        1,
+    );
+    let base = rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()));
+    let mut doc = EditingDocument::open(&base).unwrap();
+    let from = docx_engine::Point::Text {
+        node: text_node(&doc, "Ada"),
+        offset: 3,
+    };
+    let to = at_start(&doc, "Bob");
+    edit(
+        &mut doc,
+        Command::ReplaceRange {
+            from,
+            to,
+            text: String::new(),
+            track: None,
+        },
+    );
+    let out = doc.export().unwrap();
+    assert!(!part(&out, DOCUMENT).contains("bookmarkStart"));
+    assert!(has_control(&out, "Notes"));
+}
+
+#[test]
+fn typing_removes_a_one_time_control_around_a_paragraph_or_a_cell() {
+    for alias in ["Notes", "Product"] {
+        let base = one_time("control-placeholders", &[alias]);
+        let mut doc = EditingDocument::open(&base).unwrap();
+        let prompt = if alias == "Notes" {
+            "Enter notes."
+        } else {
+            "product."
+        };
+        let start = docx_engine::Point::Start {
+            start: paragraph_with(&doc, prompt),
+        };
+        edit(
+            &mut doc,
+            Command::InsertText {
+                at: start,
+                text: "Typed".into(),
+            },
+        );
+        let out = doc.export().unwrap();
+        assert_valid(alias, &out);
+        assert!(!has_control(&out, alias), "{alias} stayed");
+        let xml = part(&out, DOCUMENT);
+        assert!(xml.contains("Typed"), "{alias}");
+        assert_eq!(xml.matches("<w:tc>").count(), 2, "{alias}: the cells stay");
+        assert_editor_undo(alias, &base, &mut doc);
+    }
+}
+
+#[test]
+fn a_control_that_turns_one_time_off_stays_when_typed_in() {
+    for (value, stays) in [
+        ("false", true),
+        (" false ", true),
+        (" 0 ", true),
+        (" 1 ", false),
+    ] {
+        let bytes = with_body(&format!(
+            r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:temporary w:val="{value}"/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#
+        ));
+        let mut doc = EditingDocument::open(&bytes).unwrap();
+        let at = at_start(&doc, "Ada");
+        edit(
+            &mut doc,
+            Command::InsertText {
+                at,
+                text: "x".into(),
+            },
+        );
+        assert_eq!(
+            has_control(&doc.export().unwrap(), "Name"),
+            stays,
+            "{value:?}"
+        );
+    }
+}
+
+#[test]
+fn a_one_time_plain_text_control_keeps_its_formatting_when_typing_removes_it() {
+    let bytes = with_body(
+        r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Name"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt></w:p>"#,
+    );
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let ada = text_node(&doc, "Ada");
+    let bold = docx_engine::Format {
+        bold: Some(true),
+        ..Default::default()
+    };
+    edit(
+        &mut doc,
+        Command::FormatRange {
+            from: at(ada, 0),
+            to: at(ada, 1),
+            format: bold,
+        },
+    );
+    let ada = text_node(&doc, "Ada");
+    edit(
+        &mut doc,
+        Command::InsertText {
+            at: at(ada, 3),
+            text: "x".into(),
+        },
+    );
+    let out = doc.export().unwrap();
+    assert_valid("formatted", &out);
+    let xml = part(&out, DOCUMENT);
+    assert!(!xml.contains("<w:sdt>"), "{xml}");
+    let body = &xml[xml.find("<w:body>").unwrap()..];
+    assert!(
+        body.contains("<w:b/>")
+            && texts(&Document::open(&out).unwrap())
+                .concat()
+                .contains("Adax"),
+        "{body}"
+    );
 }

@@ -583,6 +583,31 @@ fn control_placeholders() -> String {
     .concat()
 }
 
+/// One-time controls (`w:temporary`): one in a line and one around a paragraph
+/// that show their placeholders, one around two paragraphs, and one around two
+/// more controls. Of those, one is a one-time control with another in its line,
+/// and one is not one-time.
+fn control_one_time() -> String {
+    let placeholder = |text: &str| {
+        format!(r#"<w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>{text}</w:t></w:r>"#)
+    };
+    [
+        p("A form with one-time controls."),
+        format!(
+            r#"<w:p><w:r><w:t xml:space="preserve">Name: </w:t></w:r><w:sdt><w:sdtPr><w:rPr><w:b/></w:rPr><w:alias w:val="Name"/><w:id w:val="301"/><w:temporary/><w:showingPlcHdr/><w:text/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> today.</w:t></w:r></w:p>"#,
+            placeholder("Click to enter a name.")
+        ),
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="Notes"/><w:id w:val="302"/><w:temporary/><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:p>{}</w:p></w:sdtContent></w:sdt>"#,
+            placeholder("Enter notes.")
+        ),
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Steps"/><w:id w:val="303"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>First step</w:t></w:r></w:p><w:p><w:r><w:t>Second step</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
+        r#"<w:sdt><w:sdtPr><w:alias w:val="Group"/><w:id w:val="306"/><w:temporary/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:alias w:val="Order"/><w:id w:val="304"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Start</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Item"/><w:id w:val="305"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t>Tail</w:t></w:r></w:p></w:sdtContent></w:sdt><w:sdt><w:sdtPr><w:alias w:val="Kept"/><w:id w:val="307"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Left</w:t></w:r></w:p><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>Below</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
+        p("After the form."),
+    ]
+    .concat()
+}
+
 /// A paragraph with a hidden run after every word, so that one sits at each
 /// line wrap whatever the fonts measure, and one ends the paragraph.
 fn hidden_text() -> String {
@@ -2070,6 +2095,7 @@ fn main() {
         ("commented-pictures", commented_pictures()),
         ("content-controls", Fixture::new(format!("{}{SECT}", content_controls()))),
         ("control-placeholders", Fixture::new(format!("{}{SECT}", control_placeholders()))),
+        ("control-one-time", Fixture::new(format!("{}{SECT}", control_one_time()))),
         ("hidden-text", Fixture::new(format!("{}{SECT}", hidden_text()))),
         ("table-styles", table_styles()),
         ("double-borders", double_borders()),

@@ -14,6 +14,21 @@ use crate::structure::{fits, refuse, Leaf};
 use crate::Document;
 
 impl Document {
+    /// Puts an attached control's children in its place, and detaches it.
+    /// What a control may hold, its parent may. Its tags can declare a
+    /// namespace the children use.
+    pub(crate) fn unwrap(&mut self, id: NodeId) {
+        let scope = self.content_scope(id);
+        let (parent, at) = self.detach(id);
+        let into = self.content_scope(parent);
+        let inner = std::mem::take(&mut self.nodes[id.index()].children);
+        for &child in &inner {
+            self.declare_namespaces(child, &scope, &into);
+            self.nodes[child.index()].parent = Some(parent);
+        }
+        self.nodes[parent.index()].children.splice(at..at, inner);
+    }
+
     /// Makes `parent` hold exactly `children`, in this order. A child comes
     /// from wherever it is, in the document or out of it, and what `parent`
     /// held and `children` leaves out is left detached. A list equal to the
@@ -91,11 +106,13 @@ impl Document {
     }
 
     /// Restore the immutable subtrees before applying the new paragraph state.
-    /// A source paragraph that disappeared in a join starts detached.
+    /// A source paragraph that disappeared in a join starts detached. The
+    /// others are in `parent`, which need not be their parent in the file.
     pub(crate) fn restore_paragraph_sources(
         &mut self,
         base: &Document,
         owners: impl Iterator<Item = NodeId>,
+        parent: NodeId,
         siblings: &[NodeId],
     ) -> std::collections::HashSet<NodeId> {
         let mut restored = std::collections::HashSet::new();
@@ -104,9 +121,11 @@ impl Document {
                 self.nodes[id.index()] = base.nodes[id.index()].clone();
                 restored.insert(id);
             }
-            if !siblings.contains(&owner) {
-                self.nodes[owner.index()].parent = None;
+            if let Some(source) = base.n(owner).parent.filter(|&p| p != parent) {
+                let into = self.content_scope(parent);
+                self.declare_namespaces(owner, &base.content_scope(source), &into);
             }
+            self.nodes[owner.index()].parent = siblings.contains(&owner).then_some(parent);
         }
         restored
     }

@@ -373,10 +373,25 @@ impl Document {
         base: &Document,
         paragraph: NodeId,
         paragraph_format: Format,
+        holder_removed: bool,
         inline_controls: &[(NodeId, Format)],
     ) -> Result<(), EditError> {
-        let holder =
-            std::iter::successors(self.n(paragraph).parent, |id| self.n(*id).parent).find(|id| {
+        // A removed one-time control's prompt does not come back, and its
+        // paragraph keeps its mark's format, whether or not the paragraph
+        // already stands outside the control.
+        if holder_removed {
+            for child in self.n(paragraph).children.clone() {
+                if self.n(child).support.is_placeholder_content() {
+                    self.detach(child);
+                }
+            }
+            if paragraph_format != Format::default() {
+                self.format_paragraph_mark(paragraph, paragraph_format)?;
+            }
+        }
+        let holder = std::iter::successors(self.n(paragraph).parent, |id| self.n(*id).parent)
+            .filter(|_| !holder_removed)
+            .find(|id| {
                 let node = self.n(*id);
                 node.support == Support::Editable
                     && matches!(node.kind, NodeKind::ContentControl { .. })

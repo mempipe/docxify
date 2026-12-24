@@ -93,6 +93,12 @@ fn restructure(
             return Ok(false);
         }
         let owner = strand.key.parse().ok().filter(|id| is_paragraph(*id));
+        // Whether a one-time plain-text control still holds its content is
+        // for the full build to decide.
+        let plain = owner.and_then(|p| base.ancestor(p, |k| k.plain_text_multiline().is_some()));
+        if plain.is_some_and(|c| is_one_time(base, c) && !control_removed(&view.state, c)) {
+            return Ok(false);
+        }
         if let Some(owner) = owner {
             let mut runs = Vec::new();
             collect(base, owner, owner, &mut runs);
@@ -108,9 +114,15 @@ fn restructure(
     let reading = |strands: &[Strand]| Reading::from_strands(strands.iter().map(|s| (s, None)));
     let (old_units, new_units) = (reading(old)?, reading(new)?);
     let end = start + old_units.len();
+    // The strands are all of one region.
+    let around = control_around(base, &new[0].key);
+    // Both states hold the same facts.
+    let facts = removal_facts(&view.state)?;
+    let removed_before = removed_controls(base, &old_units, around, facts.clone())?;
+    let removed = removed_controls(base, &new_units, around, facts)?;
     let (before, after) = (
-        group(base, &old_units, &previous.state)?,
-        group(base, &new_units, &view.state)?,
+        group(base, &old_units, around, &removed_before)?,
+        group(base, &new_units, around, &removed)?,
     );
     let within = |id| {
         seeded.contains_key(&id)
@@ -285,9 +297,12 @@ fn restructure(
     // The strand's source nodes read as the file has them before they are
     // written, as in a full build. Facts about them are stated again.
     if !independent {
-        let source =
-            view.document
-                .restore_paragraph_sources(base, seeded.keys().copied(), &children);
+        let source = view.document.restore_paragraph_sources(
+            base,
+            seeded.keys().copied(),
+            parent,
+            &children,
+        );
         apply_node_facts(&mut view.document, &view.state, Some(&source))?;
     }
     let located: Vec<Located> = (after.into_iter().skip(prefix).take(take))
@@ -355,6 +370,7 @@ fn restructure(
             located.get(i + 1).map(|p| &p.paragraph),
         )?;
     }
+    unwrap_controls(&mut view.document, &removed);
     listed = listed || blocks.iter().any(|p| view.document.list_ref(*p).is_some());
     let list_order_changed = listed
         && (old_nodes != blocks

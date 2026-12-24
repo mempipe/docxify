@@ -132,7 +132,9 @@ function marked(last: DecorationSet, state: EditorState): DecorationSet {
   }
   const kept = stale.length ? last.remove(stale) : last;
   if (!want.size) return kept;
-  return kept.add(state.doc, [...want].map(([from, to]) => Decoration.node(from, to, {}, { nearby: true })));
+  // ProseMirror silently drops a mark that follows a later block's.
+  const added = [...want].sort(([a], [b]) => a - b);
+  return kept.add(state.doc, added.map(([from, to]) => Decoration.node(from, to, {}, { nearby: true })));
 }
 
 const drawn = (decorations: readonly Decoration[]) => decorations.some((d) => d.spec.nearby);

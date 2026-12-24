@@ -60,7 +60,7 @@ const inlineControlDOM = (input: boolean) => (node: PMNode): DOMOutputSpec => {
   // Native composition can cross an inline span boundary. An uneditable
   // character on each side keeps the browser inside the chosen text container.
   const edge: DOMOutputSpec = ["span", { contenteditable: "false", "aria-hidden": "true" }, "\u200b"];
-  return ["span", { ...attrs, ...(label && { role: "group", "aria-label": label }) }, edge, ["span", { class: "control-value" }, 0], edge];
+  return ["span", { ...attrs, ...(node.attrs.temporary && { "data-temporary": "" }), ...(label && { role: "group", "aria-label": label }) }, edge, ["span", { class: "control-value" }, 0], edge];
 };
 
 const atomDOM = (tag: "div" | "span", body = false) => (node: PMNode) => {
@@ -114,16 +114,16 @@ export const schema = new Schema({
       group: "block",
       content: "block*",
       isolating: true,
-      attrs: { id: {} },
+      attrs: { id: {}, temporary: { default: false } },
       toDOM: (node) => ["div", { "data-node": node.attrs.id }, 0],
     },
     inline_control: {
       group: "inline", inline: true, content: "(text | inline_atom)*", selectable: false,
-      attrs: { id: {}, prompt: { default: null } },
+      attrs: { id: {}, temporary: { default: false }, prompt: { default: null } },
       toDOM: inlineControlDOM(true),
       parseDOM: [{
         tag: "span.inline-control[data-node]",
-        getAttrs: (dom) => ({ id: dom.dataset.node }),
+        getAttrs: (dom) => ({ id: dom.dataset.node, temporary: dom.dataset.temporary !== undefined }),
         // A browser-rebuilt span still holds the noneditable edge characters outside its value.
         contentElement: (dom) => dom.querySelector<HTMLElement>(".control-value") ?? dom,
       }],
@@ -243,7 +243,7 @@ export function blocks() {
         if (!typedIn(node)) break;
         const value: PMNode[] = [];
         if (!node.placeholder) node.children?.forEach((child) => inline(child, outer, value));
-        out.push(nodes.inline_control.create({ id: node.id, prompt: value.length ? null : node }, value));
+        out.push(nodes.inline_control.create({ id: node.id, temporary: !!node.temporary, prompt: value.length ? null : node }, value));
         return;
       }
       case "run":
@@ -280,7 +280,7 @@ export function blocks() {
       }
       case "content_control":
         if (!typedIn(node)) break;
-        return nodes.control.create({ id: node.id }, (node.children ?? []).map(block));
+        return nodes.control.create({ id: node.id, temporary: !!node.temporary }, (node.children ?? []).map(block));
       case "table": {
         const rows = (node.children ?? []).map((row) => {
           if (row.type !== "row") return block(row);
