@@ -330,24 +330,17 @@ impl Shape {
     ) -> Result<(), SessionError> {
         // Table policy is checked before recording any fact. The resolver
         // reruns this explicitly ordered structural intent, never text edits.
+        let in_control = |id| {
+            (base.node(id).and_then(|n| n.parent))
+                .is_some_and(|c| matches!(base.n(c).kind, NodeKind::ContentControl { .. }))
+        };
         if let Command::InsertColumn { table, .. } | Command::RemoveColumn { table, .. } = command {
-            // A control around a cell stands in its row, in place of a cell.
-            // Once it is removed, the cell itself does.
-            let parent = |id| doc.node(id).and_then(|n| n.parent);
-            let removed_cell_control = (base.node(*table).is_some())
-                .then(|| base.rows(*table))
-                .into_iter()
-                .flatten()
-                .filter(|&row| attached(doc, row))
-                .any(|row| {
-                    (base.n(row).children.iter())
-                        .filter(|&&c| matches!(base.n(c).kind, NodeKind::ContentControl { .. }))
-                        .flat_map(|&c| &base.n(c).children)
-                        .any(|&cell| parent(cell) == Some(row))
-                });
-            // The source grid still has the control, so the column would
-            // wait for it as for a real obstruction.
-            if removed_cell_control {
+            // Once a control around a cell is removed, its row holds the cell
+            // itself. The source grid still has the control, so the column
+            // would wait for it as for a real obstruction.
+            if attached(doc, *table)
+                && (doc.rows(*table)).any(|r| doc.n(r).children.iter().any(|&c| in_control(c)))
+            {
                 return Err(SessionError::Unsupported {
                     command: command.name(),
                     reason: "a removed control around a cell keeps the table's columns until the file is reopened",
@@ -374,10 +367,6 @@ impl Shape {
             // The new cell is made from the source cell, where a removed
             // control still holds the paragraphs it left in the shown one.
             // A cell the control itself held has no source: its copy is bare.
-            let in_control = |id| {
-                (base.node(id).and_then(|n| n.parent))
-                    .is_some_and(|c| matches!(base.n(c).kind, NodeKind::ContentControl { .. }))
-            };
             let p = (doc.n(template).children.iter().copied())
                 .filter(|_| !in_control(template))
                 .find(|&p| {

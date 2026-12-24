@@ -755,7 +755,7 @@ fn removal_facts(state: &State) -> Result<HashSet<NodeId>, SessionError> {
         .collect()
 }
 
-/// The controls that are not shown: those a removal fact names, and
+/// The controls that are not shown: the `removed` ones a fact names, and
 /// plain-text ones around content they cannot hold. Undo can expose a control
 /// around content added while it was removed. Only units a session states
 /// count, so a control stays around whatever the file has in it. `around` is
@@ -764,9 +764,8 @@ fn removed_controls(
     base: &Document,
     units: &Reading,
     mut around: Option<NodeId>,
-    state: &State,
+    mut removed: HashSet<NodeId>,
 ) -> Result<HashSet<NodeId>, SessionError> {
-    let mut removed = removal_facts(state)?;
     for unit in units.range(..) {
         if let Content::Item { kind, name } = &unit.content {
             if kind == SCOPE {
@@ -951,7 +950,7 @@ pub fn paragraphs(base: &Document, raw: &State) -> Result<Vec<Paragraph>, Sessio
     let store = PositionState::new(raw.clone(), shape);
     let units = store.reading()?;
     let around = (store.strands().first()).and_then(|s| control_around(base, &s.key));
-    let removed = removed_controls(base, &units, around, &store)?;
+    let removed = removed_controls(base, &units, around, removal_facts(&store)?)?;
     Ok(group(base, &units, around, &removed)?
         .into_iter()
         .map(|p| p.paragraph)
@@ -1636,7 +1635,7 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
     let seeded: HashMap<_, _> = body(base)?.into_iter().collect();
     let units = store.reading()?;
     let around = (store.strands().first()).and_then(|s| control_around(base, &s.key));
-    let removed = removed_controls(base, &units, around, store)?;
+    let removed = removed_controls(base, &units, around, removal_facts(store)?)?;
     // A preserved-only document has no editable region. Do not invent a
     // paragraph for it; facts (such as control fills) still apply below.
     let located = if units.is_empty() && regions.is_empty() {
@@ -2018,9 +2017,9 @@ fn value(set: Option<bool>) -> Option<&'static str> {
 }
 
 /// A marker such as a bookmark, a permission range or a proofing mark is not
-/// part of the contents of a control. A field's delimiter stands for its field.
+/// part of the contents of a control.
 fn is_content(kind: &NodeKind) -> bool {
-    !matches!(kind, NodeKind::Marker { element, .. } if !element.ends_with("fldChar"))
+    !matches!(kind, NodeKind::Marker { .. })
 }
 
 fn one_time_plain_text(doc: &Document, id: NodeId) -> bool {

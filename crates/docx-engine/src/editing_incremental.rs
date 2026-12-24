@@ -42,7 +42,6 @@ pub(super) fn update(
         if !restructure(base, &mut view, previous, index, start)? {
             return Ok(None);
         }
-        unwrap_controls(&mut view.document, &removal_facts(&view.state)?);
     }
     Ok(Some(Arc::new(view)))
 }
@@ -117,15 +116,13 @@ fn restructure(
     let end = start + old_units.len();
     // The strands are all of one region.
     let around = control_around(base, &new[0].key);
-    let removed = |units, state| removed_controls(base, units, around, state);
+    // Both states hold the same facts.
+    let facts = removal_facts(&view.state)?;
+    let removed_before = removed_controls(base, &old_units, around, facts.clone())?;
+    let removed = removed_controls(base, &new_units, around, facts)?;
     let (before, after) = (
-        group(
-            base,
-            &old_units,
-            around,
-            &removed(&old_units, &previous.state)?,
-        )?,
-        group(base, &new_units, around, &removed(&new_units, &view.state)?)?,
+        group(base, &old_units, around, &removed_before)?,
+        group(base, &new_units, around, &removed)?,
     );
     let within = |id| {
         seeded.contains_key(&id)
@@ -373,6 +370,7 @@ fn restructure(
             located.get(i + 1).map(|p| &p.paragraph),
         )?;
     }
+    unwrap_controls(&mut view.document, &removed);
     listed = listed || blocks.iter().any(|p| view.document.list_ref(*p).is_some());
     let list_order_changed = listed
         && (old_nodes != blocks
