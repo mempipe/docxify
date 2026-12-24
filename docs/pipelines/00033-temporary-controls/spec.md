@@ -1,16 +1,20 @@
 # One-time control decisions
 
-Word evidence is from Word 16.115.3 for Mac on 2026-12-19 to 2026-12-21. Five probe documents hold one-time controls.
+Word evidence is from Word 16.115.3 for Mac on 2026-12-19 to 2026-12-24. Seven probe documents hold one-time controls.
 
 - The first holds inline plain and rich text, with and without a prompt, a check box, a drop-down list, a date, block plain and rich text, and a control around a table cell.
 - The second holds inline plain text locked against deletion, inline plain text with its contents locked, block rich text locked against deletion, and a combo box, a date, a check box and a drop-down list that each show a value.
 - The third holds block rich text of two paragraphs, inline rich text holding a tab, block rich text holding a table, block rich text after a plain paragraph, and inline rich text holding a bookmark.
 - The fourth holds block rich text around a table of two rows and two columns, and block and inline rich text that each hold a date field.
 - The fifth holds block and inline rich text that each hold a field whose result is already right, and inline rich text holding a name.
+- The sixth holds inline and block text, a prompt, a control around a table row, one whose tag declares a namespace, and two whose `w:temporary` is off.
+- The seventh holds controls inside each other, one-time and ordinary, inline and block, and a table in a block control.
 
-A script placed the selection with Word's scripting interface and typed, deleted or formatted with `type text`, `type backspace` and the font object, then saved. It removed a table or a bookmark with `delete`. Each case ran on its own copy. The probe and scripts are not committed.
+A script placed the selection with Word's scripting interface and typed, deleted or formatted with `type text`, `type backspace`, `type paragraph`, `insert break`, `undo` and the font object, then saved. It removed a table or a bookmark with `delete`. Each case ran on its own copy. The probe and scripts are not committed.
 
-### D1 — Any change to the contents removes the control
+### D1 — Any change to the contents removes the innermost control around it
+
+Proposed: awaiting operator approval. New since the approval: only the innermost control counts.
 
 > Which edits count as changing the contents: typing and deleting, a fill of a check box, list or date, and formatting the value?
 
@@ -18,6 +22,7 @@ ECMA-376 says the control goes "when the its contents are modified", and does no
 
 - typing, tracked typing, and a fill of any type, also when the value is the one already there;
 - deleting text, a tab, a drawing, a field or a table, or joining two of its paragraphs;
+- pressing Enter in it, or putting in a line break or a picture;
 - inserting or removing a table row or column inside it;
 - updating a field or setting its result, when the control is around the result.
 
@@ -26,6 +31,8 @@ These leave the contents as they were, and keep it:
 - formatting the value, a style, a list, a link or a comment;
 - removing a bookmark, a permission range or a proofing mark;
 - an edit that writes nothing, such as a tracked deletion of text already marked as deleted.
+
+A control inside another is a control of its own. An edit in it does not count as a change to the outer one, whatever the types. The clause does not say, and Word does this. It also keeps the control around a form while someone fills the fields in it.
 
 | Edit in Word | Control |
 | --- | --- |
@@ -52,6 +59,14 @@ These leave the contents as they were, and keep it:
 | A date field Word refreshes by itself when it opens the file | kept |
 | Adding a link or a comment to part of the text | kept |
 | Changing the paragraph style, or making the paragraph a list item | kept |
+| Enter or a line break in block rich text, a line break in inline text | removed |
+| Undo of typing in inline and block rich text | back, still one-time |
+| Typing over a prompt, then deleting what was typed | removed; the prompt does not return |
+| Typing in an ordinary control inside a one-time one, inline or block | both kept |
+| Typing in a one-time control inside another one-time one | the inner one removed; typing again removes the outer one |
+| Typing beside an inner control, or in a table, in a one-time block control | the one-time control removed; the inner one kept |
+| Typing in a control whose tag declares a namespace | removed |
+| Typing in a control whose `w:temporary` is `0` or `off` | kept |
 
 Word keeps the control in two deletions the clause does not except. The engine follows the clause and removes it:
 
