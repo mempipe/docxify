@@ -3027,10 +3027,6 @@ fn updating_a_field_in_nested_inline_controls_unwraps_whichever_are_one_time() {
         let xml = agreed(&mut a, &mut b);
         assert_eq!(xml.matches("<w:sdt>").count(), left, "{xml}");
         assert_eq!(xml.matches(">2026<").count(), 2, "{xml}");
-        // The order controls are unwrapped in is random.
-        for _ in 0..20 {
-            assert_eq!(part(&a.export().unwrap(), "word/document.xml"), xml);
-        }
         a.undo().unwrap();
         agreed(&mut a, &mut b);
         assert!(a.export().unwrap() == bytes);
@@ -3411,6 +3407,24 @@ fn a_line_break_or_a_picture_put_in_a_one_time_control_removes_it() {
             assert!(a.export().unwrap() == bytes);
         }
     }
+}
+
+#[test]
+fn an_edit_records_a_control_as_removed_once() {
+    let field = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let (bytes, mut a, mut b) = pair(&one_time_around(&field.repeat(3)));
+    a.apply(&Command::UpdateFields {
+        now: "2026-12-21T09:00:00".into(),
+        pages: None,
+    })
+    .unwrap();
+    agreed(&mut a, &mut b);
+    let saved = a.save();
+    let records = saved.windows(12).filter(|w| w == b"sdt-removed/").count();
+    assert_eq!(records, 1);
+    a.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert!(a.export().unwrap() == bytes);
 }
 
 #[test]

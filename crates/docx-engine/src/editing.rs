@@ -1429,8 +1429,8 @@ fn apply_document_facts(document: &mut Document, store: &State) -> Result<(), Se
 /// Its text keeps its own region, so a join across its former edge is still
 /// refused, and a form's fill stays read-only, until the file is reopened.
 ///
-/// The order decides that of the namespaces the content takes, which every
-/// replica must export alike.
+/// A control goes before those inside it, as their ids do. The content then
+/// takes the namespaces of both in the order one rebuilt paragraph does.
 fn unwrap_controls(document: &mut Document, removed: &BTreeSet<NodeId>) {
     for &id in removed {
         if document.node(id).is_some_and(|n| n.parent.is_some()) {
@@ -2090,6 +2090,10 @@ impl Working {
     }
 
     fn remove_control(&mut self, id: NodeId) -> Result<(), SessionError> {
+        // One command can change a control in many places, such as its fields.
+        if control_removed(&self.positions.state, id) {
+            return Ok(());
+        }
         let (client, clock) = self.positions.next_identity();
         self.positions.state.set_fact(
             format!("{REMOVED_CONTROL}{id}/{client}.{clock}"),
