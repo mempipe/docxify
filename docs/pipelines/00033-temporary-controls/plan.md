@@ -12,7 +12,7 @@
 Each new test failed before the change it covers, or with the line it guards taken out.
 
 - `cargo test --release -p docx-engine -p docx-engine-yrs` passed 603 tests, 50 of them new. The new ones are in `crates/docx-engine/tests/codec/controls.rs` and `crates/docx-engine-yrs/tests/controls.rs`. They cover:
-  - the edits that remove a control ([D1](spec.md)), in inline, block and cell controls, nested ones included, and formatting or removing a bookmark, which keep it. A style, a list, a link and a comment have no test: those commands never record a removal;
+  - the edits that remove a control ([D1](spec.md)), in inline, block and cell controls, nested ones included, and formatting or removing a bookmark, which keep it. No test checks that a style, a list, a link or a comment leaves a control that was never removed in place: those commands never record a removal;
   - the controls that stay ([D2](spec.md)), and a control whose `w:temporary` is off, also with spaces around the value;
   - undo, redo, clearing, and edits from two replicas, compared with a fresh export after each sync ([D3](spec.md));
   - what a removed plain-text control's text keeps, and what keeps the control removed after undo ([D4](spec.md)).
