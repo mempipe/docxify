@@ -759,19 +759,24 @@ fn removed_controls(
     mut around: Option<NodeId>,
     mut removed: BTreeSet<NodeId>,
 ) -> Result<BTreeSet<NodeId>, SessionError> {
+    let mut in_paragraph = false;
     for unit in units.range(..) {
         if let Content::Item { kind, name } = &unit.content {
             if kind == SCOPE {
                 around = control_around(base, name);
+                in_paragraph = false;
+                continue;
             }
         }
+        let after = std::mem::replace(&mut in_paragraph, true);
         let object = matches!(&unit.content, Content::Item { kind, .. } if kind == NEW_INLINE);
         let linked = unit.one(LINK).is_some_and(|target| target != UNLINKED)
             && match &unit.content {
                 Content::Char(_) => true,
                 Content::Item { kind, .. } => kind == INLINE || object,
             };
-        let split = matches!(mark_of(unit)?, Some(Mark::Made { .. }));
+        // A mark can also be made for a first paragraph that has lost its own.
+        let split = after && matches!(mark_of(unit)?, Some(Mark::Made { .. }));
         if !object && !linked && !split {
             continue;
         }

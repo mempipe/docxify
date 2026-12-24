@@ -2607,7 +2607,7 @@ fn undo_keeps_a_one_time_plain_text_control_removed_around_what_it_cannot_hold()
 }
 
 #[test]
-fn undo_keeps_a_one_time_control_removed_around_a_paragraph_someone_added() {
+fn undo_keeps_a_one_time_control_removed_around_a_second_paragraph() {
     let prompt = ONE_TIME_BLOCK.replace("<w:temporary/>", "<w:temporary/><w:showingPlcHdr/>");
     for (body, join) in [
         (ONE_TIME_BLOCK, false),
@@ -2624,8 +2624,8 @@ fn undo_keeps_a_one_time_control_removed_around_a_paragraph_someone_added() {
         b.apply(&Command::SplitParagraph { at: at(node, 1) })
             .unwrap();
         if join {
-            // Joining an emptied paragraph takes away the file's own mark, so
-            // the paragraph Enter made is the only one left.
+            // The paragraph Enter made is the only one left, so the control
+            // can hold it.
             let from = Point::Start { start: paragraph };
             let to = Point::End { end: paragraph };
             let (text, track) = (String::new(), None);
@@ -2641,7 +2641,7 @@ fn undo_keeps_a_one_time_control_removed_around_a_paragraph_someone_added() {
         let split = agreed(&mut a, &mut b);
         a.undo().unwrap();
         let xml = agreed(&mut a, &mut b);
-        assert!(!xml.contains("<w:sdt>"), "{xml}");
+        assert_eq!(xml.contains("<w:sdt>"), join, "{xml}");
         assert_eq!(
             xml.matches("</w:p>").count(),
             split.matches("</w:p>").count(),
@@ -3532,4 +3532,36 @@ fn removing_a_bookmark_beside_a_removed_control_keeps_the_one_around_it() {
         xml.contains("Rich") && !xml.contains("bookmarkStart"),
         "{xml}"
     );
+}
+
+#[test]
+fn styling_a_paragraph_that_lost_its_mark_keeps_the_control_around_it() {
+    for body in [ONE_TIME_BLOCK, ONE_TIME_CELL] {
+        let (bytes, mut a, mut b) = pair(&body.replace("Ada", "OneTwo"));
+        let mut typist = Replica::join(3, &bytes, &a.save()).unwrap();
+        type_in(&mut typist, "Plain", "x");
+        agreed(&mut a, &mut typist);
+        let node = text_node(a.view().unwrap(), "OneTwox");
+        a.apply(&Command::SplitParagraph { at: at(node, 3) })
+            .unwrap();
+        agreed(&mut a, &mut b);
+        join_from_both_sides(&mut a, &mut b);
+        agreed(&mut a, &mut b);
+        agreed(&mut a, &mut typist);
+        typist.undo().unwrap();
+        assert!(agreed(&mut a, &mut typist).contains("<w:sdt>"));
+        let node = text_node(a.view().unwrap(), "Two");
+        let paragraph = paragraph_around(a.view().unwrap(), node);
+        a.apply(&Command::SetList {
+            from: Point::Start { start: paragraph },
+            to: Point::End { end: paragraph },
+            kind: Some(docx_engine::ListKind::Bullet),
+        })
+        .unwrap();
+        let xml = agreed(&mut a, &mut typist);
+        assert!(
+            xml.contains("<w:sdt>") && xml.contains("<w:numPr>"),
+            "{xml}"
+        );
+    }
 }
