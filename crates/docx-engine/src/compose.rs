@@ -15,11 +15,15 @@ use crate::Document;
 
 impl Document {
     /// Puts an attached control's children in its place, and detaches it.
-    /// What a control may hold, its parent may.
+    /// What a control may hold, its parent may. Its tags can declare a
+    /// namespace the children use.
     pub(crate) fn unwrap(&mut self, id: NodeId) {
+        let scope = self.content_scope(id);
         let (parent, at) = self.detach(id);
+        let into = self.content_scope(parent);
         let inner = std::mem::take(&mut self.nodes[id.index()].children);
-        for child in &inner {
+        for &child in &inner {
+            self.declare_namespaces(child, &scope, &into);
             self.nodes[child.index()].parent = Some(parent);
         }
         self.nodes[parent.index()].children.splice(at..at, inner);
@@ -116,6 +120,10 @@ impl Document {
             for id in std::iter::once(owner).chain(base.descendants(owner)) {
                 self.nodes[id.index()] = base.nodes[id.index()].clone();
                 restored.insert(id);
+            }
+            if let Some(source) = base.n(owner).parent.filter(|&p| p != parent) {
+                let into = self.content_scope(parent);
+                self.declare_namespaces(owner, &base.content_scope(source), &into);
             }
             self.nodes[owner.index()].parent = siblings.contains(&owner).then_some(parent);
         }

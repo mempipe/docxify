@@ -3294,3 +3294,84 @@ fn a_control_a_link_hides_returns_after_an_edit_in_its_text() {
         assert!(xml.contains("<w:sdt>"), "{xml}");
     }
 }
+
+/// Removing a control drops its tags, and with them the namespaces they
+/// declare. Its content can use those, and so can what is made from it.
+#[test]
+fn the_text_a_control_leaves_keeps_the_namespaces_its_tags_declared() {
+    const Q: &str = r#"xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main""#;
+    let properties =
+        r#"<w:sdtPr><w:alias w:val="Plain"/><w:id w:val="5"/><w:temporary/><w:text/></w:sdtPr>"#;
+    let run = "<q:r><q:rPr><q:b/></q:rPr><q:t>Ada</q:t></q:r>";
+    let paragraph = format!("<q:p><q:pPr><q:jc q:val=\"center\"/></q:pPr>{run}</q:p>");
+    let around = |content: &str| {
+        [
+            format!("<w:sdt {Q}>{properties}<w:sdtContent>{content}</w:sdtContent></w:sdt>"),
+            format!("<w:sdt>{properties}<w:sdtContent {Q}>{content}</w:sdtContent></w:sdt>"),
+        ]
+    };
+    let blocks = around(&paragraph).map(|control| format!("{control}<w:p/>"));
+    let lines = around(run).map(|control| format!("<w:p>{control}</w:p>"));
+    let nested = around(&paragraph).map(|control| one_time_around(&control));
+    let cells = around(&format!("<q:tc><q:tcPr/>{paragraph}</q:tc>")).map(|control| {
+        let start = ONE_TIME_CELL.find("<w:sdt>").unwrap();
+        let end = ONE_TIME_CELL.find("</w:sdt>").unwrap() + "</w:sdt>".len();
+        format!(
+            "{}{control}{}",
+            &ONE_TIME_CELL[..start],
+            &ONE_TIME_CELL[end..]
+        )
+    });
+    for body in [blocks, lines, nested, cells].concat() {
+        let (bytes, mut a, mut b) = pair(&body);
+        let mut reads = |a: &mut Replica, text: &str| {
+            let xml = agreed(a, &mut b);
+            let doc = Document::open(&a.export().unwrap()).unwrap_or_else(|e| panic!("{e}: {xml}"));
+            find_text(&doc, text).unwrap_or_else(|| panic!("no {text:?}: {xml}"));
+            xml
+        };
+        type_in(&mut a, "Plain", "x");
+        let xml = reads(&mut a, "Adax");
+        assert!(!xml.contains("<w:sdt"), "{xml}");
+        let node = text_node(a.view().unwrap(), "Adax");
+        a.apply(&Command::InsertText {
+            at: at(node, 4),
+            text: "y".into(),
+        })
+        .unwrap();
+        reads(&mut a, "Adaxy");
+        let node = text_node(a.view().unwrap(), "Adaxy");
+        a.apply(&Command::SplitParagraph { at: at(node, 2) })
+            .unwrap();
+        reads(&mut a, "axy");
+        while a.undo().unwrap() {
+            reads(&mut a, "a");
+        }
+        assert!(a.export().unwrap() == bytes);
+    }
+}
+
+#[test]
+fn a_filled_control_keeps_the_namespaces_of_the_paragraph_it_came_from() {
+    let body = r#"<w:p><w:r><w:t>First</w:t></w:r></w:p><w:p xmlns:q="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:r><w:t>Size </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Size"/><w:id w:val="5"/><w:temporary/><w:dropDownList><w:listItem w:displayText="Small" w:value="S"/><w:listItem w:displayText="Large" w:value="L"/></w:dropDownList></w:sdtPr><w:sdtContent><w:r><w:rPr><q:b/></w:rPr><w:t>Small</w:t></w:r></w:sdtContent></w:sdt></w:p>"#;
+    for fill_first in [true, false] {
+        let (_, mut a, mut b) = pair(body);
+        for fills in [fill_first, !fill_first] {
+            let doc = a.view().unwrap();
+            let command = match fills {
+                true => Command::FillContentControl {
+                    control: control(doc, "Size"),
+                    fill: docx_engine::Fill::Item("L".into()),
+                },
+                false => Command::MergeParagraphs {
+                    paragraph: paragraph_around(doc, text_node(doc, "First")),
+                },
+            };
+            a.apply(&command).unwrap();
+        }
+        let xml = agreed(&mut a, &mut b);
+        assert!(!xml.contains("<w:sdt"), "{xml}");
+        let doc = Document::open(&a.export().unwrap()).unwrap_or_else(|e| panic!("{e}: {xml}"));
+        text_node(&doc, "Large");
+    }
+}

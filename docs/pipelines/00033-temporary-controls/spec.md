@@ -62,16 +62,13 @@ Word keeps the control in two deletions the clause does not except. The engine f
 
 Word's scripting interface does not click, so check box and drop-down list fills were not checked in Word. They follow the clause. If Word keeps those controls, this decision changes.
 
-### D2 — Every control the engine edits is in scope, unless it must stay
-
-Proposed: awaiting operator approval. New since the approval: the namespace exception.
+### D2 — Every control the engine edits is in scope, unless it is locked against deletion
 
 > Which controls are in scope: inline, block and cell controls, of every type the engine edits?
 
-All of them. The clause does not distinguish them, and Word removed the inline, block and cell controls it was given. Two kinds stay, and the engine treats them as controls that are not one-time:
+All of them. The clause does not distinguish them, and Word removed the inline, block and cell controls it was given.
 
-- **Locked against deletion.** `w:lock` is `sdtLocked` or `sdtContentLocked`. The `ST_Lock` value `sdtLocked` says such a control "shall not be deleted in its entirety". The temporary clause does not say which rule wins. In Word the lock wins, for an inline and a block control. Word then drops `w:temporary`, and the engine keeps it, which changes nothing a reader sees.
-- **Declaring a namespace.** The `w:sdt` or `w:sdtContent` start tag declares a namespace binding its container does not have. Removal drops both tags, so content that uses the prefix would make the export malformed XML. No file Word saved in the probes had one. Carrying each binding onto the moved content would have to be repeated on every rebuild, which this case does not warrant.
+A control whose `w:lock` is `sdtLocked` or `sdtContentLocked` stays, and the engine treats it as one that is not one-time. The `ST_Lock` value `sdtLocked` says such a control "shall not be deleted in its entirety". The temporary clause does not say which rule wins. In Word the lock wins, for an inline and a block control. Word then drops `w:temporary`, and the engine keeps it, which changes nothing a reader sees.
 
 ### D3 — The removal is part of the edit
 

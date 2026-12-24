@@ -943,41 +943,6 @@ fn a_removed_plain_text_control_takes_later_formatting() {
 }
 
 #[test]
-fn a_one_time_control_that_declares_a_namespace_stays_and_exports_valid() {
-    let bytes = generated("control-one-time");
-    let xml = part(&bytes, DOCUMENT).replacen(
-        r#"<w:temporary/><w:showingPlcHdr/></w:sdtPr><w:sdtContent><w:p>"#,
-        r#"<w:temporary/></w:sdtPr><w:sdtContent><w:p>"#,
-        1,
-    );
-    const Q: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-    // The second declaration follows an attribute value holding a `>`.
-    for open in [
-        format!(r#"<w:sdtContent xmlns:q="{Q}">"#),
-        format!(r#"<w:sdtContent q:note="a > b" xmlns:q="{Q}">"#),
-    ] {
-        let xml = xml.replacen(
-            r#"<w:sdtContent><w:p><w:r><w:rPr><w:rStyle w:val="PlaceholderText"/></w:rPr><w:t>Enter notes.</w:t></w:r></w:p></w:sdtContent>"#,
-            &format!("{open}<q:p><q:r><q:t>Ada</q:t></q:r></q:p></w:sdtContent>"),
-            1,
-        );
-        let base = rewrite(&bytes, DOCUMENT, Some(xml.as_bytes()));
-        let mut doc = EditingDocument::open(&base).unwrap();
-        let at = at_start(&doc, "Ada");
-        edit(
-            &mut doc,
-            Command::InsertText {
-                at,
-                text: "x".into(),
-            },
-        );
-        let out = doc.export().unwrap();
-        assert_valid(&open, &out);
-        assert!(has_control(&out, "Notes"), "{open}");
-    }
-}
-
-#[test]
 fn a_paragraph_split_from_a_removed_plain_text_control_keeps_its_format() {
     let base = one_time("content-controls", &["Address"]);
     let mut doc = EditingDocument::open(&base).unwrap();

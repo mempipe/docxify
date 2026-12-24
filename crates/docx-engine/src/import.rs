@@ -712,21 +712,9 @@ impl<'a> Importer<'a> {
             && ro.is_none()
             && crate::controls::typed_in_place(&control, data_bound, lock.as_deref());
         // A lock against deletion wins over removal once edited, as in Word,
-        // which keeps such a control and drops its `w:temporary`. Removal
-        // also drops the control's tags, and a namespace one declares.
-        let bindings = |e: X| {
-            (e.namespaces()
-                .map(|ns| (ns.name().map(str::to_owned), ns.uri().to_owned())))
-            .collect::<BTreeSet<_>>()
-        };
-        let declares = |e: X| {
-            e.parent_element()
-                .is_some_and(|p| bindings(e) != bindings(p))
-        };
+        // which keeps such a control and drops its `w:temporary`.
         let temporary = props.and_then(|p| on_off(p, "temporary")).unwrap_or(false)
-            && !crate::controls::deletion_locked(lock.as_deref())
-            && !declares(el)
-            && !content.is_some_and(declares);
+            && !crate::controls::deletion_locked(lock.as_deref());
         let kind = NodeKind::ContentControl {
             content_start: content.map(|el| el.range().start),
             tag: props.and_then(|p| w_val(p, "tag")).map(str::to_string),
