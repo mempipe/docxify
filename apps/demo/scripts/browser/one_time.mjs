@@ -86,7 +86,8 @@ export async function run(mode, a, b) {
   }
   check(`${mode} undo brings Steps back with both paragraphs`, (await a.digest()) === original);
 
-  // What the next letter joins after the edit, and after its undo.
+  // What the next letter joins after the edit, and after its undo. The edit
+  // and that letter each remove the control they are directly in.
   const nested = async (label, edit, expected, undone) => {
     await edit();
     await a.paint();
@@ -130,7 +131,7 @@ export async function run(mode, a, b) {
   await nested("typing in the middle of Item", async () => {
     await item(-2, -2);
     await a.send("Input.insertText", { text: "Q" });
-  }, ["Kept", "StartAQXdaTail"], "StartA#daTail");
+  }, ["Group", "Kept", "StartAQXdaTail"], "StartA#daTail");
   // A browser can replace the control's element while it takes in a letter.
   await nested("typing in an Item the browser rebuilt", async () => {
     await item(-1, -1);
@@ -142,19 +143,19 @@ export async function run(mode, a, b) {
       getSelection().collapse(document.createTreeWalker(copy.querySelector(".control-value"), NodeFilter.SHOW_TEXT).nextNode(), 2);
       document.execCommand("insertText", false, "Q");
     })()`);
-  }, ["Kept", "StartAdQXaTail"], "StartAd#aTail");
+  }, ["Group", "Kept", "StartAdQXaTail"], "StartAd#aTail");
   await nested("deleting Item past its end", async () => {
     await item(-3, 1);
     await press("Backspace");
-  }, ["Kept", "StartXTail"], "StartAda#Tail");
+  }, ["Group", "Kept", "StartXTail"], "StartAda#Tail");
   await nested("typing over the paragraphs of a control that stays", async () => {
     await a.ev('select(startOf("Left") + 2, startOf("Right") + 2)');
     await a.send("Input.insertText", { text: "Q" });
-  }, ["Order", "Item", "Kept", "LeQXght"]);
+  }, ["Group", "Order", "Item", "Kept", "LeQXght"]);
   await a.ev('author("Alice"); toggleTracking()');
   await nested("a tracked Backspace in Item", async () => {
     await item(-3, -2);
     await press("Backspace");
-  }, ["Kept", "StartXdaTail"], "StartA#daTail");
+  }, ["Group", "Kept", "StartXdaTail"], "StartA#daTail");
   await a.ev("toggleTracking()");
 }

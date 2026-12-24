@@ -2985,14 +2985,14 @@ fn a_caret_in_an_emptied_one_time_control_stays_beside_the_text_before_it() {
 }
 
 #[test]
-fn updating_a_field_in_nested_inline_controls_unwraps_whichever_are_one_time() {
+fn updating_a_field_in_nested_inline_controls_removes_the_inner_one() {
     let date = r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE \@ "yyyy" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1999</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>"#;
     let sdt = |alias: &str, temporary: &str, content: &str| {
         format!(
             r#"<w:sdt><w:sdtPr><w:alias w:val="{alias}"/>{temporary}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
         )
     };
-    for (outer, left) in [("", 1), ("<w:temporary/>", 0)] {
+    for outer in ["", "<w:temporary/>"] {
         let inner = sdt("Inner", "<w:temporary/>", date);
         let body = format!(
             "<w:p>{}</w:p><w:p>{date}</w:p>",
@@ -3005,7 +3005,7 @@ fn updating_a_field_in_nested_inline_controls_unwraps_whichever_are_one_time() {
         })
         .unwrap();
         let xml = agreed(&mut a, &mut b);
-        assert_eq!(xml.matches("<w:sdt>").count(), left, "{xml}");
+        assert!(xml.contains("Outer") && !xml.contains("Inner"), "{xml}");
         assert_eq!(xml.matches(">2026<").count(), 2, "{xml}");
         a.undo().unwrap();
         agreed(&mut a, &mut b);
@@ -3303,15 +3303,16 @@ fn the_text_a_control_leaves_keeps_the_namespaces_its_tags_declared() {
             xml
         };
         type_in(&mut a, "Plain", "x");
-        let xml = reads(&mut a, "Adax");
-        assert!(!xml.contains("<w:sdt"), "{xml}");
+        reads(&mut a, "Adax");
         let node = text_node(a.view().unwrap(), "Adax");
         a.apply(&Command::InsertText {
             at: at(node, 4),
             text: "y".into(),
         })
         .unwrap();
-        reads(&mut a, "Adaxy");
+        // The second edit is in what was the nested control's outer one.
+        let xml = reads(&mut a, "Adaxy");
+        assert!(!xml.contains("<w:sdt"), "{xml}");
         let node = text_node(a.view().unwrap(), "Adaxy");
         a.apply(&Command::SplitParagraph { at: at(node, 2) })
             .unwrap();
@@ -3414,16 +3415,70 @@ fn nested_controls_leave_their_namespaces_in_one_order() {
     // The order was random, so one pass can miss it.
     for _ in 0..20 {
         let (_, mut a, mut b) = pair(&body);
-        type_in(&mut a, "Plain", "x");
-        agreed(&mut a, &mut b);
-        let node = text_node(a.view().unwrap(), "Adax");
-        let text = "y".into();
-        a.apply(&Command::InsertText {
-            at: at(node, 4),
-            text,
-        })
-        .unwrap();
-        agreed(&mut a, &mut b);
+        // The first two letters each remove a control. The third rebuilds only
+        // the paragraph.
+        for text in ["x", "y", "z"] {
+            let node = text_node(a.view().unwrap(), "da");
+            let (at, text) = (at(node, 0), text.into());
+            a.apply(&Command::InsertText { at, text }).unwrap();
+            agreed(&mut a, &mut b);
+        }
         assert!(a.export().unwrap() == b.export().unwrap());
+    }
+}
+
+/// What Word 16.115.3 keeps after `x` is typed at the end of each text.
+#[test]
+fn an_edit_changes_only_the_innermost_control_around_it() {
+    let run = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let paragraph = |content: &str| format!("<w:p>{content}</w:p>");
+    let sdt = |alias: &str, content: &str| {
+        let temporary = alias.replace("Once", "<w:temporary/>").replace("Kept", "");
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="{alias}"/>{temporary}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let once = |content: &str| sdt("Once", content);
+    let kept = |content: &str| sdt("Kept", content);
+    let body = [
+        once(&once(&paragraph(&run("Jan")))),
+        once(&format!(
+            "{}{}",
+            paragraph(&run("Kim")),
+            kept(&paragraph(&run("Leo")))
+        )),
+        once(&format!(
+            "{}<w:p/>",
+            table_of(&[&paragraph(&run("Max")), &paragraph(&run("T2"))])
+        )),
+        once(&paragraph(&format!("{}{}", run("say"), kept(&run("Ned"))))),
+        kept(&once(&paragraph(&run("Dee")))),
+        "<w:p/>".to_string(),
+    ]
+    .concat();
+    for (text, removed) in [
+        ("Jan", 1),
+        ("Kim", 1),
+        ("Leo", 0),
+        ("Max", 1),
+        ("say", 1),
+        ("Ned", 0),
+        ("Dee", 1),
+    ] {
+        let (bytes, mut a, mut b) = pair(&body);
+        let mut left = part(&bytes, "word/document.xml")
+            .matches("<w:temporary/>")
+            .count();
+        let node = text_node(a.view().unwrap(), text);
+        let at = at(node, text.len());
+        let text = "x".into();
+        a.apply(&Command::InsertText { at, text }).unwrap();
+        left -= removed;
+        let xml = agreed(&mut a, &mut b);
+        assert_eq!(xml.matches("<w:temporary/>").count(), left, "{xml}");
+        assert_eq!(xml.matches("Kept").count(), 3, "{xml}");
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert!(a.export().unwrap() == bytes);
     }
 }

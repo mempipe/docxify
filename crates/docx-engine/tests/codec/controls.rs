@@ -1202,7 +1202,7 @@ fn an_unedited_one_time_plain_text_control_is_exported_as_it_was() {
 }
 
 #[test]
-fn filling_a_control_inside_a_one_time_control_removes_the_outer_one() {
+fn filling_a_control_inside_a_one_time_control_keeps_the_outer_one() {
     let bytes = generated("control-one-time");
     let xml = part(&bytes, DOCUMENT);
     let start = xml
@@ -1219,8 +1219,8 @@ fn filling_a_control_inside_a_one_time_control_removes_the_outer_one() {
     let command = fill(&doc, "Inner", Fill::Item("A".into()));
     edit(&mut doc, command);
     let out = doc.export().unwrap();
-    assert!(!has_control(&out, "Outer"));
-    assert!(has_control(&out, "Inner"));
+    assert!(has_control(&out, "Outer") && has_control(&out, "Inner"));
+    assert!(part(&out, DOCUMENT).contains("Alpha</w:t>"));
     assert_editor_undo("nested", &base, &mut doc);
 }
 

@@ -2029,10 +2029,19 @@ fn is_one_time(doc: &Document, id: NodeId) -> bool {
     )
 }
 
+/// The control an edit of `node` changes, if it is a one-time one: `node`
+/// itself or the nearest around it. As in Word, an edit in a control inside
+/// another does not change the outer one.
+fn one_time_around(doc: &Document, node: NodeId) -> Option<NodeId> {
+    let parent = |&id: &NodeId| doc.node(id).and_then(|n| n.parent);
+    std::iter::successors(Some(node), parent)
+        .find(|&id| matches!(doc.n(id).kind, NodeKind::ContentControl { .. }))
+        .filter(|&id| is_one_time(doc, id))
+}
+
 impl Working {
     /// The one-time controls whose contents change when `range` is deleted and
-    /// something is put at `insert`: those around the paragraph, the inline
-    /// ones that hold a unit the deletion changes, and the one at `insert`.
+    /// something is put at `insert`.
     fn one_time_at(
         &mut self,
         units: &Reading,
@@ -2040,35 +2049,22 @@ impl Working {
         tracked: bool,
         insert: Option<usize>,
     ) -> Result<HashSet<NodeId>, SessionError> {
-        let mut changes = insert.is_some();
-        let mut around = HashSet::new();
-        for unit in units.range(range.clone()) {
-            if self.unit_is_content(unit)? && !(tracked && self.outlasts_tracking(unit)?) {
-                changes = true;
-                around.extend(unit.one(CONTROL_OWNER).map(node).transpose()?);
-            }
-        }
-        if !changes {
-            return Ok(HashSet::new());
-        }
         // One that is not shown is not around its former content. A record for
         // it would only make every later keystroke rebuild the whole document.
-        let shown = &self.built()?.places.controls;
-        around.retain(|id| shown.contains_key(id));
-        if let Some((paragraph, _)) = self.built()?.point_at(range.start) {
-            around.extend(self.one_time_around(paragraph)?);
+        self.built()?;
+        let view = self.view.as_ref().unwrap();
+        let inserted = insert.map(|at| view.control_at(at));
+        let mut around: HashSet<_> = inserted.into_iter().collect();
+        for unit in units.range(range.clone()) {
+            if self.unit_is_content(unit)? && !(tracked && self.outlasts_tracking(unit)?) {
+                let owner = unit.one(CONTROL_OWNER).map(node).transpose()?;
+                around.insert(owner.filter(|id| view.places.controls.contains_key(id)));
+            }
         }
-        around.extend(insert.and_then(|at| self.view.as_ref()?.control_at(at)));
-        around.retain(|&id| is_one_time(&self.base, id));
-        Ok(around)
-    }
-
-    /// `node`, if it is a one-time control, and those around it.
-    fn one_time_around(&mut self, node: NodeId) -> Result<HashSet<NodeId>, SessionError> {
-        let document = &self.built()?.document;
-        let parent = |&id: &NodeId| document.node(id).and_then(|n| n.parent);
-        Ok(std::iter::successors(Some(node), parent)
-            .filter(|&id| is_one_time(document, id))
+        // What is in no inline control is in the paragraph's.
+        let paragraph = view.point_at(range.start).map(|(id, _)| id);
+        Ok((around.into_iter())
+            .filter_map(|inline| one_time_around(&view.document, inline.or(paragraph)?))
             .collect())
     }
 
@@ -2110,16 +2106,11 @@ impl Working {
             true => view.document.removal_nodes(node)?,
             false => vec![node],
         };
-        let changed: HashSet<_> = (nodes.iter())
+        let one_time: HashSet<_> = (nodes.iter())
             .filter_map(|&id| view.document.node(id))
             .filter(|n| is_content(&n.kind))
-            .filter_map(|n| n.parent)
+            .filter_map(|n| one_time_around(&view.document, n.parent?))
             .collect();
-        let mut one_time = HashSet::new();
-        for parent in changed {
-            one_time.extend(self.one_time_around(parent)?);
-        }
-        let view = self.built()?;
         if !in_flow {
             let view = self.view.as_ref().unwrap();
             view.shape().write(
@@ -3094,11 +3085,11 @@ impl Working {
         if self.base.node(field).is_none() {
             return Err(unbuilt("the field has no source identity"));
         }
-        let nodes = self.built()?.document.field_result_nodes(field, text)?;
-        let mut one_time = HashSet::new();
-        for &node in &nodes {
-            one_time.extend(self.one_time_around(node)?);
-        }
+        let document = &self.built()?.document;
+        let nodes = document.field_result_nodes(field, text)?;
+        let one_time: HashSet<_> = (nodes.iter())
+            .filter_map(|&node| one_time_around(document, node))
+            .collect();
         let value: Vec<_> = nodes
             .into_iter()
             .enumerate()
@@ -3214,7 +3205,7 @@ impl Working {
             Command::InsertRow { row: changed, .. }
             | Command::InsertColumn { table: changed, .. }
             | Command::RemoveColumn { table: changed, .. } => {
-                let one_time = self.one_time_around(*changed)?;
+                let one_time = one_time_around(&self.built()?.document, *changed);
                 let view = self.view.as_ref().unwrap();
                 view.shape().write(
                     &self.base,
@@ -3243,7 +3234,7 @@ impl Working {
                         serde_json::to_vec(&value).expect("control serializes"),
                         false,
                     )?;
-                    let one_time = self.one_time_around(*control)?;
+                    let one_time = one_time_around(&self.built()?.document, *control);
                     self.remove_controls(one_time)?;
                 }
             }
