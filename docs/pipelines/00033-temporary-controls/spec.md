@@ -98,7 +98,7 @@ The alternative was to work the removal out on each read, from whether the conte
 
 A one-time block or cell control behaves as [00006 D3](../00006-text-content-controls/spec.md) already decides for an inline one. Undo keeps it removed around a link, a picture or a refused line break that a session added. The engine works this out on each build and records nothing more.
 
-A paragraph added meanwhile keeps it removed too, until that paragraph is taken back. This differs from an inline control, which returns and hides the break. Hiding it would drop a break its author never undid.
+A second paragraph added meanwhile keeps it removed too, while there are two. This differs from an inline control, which returns and hides the break. Hiding it would drop a break its author never undid.
 
 The text a removed plain-text control leaves keeps the control's bold, italic and underline. Formatting given to a character afterwards wins.
 
