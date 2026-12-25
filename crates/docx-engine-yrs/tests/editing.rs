@@ -1363,7 +1363,7 @@ fn relative_carets_follow_unicode_content_and_reject_other_documents() {
     let view = build(&base, &store).unwrap();
     for point in points {
         let (key, token) = alice
-            .sticky(&point)
+            .sticky(&point, false)
             .unwrap()
             .unwrap_or_else(|| panic!("no caret for {point:?}"));
         let (_, resolved) = alice.resolve(&key, &token).unwrap().unwrap();
@@ -1377,7 +1377,7 @@ fn relative_carets_follow_unicode_content_and_reject_other_documents() {
     let node = doc.descendants(story).into_iter().find(|id| matches!(&doc.node(*id).unwrap().kind, NodeKind::Text { text } if text.contains("First"))).unwrap();
     let at = Point::Text { node, offset: 2 };
     let before = view.position(&at).unwrap();
-    let (key, token) = alice.sticky(&at).unwrap().unwrap();
+    let (key, token) = alice.sticky(&at, false).unwrap().unwrap();
     let mut bob = Replica::join(2, &bytes, &alice.save()).unwrap();
     bob.apply(&Command::InsertText {
         at: Point::Text { node, offset: 0 },
@@ -1555,4 +1555,56 @@ fn replicas_show_text_typed_after_hidden_text() {
     }
     let exported = alice.export().unwrap();
     assert!(exported == bob.export().unwrap() && exported == carol.export().unwrap());
+}
+
+#[test]
+fn a_held_end_stays_beside_the_text_before_it() {
+    let bytes = std::fs::read("../../fixtures/generated/simple-paragraphs.docx").unwrap();
+    let mut alice = Replica::seed(1, &bytes).unwrap();
+    let doc = alice.view().unwrap();
+    let node = doc.descendants(doc.paragraphs()[0])[1];
+    let at = |offset| Point::Text { node, offset };
+    let replace = |from, to, text: &str| Command::ReplaceRange {
+        from: at(from),
+        to: at(to),
+        text: text.into(),
+        track: None,
+    };
+    let meet = |alice: &mut Replica, bob: &Replica| {
+        let update = bob.update_since(&alice.state_vector()).unwrap();
+        alice.apply_update(&update).unwrap();
+    };
+    let held = |alice: &mut Replica, offset, end| alice.sticky(&at(offset), end).unwrap().unwrap();
+    let place = |alice: &mut Replica, (key, token): &(String, Vec<u8>)| {
+        alice.resolve(key, token).unwrap().unwrap().1
+    };
+    let selected = [held(&mut alice, 2, false), held(&mut alice, 5, true)];
+    alice.apply(&replace(2, 5, "XYZ")).unwrap();
+    let typed = held(&mut alice, 5, true);
+    // Bob takes out the text after it and puts it back, which gives that text new names.
+    let mut bob = Replica::join(2, &bytes, &alice.save()).unwrap();
+    bob.apply(&replace(5, 10, "")).unwrap();
+    meet(&mut alice, &bob);
+    assert!(bob.undo().unwrap());
+    meet(&mut alice, &bob);
+    assert!(alice.undo().unwrap());
+    let text = alice.view().unwrap().text(node);
+    assert_eq!(text.as_deref(), Some("First paragraph."));
+    assert_eq!(
+        selected.map(|token| place(&mut alice, &token)),
+        [at(2), at(5)]
+    );
+    assert!(alice.redo().unwrap());
+    assert_eq!(place(&mut alice, &typed), at(5));
+    // A second replacement leaves the end of a formatting pair behind its
+    // text, and what Bob adds goes between the two.
+    assert!(alice.undo().unwrap());
+    alice.apply(&replace(2, 5, "XYZ")).unwrap();
+    let typed = held(&mut alice, 5, true);
+    let mut bob = Replica::join(3, &bytes, &alice.save()).unwrap();
+    bob.apply(&replace(5, 5, "BOB")).unwrap();
+    meet(&mut alice, &bob);
+    let text = alice.view().unwrap().text(node);
+    assert_eq!(text.as_deref(), Some("FiXYZBOB paragraph."));
+    assert_eq!(place(&mut alice, &typed), at(5));
 }

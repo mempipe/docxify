@@ -153,7 +153,14 @@ impl Replica {
         Ok(&self.built()?.view.document)
     }
 
-    pub fn sticky(&mut self, point: &Point) -> Result<Option<(String, Vec<u8>)>, CollabError> {
+    /// A caret as a token that stays beside the same content: the content
+    /// after it, or as the `end` of a selection the content before it, so what
+    /// others add there stays outside.
+    pub fn sticky(
+        &mut self,
+        point: &Point,
+        end: bool,
+    ) -> Result<Option<(String, Vec<u8>)>, CollabError> {
         let Ok(at) = self.built()?.view.position(point) else {
             return Ok(None);
         };
@@ -167,7 +174,7 @@ impl Replica {
             .expect("built")
             .view
             .position_state();
-        Ok(self.store.sticky(state, at)?.map(|bytes| (key, bytes)))
+        Ok(self.store.sticky(state, at, end)?.map(|bytes| (key, bytes)))
     }
     pub fn resolve(
         &mut self,
@@ -281,9 +288,9 @@ impl Replica {
         Ok(redone)
     }
 
-    /// How many changes `undo` can take back, and how many `redo` can put
-    /// back. One call can lower a count by more than one: it passes over
-    /// changes that someone else's edits left nothing of.
+    /// How many changes are kept for `undo`, and how many for `redo`. They
+    /// include changes that someone else's edits left nothing of, which one
+    /// call passes over until it finds one to make.
     pub fn history(&self) -> (usize, usize) {
         self.store.history()
     }

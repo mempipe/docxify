@@ -134,7 +134,7 @@ impl DocxReplica {
         self.inner.redo().map_err(js_error)
     }
 
-    /// How many changes `undo` can take back, and how many `redo` can put back.
+    /// How many changes are kept for `undo`, and how many for `redo`.
     pub fn history(&self) -> Vec<usize> {
         let (undo, redo) = self.inner.history();
         vec![undo, redo]
@@ -153,12 +153,13 @@ impl DocxReplica {
 
     /// A caret at `point` (JSON) as an opaque token that stays beside the
     /// same content while others edit, for showing it to them; `undefined`
-    /// if the point is not in the view.
-    pub fn sticky(&mut self, point: &str) -> Result<Option<String>, JsError> {
+    /// if the point is not in the view. As the `end` of a selection, it stays
+    /// beside the content before it.
+    pub fn sticky(&mut self, point: &str, end: bool) -> Result<Option<String>, JsError> {
         let point: Point = serde_json::from_str(point).map_err(js_error)?;
         Ok(self
             .inner
-            .sticky(&point)
+            .sticky(&point, end)
             .map_err(js_error)?
             .map(|(key, bytes)| {
                 let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();

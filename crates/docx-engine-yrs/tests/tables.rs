@@ -174,7 +174,7 @@ fn carets_in_created_cells_keep_their_strand_after_other_cells_are_edited() {
     .unwrap();
     sync(&mut a, &mut b);
     let p = para(a.view().unwrap(), 1, 1);
-    let (key, token) = a.sticky(&Point::End { end: p }).unwrap().unwrap();
+    let (key, token) = a.sticky(&Point::End { end: p }, false).unwrap().unwrap();
     let first = para(b.view().unwrap(), 0, 1);
     b.apply(&Command::InsertText {
         at: Point::Start { start: first },
@@ -357,7 +357,7 @@ fn an_empty_created_cell_has_a_read_only_caret_before_typing() {
     let p = para(a.view().unwrap(), 1, 0);
     let before = a.save();
     let (base, token) = a
-        .sticky(&Point::Start { start: p })
+        .sticky(&Point::Start { start: p }, false)
         .unwrap()
         .expect("empty cell caret");
     assert_eq!(a.save(), before, "caret read wrote shared state");

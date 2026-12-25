@@ -20,11 +20,11 @@ Word 16.115.3 for Mac was measured on 2026-12-25 and 2026-12-26, through its scr
 | Insert a row below, from the first row | 14 | 25 to 28 | 14 | 25 to 28 |
 | Insert a column to the right, from the first column | 14 | 18 to 19 | 14 | 18 to 19 |
 
-Moving the caret before undo or redo changed nothing in Word, and changes nothing here.
+Moving the caret within the text before undo or redo changed nothing in Word, and changes nothing here. With the caret in a header, Word undoes a change in the body and leaves the caret in the header. So does the editor.
 
-The editor keeps its selection from before and after each change as the same tokens that hold a caret in a shared document. A token stays beside its text while other people edit, and finds the text again after undo has brought it back. If the text a selection was in is gone, the caret stays where the redraw leaves it.
+The editor keeps its selection from before and after each change as the same tokens that hold a caret in a shared document. A token stays beside its text while other people edit, and finds the text again after undo has brought it back. The start of a selection stays beside the text after it. Its end, and a lone caret, stay beside the text before them. So text that someone else adds or puts back next to a selection does not become part of it. If the text a selection was in is gone, the caret stays where the redraw leaves it.
 
-The engine knows nothing of selections. It says only how many changes can be undone and redone. The editor needs those counts because one undo can pass over several changes, when someone else's edits left nothing of them.
+The engine knows nothing of selections. It says only how many changes it keeps for undo and for redo. The editor needs those counts because one undo can pass over several changes, when someone else's edits left nothing of them.
 
 The selection cannot be worked out by comparing the document before and after instead. Delete at the end of a paragraph and Delete in the empty paragraph after it remove the same paragraph mark, but leave the caret in different paragraphs. Rows the editor adds are also stored out of document order.
 

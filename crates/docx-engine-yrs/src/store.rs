@@ -275,8 +275,9 @@ impl Store {
         &self,
         state: &docx_engine::editing::PositionState,
         at: usize,
+        end: bool,
     ) -> Result<Option<Vec<u8>>, CollabError> {
-        let (key, raw) = state.raw_at(at)?;
+        let (key, raw) = state.raw_at(at, end)?;
         if state
             .strands()
             .iter()
@@ -290,7 +291,7 @@ impl Store {
         }
         let flow = self.text(&key);
         let txn = self.doc.transact();
-        let assoc = if raw == flow.len(&txn) {
+        let assoc = if raw == flow.len(&txn) || (end && raw > 0) {
             Assoc::Before
         } else {
             Assoc::After
@@ -622,7 +623,7 @@ impl Store {
         self.undo.redo_blocking()
     }
 
-    /// How many steps this replica can take back, and how many put back.
+    /// How many steps are kept for `undo`, and how many for `redo`.
     pub fn history(&self) -> (usize, usize) {
         (self.undo.undo_stack().len(), self.undo.redo_stack().len())
     }

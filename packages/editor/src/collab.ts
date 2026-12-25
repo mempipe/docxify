@@ -117,11 +117,13 @@ export class ReplicaSession implements Session {
   text = (node: NodeId) => this.replica.text(node);
   // Preparation is read-only; apply commits bytes with the accepted picture.
   mediaName = (bytes: Uint8Array) => this.replica.mediaName(bytes);
-  sticky = (point: Point) => this.replica.sticky(point);
+  sticky = (point: Point, end?: boolean) => this.replica.sticky(point, end);
   resolve = (token: string) => this.replica.resolve(token);
 
   apply(commands: Command[], media?: Uint8Array) {
     if (this.viewOnly) throw new Error(VIEW_ONLY);
+    // A change that no editor recorded stays without a selection.
+    this.record({ before: null, after: null });
     this.send(() => {
       this.replica.apply(commands, media);
       return true;
@@ -130,7 +132,7 @@ export class ReplicaSession implements Session {
   }
 
   record(selections: Selections) {
-    // A change that wrote nothing is no step, and leaves the last one as it was.
+    // An edit that wrote nothing is no change, so the last one keeps its own.
     if (this.done.length) this.done[this.done.length - 1] ??= selections;
   }
 
@@ -169,14 +171,16 @@ export class ReplicaSession implements Session {
     for (const { editor, held } of selections) if (held) this.restore(editor, held);
   }
 
-  /** Puts an editor's selection back where it was held, if the editor still shows both its ends. */
-  private restore(editor: Editor, held: Held) {
+  /** Puts an editor's selection back where it was held, if the editor still shows both its ends, and brings it into view if asked. */
+  private restore(editor: Editor, held: Held, seen = false) {
     const at = find(held, editor, this);
-    const { state } = editor.view;
-    if (at && (state.selection.anchor !== at.anchor || state.selection.head !== at.head)) {
-      editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at.anchor, at.head)));
+    if (!at) return;
+    const { tr, selection } = editor.view.state;
+    if (selection.anchor !== at.anchor || selection.head !== at.head) {
+      tr.setSelection(TextSelection.create(tr.doc, at.anchor, at.head));
     }
-    return at !== null;
+    if (seen) tr.scrollIntoView();
+    if (seen || tr.selectionSet) editor.view.dispatch(tr);
   }
 
   /** Shares where this person's selection is, once it has rested briefly. */
@@ -212,22 +216,19 @@ export class ReplicaSession implements Session {
   private step(way: "undo" | "redo"): boolean {
     const [from, to] = way === "undo" ? [this.done, this.undone] : [this.undone, this.done];
     const changed = this.send(() => this.replica[way]());
-    const step = from[this.replica.history()[way]];
-    this.align();
+    const history = this.replica.history();
+    const step = from[history[way]];
+    this.align(history);
     if (!changed) return false;
     to[to.length - 1] = step;
     this.refresh();
     const held = way === "undo" ? step?.before : step?.after;
-    if (!held) return true;
-    for (const editor of this.editors) {
-      if (this.restore(editor, held)) editor.view.dispatch(editor.view.state.tr.scrollIntoView());
-    }
+    if (held) for (const editor of this.editors) this.restore(editor, held, true);
     return true;
   }
 
   /** Keeps one place for each step of the replica's history, which can pass over several steps in one undo. */
-  private align() {
-    const { undo, redo } = this.replica.history();
+  private align({ undo, redo } = this.replica.history()) {
     this.done.length = undo;
     this.undone.length = redo;
   }

@@ -511,8 +511,12 @@ export interface Session {
   apply(commands: Command[], media?: Uint8Array): void;
   /** Validates and names an image; apply receives its bytes with the insertion. */
   mediaName(bytes: Uint8Array): string;
-  /** A caret as a token that stays beside the same content while the document changes, if the point is in the document. */
-  sticky(point: Point): string | undefined;
+  /**
+   * A caret as a token that stays beside the same content while the document
+   * changes, if the point is in the document: the content after it, or as the
+   * `end` of a selection the content before it.
+   */
+  sticky(point: Point, end?: boolean): string | undefined;
   /** Where a caret from `sticky` is now, if it is in the document. */
   resolve(token: string): { paragraph: NodeId; point: Point } | undefined;
   /** Brings the editors up to date with a change that was applied. */
@@ -553,11 +557,13 @@ export interface Selections {
 /**
  * Holds a selection's place for something that finishes later, such as
  * reading a pasted image, or null where the engine has no name for an end.
+ * A caret stays beside the content after it, or if `typed` before it.
  */
-export function hold(selection: Selection, session: Pick<Session, "sticky">): Held | null {
+export function hold(selection: Selection, session: Pick<Session, "sticky">, typed = false): Held | null {
   const token = ($pos: ResolvedPos) => {
     const point = pointAt($pos);
-    return point && session.sticky(point);
+    // Text that someone else adds at either end stays out of the selection.
+    return point && session.sticky(point, selection.empty ? typed : $pos.pos === selection.to);
   };
   const anchor = token(selection.$anchor);
   const head = token(selection.$head);
@@ -912,7 +918,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   /** Applies commands whatever Track Changes says, as a comment, which it does not record, is. */
   const apply = (commands: Command[], media?: Uint8Array, caret?: () => number) => {
-    const before = hold(synced.selection, session);
+    const before = hold(synced.selection, session, true);
     try {
       session.apply(commands, media);
     } catch (e) {
@@ -927,7 +933,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   const finish = (before: Held | null, caret?: () => number) => {
     session.refresh();
     if (caret) placeCaret(caret());
-    session.record({ before, after: hold(view.state.selection, session) });
+    session.record({ before, after: hold(view.state.selection, session, true) });
   };
 
   const placeCaret = (at: number) => {
@@ -1284,7 +1290,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   const settle = (next: EditorState) => {
     if (session.tracking) return settleTracked(next);
-    const before = hold(synced.selection, session);
+    const before = hold(synced.selection, session, true);
     const change = textChange(synced.doc, next.doc, next.selection.head);
     try {
       if (typeof change === "string") throw new Error(change);

@@ -132,8 +132,9 @@ test("undo and redo put back the selection of the change they reach, past change
   assert.equal(last(), 2);
   assert.equal(session.redo(), true);
   assert.equal(last(), 4);
-  // A change nothing recorded a selection for leaves the caret, and the one before it keeps its own.
+  // A change nothing recorded a selection for leaves the caret, whatever comes after it, and the one before it keeps its own.
   session.apply([{ command: "replace_range", from: at(0), to: at(0), text: "Z" }]);
+  type(2, "");
   session.undo();
   assert.equal(last(), undefined);
   session.undo();

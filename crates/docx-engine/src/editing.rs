@@ -1022,8 +1022,8 @@ impl PositionState {
         self.shape = shape.clone();
         self.shape.place_cells(&mut self.state);
     }
-    pub fn raw_at(&self, at: usize) -> Flowed<(String, u32)> {
-        self.state.raw_at(&*self.shape, at)
+    pub fn raw_at(&self, at: usize, end: bool) -> Flowed<(String, u32)> {
+        self.state.raw_at(&*self.shape, at, end)
     }
     pub fn unit_at(&self, key: &str, raw: u32) -> Option<usize> {
         self.state.unit_at(&*self.shape, key, raw)

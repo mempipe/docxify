@@ -62,12 +62,13 @@ test("a held selection keeps both its ends as the engine names them, or nothing 
   const paragraph = (id: string, leaf: string, text: string) =>
     schema.node("paragraph", { id, info: {} }, [schema.text(text, [schema.marks.leaf.create({ id: leaf })])]);
   const doc = schema.node("doc", null, [paragraph("n1", "n3", "First"), paragraph("n4", "n6", "Second one")]);
-  const session = { sticky: (point: Point) => JSON.stringify(point) };
+  const session = { sticky: (point: Point, end?: boolean) => JSON.stringify(point) + (end ? " end" : "") };
   const start = JSON.stringify({ node: "n3", offset: 0 });
   assert.deepEqual(hold(TextSelection.create(doc, 1), session), { anchor: start, head: start });
+  assert.deepEqual(hold(TextSelection.create(doc, 1), session, true), { anchor: `${start} end`, head: `${start} end` });
   // "Second", selected from its end back to the second paragraph's start at position 8.
   assert.deepEqual(hold(TextSelection.create(doc, 14, 8), session), {
-    anchor: JSON.stringify({ node: "n6", offset: 6 }),
+    anchor: `${JSON.stringify({ node: "n6", offset: 6 })} end`,
     head: JSON.stringify({ node: "n6", offset: 0 }),
   });
   const untilSecond = { sticky: (point: Point) => ("node" in point && point.node === "n3" ? "kept" : undefined) };
