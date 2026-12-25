@@ -43,6 +43,12 @@ export interface DocxShared {
   /** Undoes this participant's last change, and nobody else's. False if there is none. */
   undo(): boolean;
   redo(): boolean;
+  /**
+   * How many changes `undo` can take back, and how many `redo` can put back.
+   * One call can lower a count by more than one: it passes over changes that
+   * someone else's edits left nothing of.
+   */
+  history(): { undo: number; redo: number };
   /** What changed since this was last called: everything, or splices to apply in order. */
   takeRedraw(): "all" | Splice[];
   /** A caret as a token that stays beside the same content while others edit. */
@@ -89,6 +95,10 @@ function shared(replica: DocxReplica): DocxShared {
     apply: (commands, media) => replica.apply(JSON.stringify(commands), media),
     undo: () => replica.undo(),
     redo: () => replica.redo(),
+    history: () => {
+      const [undo, redo] = replica.history();
+      return { undo, redo };
+    },
     takeRedraw: () => JSON.parse(replica.takeRedraw()),
     sticky: (point) => replica.sticky(JSON.stringify(point)) ?? undefined,
     resolve: (token) => {

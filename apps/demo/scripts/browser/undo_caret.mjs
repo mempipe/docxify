@@ -1,10 +1,10 @@
-// Undoes and redoes edits that add, join and remove paragraphs, in the text,
-// in a table cell and in a list, and checks that the caret goes to where the
-// change ends, and that someone else's caret stays.
+// Undo puts the selection back where it was before the edit, and redo where
+// the edit left it, as in Word, wherever the caret went in between. Someone
+// else's caret stays beside its text.
 //
 //   node apps/demo/scripts/check-browser.mjs undo_caret
 
-import { check, same } from "./harness.mjs";
+import { check } from "./harness.mjs";
 import { helpers as tableHelpers } from "./table.mjs";
 
 const table = "generated/table.docx";
@@ -19,86 +19,108 @@ export async function run(mode, a, b, fixture) {
     await a.paint();
   };
   const undo = () => key("z", { metaKey: true });
+  const redo = () => key("z", { metaKey: true, shiftKey: true });
+  const type = async (text) => {
+    await a.send("Input.insertText", { text });
+    await a.paint();
+  };
   const select = async (from, to = from) => {
     await a.ev(`select(${from}, ${to})`);
     await a.paint();
   };
-  /** Which paragraph after the one at `first` holds the caret, and the text on each side of it. */
-  const caret = (first) =>
-    a.ev(`(() => { const { $head } = pm().state.selection, $first = pm().state.doc.resolve(${first});
-      const text = $head.parent.textContent, at = $head.parentOffset;
-      const near = $head.depth === $first.depth && $head.start(-1) === $first.start(-1);
-      return near ? $head.index(-1) - $first.index(-1) + ": " + text.slice(0, at) + "|" + text.slice(at) : "elsewhere, in " + text; })()`);
+  const edit = async (run) => {
+    await a.ev(`docxDemo.surface.${run}`);
+    await a.paint();
+  };
+  /** Each end of the selection: the path to its paragraph, and the text on each side of it. */
+  const selection = (tab = a) =>
+    tab.ev(`(() => { const end = ($pos) => { const path = Array.from({ length: $pos.depth }, (_, d) => $pos.index(d));
+      const text = $pos.parent.textContent, at = $pos.parentOffset;
+      return path.join(".") + " " + text.slice(0, at) + "|" + text.slice(at); };
+      const { $anchor, $head } = pm().state.selection; return end($anchor) + " to " + end($head); })()`);
 
-  const places = fixture === table ? [["text", "start(0)"], ["cell", "cellPos(0, 1)"]] : [["list", `start(texts().indexOf("Bullet one"))`]];
-  // Someone else's caret, two letters into a paragraph no edit here changes.
-  const peer = `(() => { const { $head } = pm().state.selection; return $head.parent.textContent + "@" + $head.parentOffset; })()`;
+  // No edit here changes this paragraph.
   const other = fixture === table ? "cellPos(0, 2)" : `start(texts().indexOf("Nested bullet"))`;
   if (b) {
     await b.front(a);
     await b.ev(`select(${other} + 2, ${other} + 2)`);
     await a.front(b);
   }
+
+  const places = fixture === table ? [["text", "start(0)"], ["cell", "cellPos(0, 1)"]] : [["list", `start(texts().indexOf("Bullet one"))`]];
   for (const [where, find] of places) {
     const first = await a.ev(find);
-    const text = await a.ev(`pm().state.doc.resolve(${first}).parent.textContent`);
-    const end = first + text.length;
-    const [head, tail] = [text.slice(0, 2), text.slice(2)];
-    const cases = {
-      "typing": [() => select(first + 2), () => a.send("Input.insertText", { text: "xyz" }), `0: ${head}|${tail}`, `0: ${head}xyz|${tail}`],
-      "deleting a selection": [() => select(first + 1, first + 3), () => key("Backspace"), `0: ${text.slice(0, 3)}|${text.slice(3)}`, `0: ${text[0]}|${text.slice(3)}`],
-      "typing over a selection": [
-        () => select(first + 1, first + 3), () => a.send("Input.insertText", { text: "xyz" }),
-        `0: ${text.slice(0, 3)}|${text.slice(3)}`, `0: ${text[0]}xyz|${text.slice(3)}`],
-      "Enter at the start": [() => select(first), () => key("Enter"), `0: |${text}`, `1: |${text}`],
-      "Enter in the middle": [() => select(first + 2), () => key("Enter"), `0: ${head}|${tail}`, `1: |${tail}`],
-      "Enter at the end": [() => select(end), () => key("Enter"), `0: ${text}|`, "1: |"],
-      // Delete joins, because Backspace at the start of a list item takes its bullet first.
-      "joining two paragraphs": [async () => { await select(first + 2); await key("Enter"); await select(first + 2); }, () => key("Delete"), `1: |${tail}`, `0: ${head}|${tail}`],
-      "joining an empty paragraph": [async () => { await select(end); await key("Enter"); await select(end); }, () => key("Delete"), "1: |", `0: ${text}|`],
-      "deleting across two paragraphs": [
-        async () => { await select(first + 2); await key("Enter"); await select(first + 1, first + 5); },
-        () => key("Backspace"), `1: ${tail[0]}|${tail.slice(1)}`, `0: ${head[0]}|${tail.slice(1)}`],
+    const end = first + (await a.ev(`pm().state.doc.resolve(${first}).parent.content.size`));
+    const split = async (at = first + 2) => {
+      await select(at);
+      await key("Enter");
     };
-    // The join takes out the first of the two, so undo brings that one back. Enter in an empty list item ends the list instead.
+    // What to do before the edit, the selection to edit from, and the edit.
+    const cases = {
+      "typing": [null, [first + 2], () => type("xyz")],
+      "typing at the end": [null, [end], () => type("xyz")],
+      "typing over a selection": [null, [first + 1, first + 3], () => type("xyz")],
+      "deleting a selection": [null, [first + 1, first + 3], () => key("Backspace")],
+      "deleting a selection made backwards": [null, [first + 3, first + 1], () => key("Backspace")],
+      "bold": [null, [first + 1, first + 3], () => key("b", { metaKey: true })],
+      "Enter at the start": [null, [first], () => key("Enter")],
+      "Enter in the middle": [null, [first + 2], () => key("Enter")],
+      "Enter at the end": [null, [end], () => key("Enter")],
+      "Enter over a selection": [null, [first + 1, first + 3], () => key("Enter")],
+      "deleting across two paragraphs": [split, [first + 1, first + 5], () => key("Backspace")],
+      "Delete between two paragraphs": [split, [first + 2], () => key("Delete")],
+      "Delete before an empty paragraph": [() => split(end), [end], () => key("Delete")],
+    };
+    // In a list, Backspace at the start takes the bullet first, and Enter in an empty item ends the list.
     if (where !== "list") {
-      cases["joining two empty paragraphs"] = [
-        async () => { await select(first, end); await key("Backspace"); await key("Enter"); await select(first); },
-        () => key("Delete"), "0: |", "0: |"];
+      const twice = async () => {
+        await split();
+        await key("Enter");
+      };
+      cases["Backspace between two paragraphs"] = [split, [first + 4], () => key("Backspace")];
+      cases["Backspace after an empty paragraph"] = [twice, [first + 6], () => key("Backspace")];
+      cases["Backspace in an empty paragraph"] = [twice, [first + 4], () => key("Backspace")];
+      cases["Delete in an empty paragraph"] = [twice, [first + 4], () => key("Delete")];
+      cases["Delete before an empty paragraph with text after it"] = [twice, [first + 2], () => key("Delete")];
     }
-    for (const [label, [prepare, edit, undone, redone]] of Object.entries(cases)) {
-      await prepare();
-      await edit();
-      await a.paint();
+    if (where === "cell") {
+      for (const change of ["row_above", "row_below", "column_left", "column_right", "remove_row", "remove_column", "remove_table"])
+        cases[change] = [null, [first + 2], () => edit(`table("${change}")`)];
+      cases["row_below, twice"] = [() => select(first + 2).then(() => edit('table("row_below")')), [first + 2], () => edit('table("row_below")')];
+    }
+    for (const [label, [prepare, from, change]] of Object.entries(cases)) {
+      await prepare?.();
+      const prepared = await a.digest();
+      await select(...from);
+      const before = await selection();
+      await change();
+      const after = await selection();
+      const changed = await a.digest();
+      check(`${mode} ${where}, ${label}: changes the document`, changed !== prepared);
+      await select(label.startsWith("remove") ? "start(0)" : other);
       await undo();
-      const back = await caret(first);
-      check(`${mode} ${where}, ${label}: undo`, back === undone, back);
-      await key("z", { metaKey: true, shiftKey: true });
-      const again = await caret(first);
-      check(`${mode} ${where}, ${label}: redo`, again === redone, again);
+      const back = await selection();
+      check(`${mode} ${where}, ${label}: undo`, back === before && (await a.digest()) === prepared, `${back}, not ${before}`);
+      await select(other);
+      await redo();
+      const again = await selection();
+      check(`${mode} ${where}, ${label}: redo`, again === after && (await a.digest()) === changed, `${again}, not ${after}`);
       for (let i = 0; i < 4 && (await a.digest()) !== original; i++) await undo();
       check(`${mode} ${where}, ${label}: undo restores the file`, (await a.digest()) === original);
     }
   }
 
-  if (b) {
+  if (!b) return;
+  const text = fixture === table ? "Notes" : "Nested bullet";
+  const stays = async (when) => {
     await b.front(a);
-    const stayed = await b.ev(peer);
-    check("the other person's caret stays", stayed === (fixture === table ? "Notes@2" : "Nested bullet@2"), stayed);
+    const caret = await selection(b);
+    check(`the other person's caret stays ${when}`, caret.endsWith(` ${text.slice(0, 2)}|${text.slice(2)}`), caret);
     await a.front(b);
-  }
-  if (fixture !== table) return;
-
-  // This cell opens with a table. Taking it out leaves nothing before the change in the cell.
-  const nested = await a.ev("cellPos(2, 0) + 3");
-  await select(nested);
-  const inside = await a.ev("pm().state.selection.$head.parent.textContent");
-  check(`${mode} the caret is in the nested table`, inside === "Inner A", inside);
-  await a.ev('docxDemo.surface.table("remove_table")');
+  };
+  await select((await a.ev(places.at(-1)[1])) + 2);
+  await key("Enter");
+  await stays("after a split");
   await undo();
-  await key("z", { metaKey: true, shiftKey: true });
-  const path = await a.ev("(() => { const { $head } = pm().state.selection; return [$head.index(1), $head.index(2), $head.parent.textContent]; })()");
-  check(`${mode} redo of removing the nested table leaves the caret in its cell`, same(path, [2, 0, ""]), path);
-  await undo();
-  check(`${mode} undo restores the nested table`, (await a.digest()) === original);
+  await stays("after its undo");
 }

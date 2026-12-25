@@ -280,6 +280,13 @@ impl Replica {
         }
         Ok(redone)
     }
+
+    /// How many changes `undo` can take back, and how many `redo` can put
+    /// back. One call can lower a count by more than one: it passes over
+    /// changes that someone else's edits left nothing of.
+    pub fn history(&self) -> (usize, usize) {
+        self.store.history()
+    }
 }
 
 #[cfg(test)]

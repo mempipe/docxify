@@ -16,6 +16,7 @@ import {
   createEditor,
   type Editor,
   type EditorEvents,
+  find,
   type Formatting,
   type Held,
   hold,
@@ -386,13 +387,8 @@ export class Surface {
   /** Where a held selection is now, wherever edits have moved it, or null if an end left the document. */
   private now(held: HeldSelection): { story: Edited; anchor: number; head: number } | null {
     const story = this.story(held.story);
-    const position = (token: string) => {
-      const resolved = this.session.resolve(token);
-      return resolved ? story.editor.position(resolved.paragraph, resolved.point) : null;
-    };
-    const anchor = position(held.at.anchor);
-    const head = position(held.at.head);
-    return anchor === null || head === null ? null : { story, anchor, head };
+    const at = find(held.at, story.editor, this.session);
+    return at && { story, ...at };
   }
 
   /** Asks for a link for the selection, as ⌘K does. */

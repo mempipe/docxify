@@ -621,4 +621,9 @@ impl Store {
     pub fn redo(&mut self) -> bool {
         self.undo.redo_blocking()
     }
+
+    /// How many steps this replica can take back, and how many put back.
+    pub fn history(&self) -> (usize, usize) {
+        (self.undo.undo_stack().len(), self.undo.redo_stack().len())
+    }
 }

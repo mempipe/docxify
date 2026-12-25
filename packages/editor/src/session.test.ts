@@ -6,9 +6,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { authorColor } from "./colors.ts";
 import { alone, ReplicaSession } from "./collab.ts";
+import { EditorState, type Transaction } from "prosemirror-state";
 import type { Editor } from "./editor.ts";
 import { loadDocxEngine } from "./engine.ts";
-import type { InspectNode, NodeId } from "./types.ts";
+import { schema } from "./model.ts";
+import type { InspectNode, NodeId, Point } from "./types.ts";
 
 const engine = await loadDocxEngine(readFileSync(new URL("./pkg/docx_engine_wasm_bg.wasm", import.meta.url)));
 const base = new Uint8Array(readFileSync(new URL("../../../fixtures/generated/simple-paragraphs.docx", import.meta.url)));
@@ -80,13 +82,62 @@ test("an editor that is detached is not redrawn", () => {
   const editor = { story: session.replica.inspect().stories[0].id, view: { composing: false }, redraw: () => drawn++, splice: () => drawn++, position: () => null, carets() {} } as unknown as Editor;
   session.attach(editor);
   type();
-  session.record(editor);
+  session.refresh();
   assert.ok(drawn > 0);
   session.detach(editor);
   drawn = 0;
   type();
   session.undo();
   assert.equal(drawn, 0);
+});
+
+test("undo and redo put back the selection of the change they reach, past changes someone else left nothing of", () => {
+  const { session, leaf } = open();
+  const { replica } = session;
+  const peer = engine.join(8, base, replica.snapshot());
+  const placed: number[] = [];
+  const doc = schema.node("doc", null, [schema.node("paragraph", { id: "n1", info: {} }, [schema.text("First")])]);
+  const view = {
+    composing: false,
+    state: EditorState.create({ doc }),
+    dispatch(tr: Transaction) {
+      this.state = this.state.apply(tr);
+      if (tr.selectionSet) placed.push(tr.selection.head);
+    },
+  };
+  // Where the caret is in the text shows as where it is in this view's one paragraph.
+  const position = (_: NodeId, point: Point) => ("offset" in point ? point.offset + 1 : null);
+  session.attach({ view, position, redraw() {}, splice() {}, carets() {} } as unknown as Editor);
+  const at = (offset: number) => ({ node: leaf, offset });
+  const caret = (offset: number) => {
+    const token = replica.sticky(at(offset))!;
+    return { anchor: token, head: token };
+  };
+  const type = (offset: number, text: string) => {
+    const before = caret(offset);
+    session.apply([{ command: "replace_range", from: at(offset), to: at(offset), text }]);
+    session.refresh();
+    session.record({ before, after: caret(offset + text.length) });
+  };
+  const last = () => placed.splice(0).at(-1);
+  type(1, "ab");
+  type(4, "cd");
+  // Someone else deletes what the second change typed, so nothing of it is left to undo.
+  peer.applyUpdate(replica.snapshot());
+  peer.apply([{ command: "replace_range", from: at(4), to: at(6), text: "" }]);
+  replica.applyUpdate(peer.takeUpdate()!);
+  assert.deepEqual(replica.history(), { undo: 2, redo: 0 });
+  assert.equal(session.undo(), true);
+  assert.deepEqual(replica.history(), { undo: 0, redo: 1 });
+  assert.equal(last(), 2);
+  assert.equal(session.redo(), true);
+  assert.equal(last(), 4);
+  // A change nothing recorded a selection for leaves the caret, and the one before it keeps its own.
+  session.apply([{ command: "replace_range", from: at(0), to: at(0), text: "Z" }]);
+  session.undo();
+  assert.equal(last(), undefined);
+  session.undo();
+  assert.equal(last(), 2);
 });
 
 test("a session's palette gives its people their colours", () => {

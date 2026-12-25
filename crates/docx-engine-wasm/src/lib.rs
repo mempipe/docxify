@@ -134,6 +134,12 @@ impl DocxReplica {
         self.inner.redo().map_err(js_error)
     }
 
+    /// How many changes `undo` can take back, and how many `redo` can put back.
+    pub fn history(&self) -> Vec<usize> {
+        let (undo, redo) = self.inner.history();
+        vec![undo, redo]
+    }
+
     /// `"all"` for a full redraw, otherwise paragraph splices (`[]` if unchanged).
     #[wasm_bindgen(js_name = takeRedraw)]
     pub fn take_redraw(&mut self) -> Result<String, JsError> {

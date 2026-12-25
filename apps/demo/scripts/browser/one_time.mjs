@@ -86,8 +86,9 @@ export async function run(mode, a, b) {
   }
   check(`${mode} undo brings Steps back with both paragraphs`, (await a.digest()) === original);
 
-  // What the next letter joins after the edit, and after its undo. The edit
-  // and that letter each remove the control they are directly in.
+  // What the next letter joins after the edit, and after its undo, where it
+  // replaces the text that was selected before the edit. The edit and that
+  // letter each remove the control they are directly in.
   const nested = async (label, edit, expected, undone) => {
     await edit();
     await a.paint();
@@ -115,7 +116,7 @@ export async function run(mode, a, b) {
     if (!undone) return;
     await type("#");
     const again = await a.ev('paragraphWith("#")');
-    check(`${mode} ${label}: the caret is back after undo`, again === undone, again);
+    check(`${mode} ${label}: the selection is back after undo`, again === undone, again);
     await undo();
   };
   const press = async (key) => {
@@ -147,7 +148,7 @@ export async function run(mode, a, b) {
   await nested("deleting Item past its end", async () => {
     await item(-3, 1);
     await press("Backspace");
-  }, ["Group", "Kept", "StartXTail"], "StartAda#Tail");
+  }, ["Group", "Kept", "StartXTail"], "Start#Tail");
   await nested("typing over the paragraphs of a control that stays", async () => {
     await a.ev('select(startOf("Left") + 2, startOf("Right") + 2)');
     await a.send("Input.insertText", { text: "Q" });
@@ -156,6 +157,6 @@ export async function run(mode, a, b) {
   await nested("a tracked Backspace in Item", async () => {
     await item(-3, -2);
     await press("Backspace");
-  }, ["Group", "Kept", "StartXdaTail"], "StartA#daTail");
+  }, ["Group", "Kept", "StartXdaTail"], "Start#daTail");
   await a.ev("toggleTracking()");
 }
