@@ -130,9 +130,12 @@ impl Document {
         restored
     }
 
-    /// Puts back a node a builder made, as it was when it was made.
+    /// Puts back a node a builder made, as it was when it was made. It stays
+    /// where it is now, or in no container, for `arrange` to place.
     pub(crate) fn restore_made(&mut self, node: &crate::ir::Node) {
+        let parent = self.nodes[node.id.index()].parent;
         self.nodes[node.id.index()] = node.clone();
+        self.nodes[node.id.index()].parent = parent;
     }
 
     /// Reuse the projected paragraph's identity if its mark survived.
