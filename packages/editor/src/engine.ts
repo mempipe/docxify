@@ -45,8 +45,6 @@ export interface DocxShared {
   redo(): boolean;
   /** What changed since this was last called: everything, or splices to apply in order. */
   takeRedraw(): "all" | Splice[];
-  /** Where what the last undo or redo changed ends, once, if it changed content. */
-  takeChangeEnd(): { paragraph: NodeId; point: Point } | undefined;
   /** A caret as a token that stays beside the same content while others edit. */
   sticky(point: Point): string | undefined;
   /** Where a caret from `sticky` is now, if it is in the view. */
@@ -92,10 +90,6 @@ function shared(replica: DocxReplica): DocxShared {
     undo: () => replica.undo(),
     redo: () => replica.redo(),
     takeRedraw: () => JSON.parse(replica.takeRedraw()),
-    takeChangeEnd: () => {
-      const end = replica.takeChangeEnd();
-      return end ? JSON.parse(end) : undefined;
-    },
     sticky: (point) => replica.sticky(JSON.stringify(point)) ?? undefined,
     resolve: (token) => {
       const where = replica.resolve(token);

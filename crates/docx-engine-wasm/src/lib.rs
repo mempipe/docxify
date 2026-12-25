@@ -145,13 +145,6 @@ impl DocxReplica {
         })
     }
 
-    /// Where what the last undo or redo changed ends, once, as `resolve`
-    /// gives a place; `undefined` if it changed no content.
-    #[wasm_bindgen(js_name = takeChangeEnd)]
-    pub fn take_change_end(&mut self) -> Result<Option<String>, JsError> {
-        Ok(self.inner.take_change_end().map_err(js_error)?.map(place))
-    }
-
     /// A caret at `point` (JSON) as an opaque token that stays beside the
     /// same content while others edit, for showing it to them; `undefined`
     /// if the point is not in the view.
@@ -180,7 +173,10 @@ impl DocxReplica {
             .inner
             .resolve(key, &bytes)
             .map_err(js_error)?
-            .map(place))
+            .map(|(paragraph, point)| {
+                serde_json::json!({ "paragraph": paragraph.to_string(), "point": point })
+                    .to_string()
+            }))
     }
 
     pub fn inspect(&mut self) -> Result<String, JsError> {
@@ -233,10 +229,6 @@ impl DocxReplica {
     pub fn export(&mut self) -> Result<Vec<u8>, JsError> {
         self.inner.export().map_err(js_error)
     }
-}
-
-fn place((paragraph, point): (NodeId, Point)) -> String {
-    serde_json::json!({ "paragraph": paragraph.to_string(), "point": point }).to_string()
 }
 
 fn unhex(hex: &str) -> Option<Vec<u8>> {

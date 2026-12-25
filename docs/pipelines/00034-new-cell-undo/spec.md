@@ -1,38 +1,37 @@
 # Undo decisions
 
-### D1 — After undo or redo, the caret goes to where the change ends in the text
+### D1 — Undo puts back the selection from before the edit, and redo the one after it
 
-ECMA-376 describes the file and says nothing about carets or undo. So this follows Word where it can.
+ECMA-376 describes the file and says nothing about selections or undo. So this follows Word.
 
-Word 16.115.3 for Mac was measured on 2026-12-25, through its scripting interface, in a paragraph and in a table cell. Positions count characters from the start of the word `Alpha`, and a paragraph break counts as one.
+Word 16.115.3 for Mac was measured on 2026-12-25 and 2026-12-26, through its scripting interface. Each case was run in a paragraph. Positions count characters, and a paragraph break counts as one. The text is `Alpha` at 0 to 5 and `Bravo` at 6 to 11, and the table starts at 12.
 
-| Edit | Word, undo | Word, redo | docxify, undo | docxify, redo |
+| Edit | Before | After | Word, undo | Word, redo |
 | --- | --- | --- | --- | --- |
-| Type `xyz` at 2 | 2 | 5 | 2 | 5 |
-| Enter at 0, 2 or 5 | where Enter was pressed | the same place | where Enter was pressed | after the break |
-| Join the paragraphs of a split at 2 | 3, after the break | 2 | 3 | 2 |
-| Join two paragraphs, the second one empty | after the break | before it | after the break | before it |
-| Delete 1 to 4 | 1 to 4 selected | 1 | 4 | 1 |
-| Type `xyz` over 1 to 4 | 1 to 4 selected | 4 | 4 | 4 |
+| Type `xyz` | 8 | 11 | 8 | 11 |
+| Type a paragraph break | 8 | 9 | 8 | 9 |
+| Type a paragraph break over a selection | 7 to 9 | 8 | 7 to 9 | 8 |
+| Backspace at the start of `Bravo` | 6 | 5 | 6 | 5 |
+| Delete at the end of `Alpha` | 5 | 5 | 5 | 5 |
+| With an empty paragraph at 6, Backspace at the start of `Bravo` | 7 | 6 | 7 | 6 |
+| With an empty paragraph at 6, Delete in it | 6 | 6 | 6 | 6 |
+| Delete across the two paragraphs | 3 to 8 | 3 | 3 to 8 | 3 |
+| Bold | 7 to 9 | 7 to 9 | 7 to 9 | 7 to 9 |
+| Insert a row below, from the first row | 14 | 25 to 28 | 14 | 25 to 28 |
+| Insert a column to the right, from the first column | 14 | 18 to 19 | 14 | 18 to 19 |
 
-Two differences from Word are accepted:
+Moving the caret before undo or redo changed nothing in Word, and changes nothing here.
 
-- **Word selects restored text again.** Here the caret goes to its end. A selection would need the place of each edit kept beside the undo history.
-- **Word puts the caret before a break that redo brings back.** Here it goes after it, where it was when Enter was pressed.
+The editor keeps its selection from before and after each change as the same tokens that hold a caret in a shared document. A token stays beside its text while other people edit, and finds the text again after undo has brought it back. If the text a selection was in is gone, the caret stays where the redraw leaves it.
 
-What would overturn this: a need for the exact selection from before an edit. That calls for storing it with each undo step.
+The engine knows nothing of selections. It says only how many changes can be undone and redone. The editor needs those counts because one undo can pass over several changes, when someone else's edits left nothing of them.
 
-### D2 — The engine says where the change ends
+The selection cannot be worked out by comparing the document before and after instead. Delete at the end of a paragraph and Delete in the empty paragraph after it remove the same paragraph mark, but leave the caret in different paragraphs. Rows the editor adds are also stored out of document order.
 
-Proposed: awaiting operator approval.
+What this does not settle:
 
-The editor used to work out the end from the blocks a redraw replaced. A split or a join replaces whole paragraphs, so the caret went on to the next one. Comparing the drawn text instead is not enough. Between two unchanged paragraphs, a break after the first reads the same as a break before the second. A list shows this, because its numbering makes the engine draw the whole story again.
+- **The Enter key itself was not measured.** The screen was locked, so Word took no key events. Its scripting command for a paragraph break puts redo's caret before the break, but typing the same break as text puts it after. This follows the typed one.
+- **After inserting a row or column, Word selects it.** Here the caret stays where the edit already left it. That is about the edit and not about undo.
+- **After deleting a whole row, Word's undo selects the row.** The row was deleted through the table and not through a selection. Here the caret goes back to where it was.
 
-The shared flow can tell the two apart, because each paragraph mark in it has a name. So after undo or redo the engine compares the flow before and after, and gives the end as a place in the view. The editor puts the caret there. It no longer follows changes through a redraw, so the caret does not depend on how much was drawn again.
-
-- A tracked deletion counts as a change of content, because it takes text off the page.
-- An undo that changes only formatting, a style or a control changes no content, so the caret stays.
-- Among equal characters side by side, the caret goes to the last one it could be.
-- **One more difference from Word:** after someone removes an empty paragraph with Backspace from the start of the next one, undo puts the caret in the empty paragraph, and redo puts it at the end of the paragraph before. Word 16.115.3 puts it back at the start of the next one both times. The flow only shows that an empty paragraph went, and not from which side.
-
-What would overturn this: the same as for D1.
+What would overturn this: a measurement of the Enter key that shows its redo before the break.

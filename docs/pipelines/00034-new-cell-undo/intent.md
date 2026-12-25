@@ -36,8 +36,8 @@ The crash:
 
 The caret:
 
-- After undo or redo, the caret is where the change ends in the text. It is never in a paragraph or cell that did not change.
-- This holds for typing, Enter, joining paragraphs, and deleting or typing over a selection, in body text and in table cells.
+- After undo, the selection is where it was before the edit. After redo, it is where the edit left it. Word does the same.
+- This holds for typing, Enter, joining paragraphs, and deleting or typing over a selection, in body text and in table cells. It also holds for inserting and removing table rows and columns.
 - A caret someone else has in a shared document still stays beside its text.
 - A regression test covers it, and fails without the fix.
 
