@@ -1298,6 +1298,22 @@ impl View {
         Some((first, last + last_len - first))
     }
 
+    /// Where the content that `before` had otherwise ends, if any differs. A
+    /// tracked deletion counts, as it takes text off the page. Each paragraph
+    /// mark has a name, so a break is told from the one beside it, which the
+    /// text alone cannot do.
+    pub fn change_end(&self, before: &View) -> Result<Option<(NodeId, Point)>, SessionError> {
+        let (old, new) = (before.state.reading()?, self.state.reading()?);
+        let same =
+            |(a, b): &(&Unit, &Unit)| a.content == b.content && a.one(DELETION) == b.one(DELETION);
+        let start = old.range(..).zip(new.range(..)).take_while(same).count();
+        if start == old.len() && start == new.len() {
+            return Ok(None);
+        }
+        let ends = old.range(start..).rev().zip(new.range(start..).rev());
+        Ok(self.point_at(new.len() - ends.take_while(same).count()))
+    }
+
     /// A position in the flow as a visible caret. Boundary facts that the
     /// resolver ignores still occupy raw positions; fall back to the
     /// containing paragraph when there is no displayed leaf at that unit.

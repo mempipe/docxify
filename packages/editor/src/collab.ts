@@ -1,4 +1,4 @@
-import { TextSelection } from "prosemirror-state";
+import { Selection, TextSelection } from "prosemirror-state";
 // Editing through the engine's Yrs replica (docx-engine-yrs), alone or
 // together. Every edit changes the replica's editing state, and the replica
 // derives the displayed document. Plain text edits can rebuild one paragraph;
@@ -210,7 +210,14 @@ export class ReplicaSession implements Session {
   /** Undo or redo. The caret goes to what changed, as in Word, so the change is seen. */
   private step(change: () => boolean): boolean {
     if (!this.send(change)) return false;
-    this.refresh(undefined, undefined, true);
+    this.refresh();
+    const end = this.replica.takeChangeEnd();
+    for (const { view, position } of this.editors) {
+      const at = end ? position(end.paragraph, end.point) : null;
+      const { tr } = view.state;
+      if (at !== null) tr.setSelection(Selection.near(tr.doc.resolve(at)));
+      view.dispatch(tr.scrollIntoView());
+    }
     return true;
   }
 
@@ -228,20 +235,17 @@ export class ReplicaSession implements Session {
     return this.editors.some((e) => e.view.composing);
   }
 
-  /**
-   * Redraws what changed in every editor. It places `selecting`'s caret at
-   * `select`, or with `changed` each editor's caret at what changed in it.
-   */
-  private refresh(selecting?: Editor, select?: number, changed = false) {
+  /** Redraws what changed in every editor, and places `selecting`'s caret at `select`. */
+  private refresh(selecting?: Editor, select?: number) {
     const redraw = this.replica.takeRedraw();
     for (const editor of this.editors) {
-      const at = changed ? "change" : editor === selecting ? select : undefined;
+      const at = editor === selecting ? select : undefined;
       if (redraw === "all") {
         editor.redraw(at);
         continue;
       }
       const mine = redraw.filter((s) => s.story === editor.story);
-      if (mine.length || typeof at === "number") editor.splice(mine, at);
+      if (mine.length || at !== undefined) editor.splice(mine, at);
     }
     this.touched?.(redraw === "all" ? "all" : redraw.map((change) => change.story));
     this.showCarets();

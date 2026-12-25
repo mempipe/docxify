@@ -239,31 +239,22 @@ interface Located {
  * the change ends at the caret. Typing with Track Changes on and off both
  * place a change with this.
  */
-export function changedRange(before: PMNode, after: PMNode, caret: number): Difference | null {
-  const range = difference(before, after);
-  if (!range) return null;
-  const { start, endA, endB } = range;
+export function changedRange(before: PMNode, after: PMNode, caret: number): { start: number; endA: number; endB: number } | null {
+  let start = before.content.findDiffStart(after.content);
+  if (start == null) return null;
+  let { a: endA, b: endB } = before.content.findDiffEnd(after.content)!;
+  const overlap = start - Math.min(endA, endB);
+  if (overlap > 0) {
+    endA += overlap;
+    endB += overlap;
+  }
   const back = endB - caret;
   if (back > 0 && back <= start && before.content.cut(endA - back).eq(after.content.cut(endB - back))) {
-    return { start: start - back, endA: endA - back, endB: endB - back };
+    start -= back;
+    endA -= back;
+    endB -= back;
   }
-  return range;
-}
-
-/** What two views do not share: from `start` to `endA` in one and `endB` in the other. */
-interface Difference {
-  start: number;
-  endA: number;
-  endB: number;
-}
-
-/** Where the contents of two nodes differ. A change among equal characters is put at their end. */
-function difference(before: PMNode, after: PMNode): Difference | null {
-  const start = before.content.findDiffStart(after.content);
-  if (start == null) return null;
-  const { a, b } = before.content.findDiffEnd(after.content)!;
-  const overlap = Math.max(0, start - Math.min(a, b));
-  return { start, endA: a + overlap, endB: b + overlap };
+  return { start, endA, endB };
 }
 
 /** Select editable paragraph endpoints, keeping a table or control at either edge whole. */
@@ -450,23 +441,11 @@ export interface EditorEvents {
   commenting?(): void;
 }
 
-/** Where the caret goes after a redraw: a position, or `"change"` for where the redraw's last change ends. */
-type Select = number | "change";
-type Redraw = (select?: Select) => void;
+type Redraw = (select?: number) => void;
 
-/**
- * Places the caret as `select` asks, given where the redraw's change ended,
- * and brings it into view. A redraw that replaced nothing, as one that only
- * set marks, keeps the caret it has.
- */
-function reveal(tr: Transaction, select: Select, changed?: number) {
-  const at = select === "change" ? changed : select;
-  if (at !== undefined) {
-    const $at = tr.doc.resolve(Math.min(at, tr.doc.content.size));
-    // A change can end between two blocks, and the one after did not change.
-    tr.setSelection(Selection.near($at, select === "change" && $at.nodeBefore ? -1 : 1));
-  }
-  if (at !== undefined || tr.steps.length) tr.scrollIntoView();
+/** Places the caret at `select` and brings it into view. */
+function reveal(tr: Transaction, select: number) {
+  tr.setSelection(Selection.near(tr.doc.resolve(Math.min(select, tr.doc.content.size)))).scrollIntoView();
 }
 
 /** Someone else's caret, at a position in a story's view, and the other end of their selection. */
@@ -484,7 +463,7 @@ export interface Editor {
   /** Draws the whole story again, and places the caret at `select` if given. */
   redraw: Redraw;
   /** Replaces the blocks the splices name, and places the caret at `select` if given. */
-  splice(splices: Splice[], select?: Select): void;
+  splice(splices: Splice[], select?: number): void;
   /** Where a point in one of its paragraphs is in its view, or null if the paragraph is elsewhere. */
   position(paragraph: NodeId, point: Point): number | null;
   /** Shows other people's carets and selections. */
@@ -650,8 +629,15 @@ function shape(node: PMNode): PMNode {
  */
 function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start: number) {
   if (fresh.inlineContent) {
-    const change = difference(now, want);
-    if (change) tr.replace(start + change.start, start + change.endA, fresh.slice(change.start, change.endB));
+    const from = now.content.findDiffStart(want.content);
+    if (from == null) return;
+    let { a, b } = now.content.findDiffEnd(want.content)!;
+    const overlap = from - Math.min(a, b);
+    if (overlap > 0) {
+      a += overlap;
+      b += overlap;
+    }
+    tr.replace(start + from, start + a, fresh.slice(from, b));
     return;
   }
   const same = (i: number, j: number) => now.child(i).eq(want.child(j));
@@ -741,37 +727,29 @@ function unwrap(tr: Transaction, controls: Located[], start = 0): Transaction {
 }
 
 /**
- * Makes the blocks of `tr.doc` from `start` to `end` those of `want`. Returns
- * where the change ends, if anything but a control or a label changed.
+ * Makes the blocks of `tr.doc` from `start` to `end` those of `want`.
  *
  * An edit can remove a one-time control and leave its contents, and undo brings
  * it back around them. Those contents are compared without the control, so a
  * caret in them keeps its place. Any other control comes and goes with its
  * contents, so it is compared whole.
  */
-export function update(tr: Transaction, start: number, end: number, want: PMNode): number | undefined {
+export function update(tr: Transaction, start: number, end: number, want: PMNode) {
   const blocksTo = (to: number) => schema.nodes.doc.create(null, tr.doc.slice(start, to).content);
   const old = blocksTo(end);
   const gone = oneTimeOnlyIn(old, want);
   const back = oneTimeOnlyIn(want, old);
   unwrap(tr, gone, start);
   const bare = back.length ? unwrap(EditorState.create({ doc: want }).tr, back).doc : want;
-  const now = shape(blocksTo(end - 2 * gone.length));
-  const then = shape(bare);
-  patch(tr, now, then, bare, start);
-  // Not where the replaced blocks end: a split or a join replaces whole paragraphs.
-  const change = difference(now, then);
-  let changed = change ? start + change.endB : undefined;
+  patch(tr, shape(blocksTo(end - 2 * gone.length)), shape(bare), bare, start);
   for (const { node, pos } of back) {
     const inside = back.filter((other) => other.pos > pos && other.pos < pos + node.nodeSize).length;
     const from = start + pos;
     const to = from + node.nodeSize - 2 - 2 * inside;
     const $from = tr.doc.resolve(from);
     tr.wrap(new NodeRange($from, tr.doc.resolve(to), $from.depth), [{ type: node.type, attrs: node.attrs }]);
-    if (changed !== undefined && changed >= from) changed += changed <= to ? 1 : 2;
   }
   relabel(tr, want, start);
-  return changed;
 }
 
 /** The story, or the table cell or content control in it, a splice names, and where its content starts. */
@@ -865,15 +843,14 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   const redraw: Redraw = (select) => {
     const fresh = draw();
     const tr = view.state.tr.setMeta(SYNC, true);
-    let changed: number | undefined;
     if (!tr.doc.eq(fresh)) {
       // Only types and text are compared, and attributes and marks are set in
       // place: a list item added above renumbers the items below it, and a
       // shared session's view can renumber the nodes it created after any
       // change. Replacing a paragraph for that would move the caret out of it.
-      changed = update(tr, 0, tr.doc.content.size, fresh);
+      update(tr, 0, tr.doc.content.size, fresh);
     }
-    if (select !== undefined) reveal(tr, select, changed);
+    if (select !== undefined) reveal(tr, select);
     view.dispatch(tr);
   };
 
@@ -881,12 +858,11 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
    * Replaces the blocks each splice names. They are compared first, as in
    * `redraw`, so a caret in a block that kept its shape keeps its place.
    */
-  const splice = (splices: Splice[], select?: Select) => {
+  const splice = (splices: Splice[], select?: number) => {
     const tr = view.state.tr.setMeta(SYNC, true);
     const block = blocks();
     // A table drawn again here already shows its cells as they are now.
     const drawn = new Set<NodeId>();
-    let changed: number | undefined;
     for (const { flow, at, removed, blocks: ids } of splices) {
       if (drawn.has(flow)) continue;
       const parent = container(tr.doc, story.id, flow);
@@ -898,12 +874,9 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       for (let i = at; i < at + removed; i++) to += parent.node.child(i).nodeSize;
       const fresh = session.inspectChildren(flow, at, at + ids.length).map(block);
       for (const node of fresh) node.descendants((n) => void (n.type === schema.nodes.cell && drawn.add(n.attrs.id)));
-      const want = schema.nodes.doc.create(null, fresh);
-      const steps = tr.steps.length;
-      const here = update(tr, from, to, want);
-      changed = here ?? (changed === undefined ? undefined : tr.mapping.slice(steps).map(changed));
+      update(tr, from, to, schema.nodes.doc.create(null, fresh));
     }
-    if (select !== undefined) reveal(tr, select, changed);
+    if (select !== undefined) reveal(tr, select);
     view.dispatch(tr);
   };
 

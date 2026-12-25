@@ -1,15 +1,17 @@
-// Undoes and redoes edits that add, join and remove paragraphs, in the text
-// and in a table cell, and checks that the caret goes to where the change ends.
+// Undoes and redoes edits that add, join and remove paragraphs, in the text,
+// in a table cell and in a list, and checks that the caret goes to where the
+// change ends, and that someone else's caret stays.
 //
 //   node apps/demo/scripts/check-browser.mjs undo_caret
 
 import { check, same } from "./harness.mjs";
 import { helpers as tableHelpers } from "./table.mjs";
 
-export const fixtures = ["generated/table.docx"];
+const table = "generated/table.docx";
+export const fixtures = [table, "generated/lists.docx"];
 export const helpers = tableHelpers;
 
-export async function run(mode, a, b) {
+export async function run(mode, a, b, fixture) {
   await a.front(b);
   const original = await a.digest();
   const key = async (name, options = {}) => {
@@ -28,7 +30,16 @@ export async function run(mode, a, b) {
       const near = $head.depth === $first.depth && $head.start(-1) === $first.start(-1);
       return near ? $head.index(-1) - $first.index(-1) + ": " + text.slice(0, at) + "|" + text.slice(at) : "elsewhere, in " + text; })()`);
 
-  for (const [where, find] of [["text", "start(0)"], ["cell", "cellPos(0, 1)"]]) {
+  const places = fixture === table ? [["text", "start(0)"], ["cell", "cellPos(0, 1)"]] : [["list", `start(texts().indexOf("Bullet one"))`]];
+  // Someone else's caret, two letters into a paragraph no edit here changes.
+  const peer = `(() => { const { $head } = pm().state.selection; return $head.parent.textContent + "@" + $head.parentOffset; })()`;
+  const other = fixture === table ? "cellPos(0, 2)" : `start(texts().indexOf("Nested bullet"))`;
+  if (b) {
+    await b.front(a);
+    await b.ev(`select(${other} + 2, ${other} + 2)`);
+    await a.front(b);
+  }
+  for (const [where, find] of places) {
     const first = await a.ev(find);
     const text = await a.ev(`pm().state.doc.resolve(${first}).parent.textContent`);
     const end = first + text.length;
@@ -42,15 +53,19 @@ export async function run(mode, a, b) {
       "Enter at the start": [() => select(first), () => key("Enter"), `0: |${text}`, `1: |${text}`],
       "Enter in the middle": [() => select(first + 2), () => key("Enter"), `0: ${head}|${tail}`, `1: |${tail}`],
       "Enter at the end": [() => select(end), () => key("Enter"), `0: ${text}|`, "1: |"],
-      "joining two paragraphs": [async () => { await select(first + 2); await key("Enter"); }, () => key("Backspace"), `1: |${tail}`, `0: ${head}|${tail}`],
-      "joining an empty paragraph": [async () => { await select(end); await key("Enter"); }, () => key("Backspace"), "1: |", `0: ${text}|`],
-      "joining two empty paragraphs": [
-        async () => { await select(first, end); await key("Backspace"); await key("Enter"); },
-        () => key("Backspace"), "1: |", "0: |"],
+      // Delete joins, because Backspace at the start of a list item takes its bullet first.
+      "joining two paragraphs": [async () => { await select(first + 2); await key("Enter"); await select(first + 2); }, () => key("Delete"), `1: |${tail}`, `0: ${head}|${tail}`],
+      "joining an empty paragraph": [async () => { await select(end); await key("Enter"); await select(end); }, () => key("Delete"), "1: |", `0: ${text}|`],
       "deleting across two paragraphs": [
         async () => { await select(first + 2); await key("Enter"); await select(first + 1, first + 5); },
         () => key("Backspace"), `1: ${tail[0]}|${tail.slice(1)}`, `0: ${head[0]}|${tail.slice(1)}`],
     };
+    // The join takes out the first of the two, so undo brings that one back. Enter in an empty list item ends the list instead.
+    if (where !== "list") {
+      cases["joining two empty paragraphs"] = [
+        async () => { await select(first, end); await key("Backspace"); await key("Enter"); await select(first); },
+        () => key("Delete"), "0: |", "0: |"];
+    }
     for (const [label, [prepare, edit, undone, redone]] of Object.entries(cases)) {
       await prepare();
       await edit();
@@ -65,6 +80,14 @@ export async function run(mode, a, b) {
       check(`${mode} ${where}, ${label}: undo restores the file`, (await a.digest()) === original);
     }
   }
+
+  if (b) {
+    await b.front(a);
+    const stayed = await b.ev(peer);
+    check("the other person's caret stays", stayed === (fixture === table ? "Notes@2" : "Nested bullet@2"), stayed);
+    await a.front(b);
+  }
+  if (fixture !== table) return;
 
   // This cell opens with a table. Taking it out leaves nothing before the change in the cell.
   const nested = await a.ev("cellPos(2, 0) + 3");

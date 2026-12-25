@@ -45,18 +45,17 @@ test("an ordinary control returns whole, and a one-time control returns around i
   const line = (...content: PMNode[]) => schema.node("doc", null, [schema.node("paragraph", { id: "n1", info: {} }, content)]);
   const change = (from: PMNode, to: PMNode) => {
     const { tr } = EditorState.create({ doc: from });
-    const end = update(tr, 0, from.content.size, to);
+    update(tr, 0, from.content.size, to);
     assert.ok(tr.doc.eq(to));
-    return { end, steps: tr.steps.length };
+    return tr;
   };
   // The engine can give the name of a control's text to other text once the control is gone.
   const [before, after, reused] = [text("n2", "By "), text("n5", "Jones"), text("n4", "Jones")];
-  assert.equal(change(line(before, reused), line(before, control(false), after)).end, 11);
-  assert.deepEqual(change(line(before, after), line(before, control(false), after)), { end: 11, steps: 1 });
-  assert.deepEqual(change(line(before, control(false), after), line(before, after)), { end: 4, steps: 1 });
-  // Only the control returned, so there is no change for the caret to go to.
-  assert.equal(change(line(before, text("n4", "John "), after), line(before, control(true), after)).end, undefined);
-  assert.equal(change(line(before, text("n4", "Jxohn "), after), line(before, control(true), after)).end, 6);
+  change(line(before, reused), line(before, control(false), after));
+  assert.equal(change(line(before, after), line(before, control(false), after)).steps.length, 1);
+  assert.equal(change(line(before, control(false), after), line(before, after)).steps.length, 1);
+  // A caret in the contents, after "Jo", stays there when the control returns.
+  assert.equal(change(line(before, text("n4", "John "), after), line(before, control(true), after)).mapping.map(6), 7);
 });
 
 test("a held selection keeps both its ends as the engine names them, or nothing if one cannot be kept", () => {

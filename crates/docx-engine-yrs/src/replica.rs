@@ -30,6 +30,8 @@ pub struct Replica {
     unsent: Arc<Mutex<Vec<Vec<u8>>>>,
     /// Whether the view changed since `take_redraw` last said so.
     redraw: Option<crate::Redraw>,
+    /// The view before the last undo or redo, until `take_change_end` or an edit.
+    undone: Option<Arc<View>>,
     dirty: bool,
 }
 
@@ -72,6 +74,7 @@ impl Replica {
             projection: None,
             unsent,
             redraw: None,
+            undone: None,
             dirty: true,
         }
     }
@@ -234,6 +237,7 @@ impl Replica {
             return Ok(());
         }
         self.store.commit_prepared(writes);
+        self.undone = None;
         assert_eq!(
             self.store.local_clock(),
             predicted,
@@ -263,22 +267,33 @@ impl Replica {
 
     /// Takes back this replica's last change.
     pub fn undo(&mut self) -> Result<bool, CollabError> {
-        let undone = self.store.undo();
-        if undone {
-            self.dirty = true;
-            self.store.step();
-        }
-        Ok(undone)
+        self.step(Store::undo)
     }
 
     /// Puts back the change this replica last took back.
     pub fn redo(&mut self) -> Result<bool, CollabError> {
-        let redone = self.store.redo();
-        if redone {
+        self.step(Store::redo)
+    }
+
+    fn step(&mut self, change: fn(&mut Store) -> bool) -> Result<bool, CollabError> {
+        let before = self.projection.as_ref().filter(|_| !self.dirty);
+        let before = before.map(|p| p.view.clone());
+        let changed = change(&mut self.store);
+        if changed {
+            self.undone = before;
             self.dirty = true;
             self.store.step();
         }
-        Ok(redone)
+        Ok(changed)
+    }
+
+    /// Where what the last undo or redo changed ends in the view, once. None
+    /// if it changed no content, or if nothing had been viewed before it.
+    pub fn take_change_end(&mut self) -> Result<Option<(NodeId, Point)>, CollabError> {
+        let Some(before) = self.undone.take() else {
+            return Ok(None);
+        };
+        Ok(self.built()?.view.change_end(&before)?)
     }
 }
 
