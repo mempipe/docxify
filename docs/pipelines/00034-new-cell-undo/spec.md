@@ -20,11 +20,11 @@ Word 16.115.3 for Mac was measured on 2026-12-25 and 2026-12-26, through its scr
 | Insert a row below, from the first row | 14 | 25 to 28 | 14 | 25 to 28 |
 | Insert a column to the right, from the first column | 14 | 18 to 19 | 14 | 18 to 19 |
 
-Moving the caret within the text before undo or redo changed nothing in Word, and changes nothing here. With the caret in a header, Word undoes a change in the body and leaves the caret in the header. So does the editor.
+Moving the caret within the text before undo or redo changed nothing in Word, and changes nothing here. With the caret or a selection in a header, Word undoes and redoes a change in the body and leaves the header's caret or selection as it was. So does the editor.
 
 The editor keeps its selection from before and after each change as the same tokens that hold a caret in a shared document. A token stays beside its text while other people edit, and finds the text again after this person's undo has brought it back.
 
-**After someone else's edit, undo and redo give a caret and select nothing.** This holds for a change made before that edit arrived, wherever that edit was. Text that someone else deletes and puts back is new text, which a token does not find. A selection could then cover text that was not selected, and the next letter would replace it. Comparing the text does not settle it, because the same letters can stand side by side. When nobody else has edited, undo gives exactly the document the tokens were made in, so the selection is exact. The caret goes where the selection's moving end was, or after text that someone else added there. If that place is gone, the caret stays where the redraw leaves it. Undo and redo leave nothing selected except what they put back.
+**After someone else's edit, undo and redo give a caret and select nothing.** This holds for a change made before that edit arrived, wherever that edit was. Text that someone else deletes and puts back is new text, which a token does not find. A selection could then cover text that was not selected, and the next letter would replace it. Comparing the text does not settle it, because the same letters can stand side by side. When nobody else has edited, undo gives exactly the document the tokens were made in, so the selection is exact. The caret goes where the selection's moving end was, or after text that someone else added there. If that place is gone, the caret stays where the redraw leaves it and nothing stays selected, because an earlier undo may have selected it.
 
 The engine knows nothing of selections. It says only how many changes it keeps for undo and for redo. The editor needs those counts because one undo can pass over several changes, when someone else's edits left nothing of them.
 
@@ -35,6 +35,7 @@ What this does not settle:
 - **Word was not measured with two people editing.** The caret after someone else's edit is a choice for safety.
 - **The Enter key itself was not measured.** The screen was locked, so Word took no key events. Its scripting command for a paragraph break puts redo's caret before the break, but typing the same break as text puts it after. This follows the typed one.
 - **After inserting a row or column, Word selects it.** Here the caret stays where the edit already left it. That is about the edit and not about undo.
+- **A caret at the end of a content control's prompt comes back at its start.** A prompt is not part of the text, so both ends are the same place. What the person types next goes to the same control.
 - **After deleting a whole row, Word's undo selects the row.** The row was deleted through the table and not through a selection. Here the caret goes back to where it was.
 
 What would overturn this: a measurement of the Enter key that shows its redo before the break.

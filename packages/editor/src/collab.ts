@@ -232,11 +232,12 @@ export class ReplicaSession implements Session {
     // end does not find. The selection could then cover what was not selected,
     // and the next letter would replace it. A caret replaces nothing.
     const known = held && (step?.heard === this.heard ? held : { ...held, anchor: held.head });
-    for (const editor of this.editors) {
-      if (known && this.restore(editor, known, true)) continue;
-      // What an earlier undo selected does not stay selected.
-      const { selection, tr } = editor.view.state;
-      if (!selection.empty) editor.view.dispatch(tr.setSelection(Selection.near(selection.$head)));
+    if (known && this.editors.some((editor) => this.restore(editor, known, true))) return true;
+    // With no place to go back to, what an earlier undo selected could still
+    // be selected, and the next letter would replace it.
+    for (const { view } of this.editors) {
+      const { selection, tr } = view.state;
+      if (!selection.empty) view.dispatch(tr.setSelection(Selection.near(selection.$head)));
     }
     return true;
   }

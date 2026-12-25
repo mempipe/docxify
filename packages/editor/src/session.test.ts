@@ -185,6 +185,31 @@ test("undo and redo select again only if nobody else changed the document since 
   assert.deepEqual(selection(), [5, 5]);
 });
 
+test("undo in one story leaves what is selected in another", () => {
+  const { session, leaf } = open();
+  const doc = schema.node("doc", null, [schema.node("paragraph", { id: "n1", info: {} }, [schema.text("First paragraph.")])]);
+  const show = (position: Editor["position"]) => {
+    const view = {
+      state: EditorState.create({ doc, selection: TextSelection.create(doc, 3, 6) }),
+      dispatch(tr: Transaction) { this.state = this.state.apply(tr); },
+    };
+    session.attach({ view, position, redraw() {}, splice() {}, carets() {} } as unknown as Editor);
+    return () => [view.state.selection.anchor, view.state.selection.head];
+  };
+  const footer = show(() => null);
+  const body = show((_, point) => ("offset" in point ? point.offset + 1 : null));
+  const token = session.sticky({ node: leaf, offset: 0 })!;
+  const caret = { anchor: token, head: token };
+  session.apply([{ command: "replace_range", from: { node: leaf, offset: 0 }, to: { node: leaf, offset: 0 }, text: "X" }]);
+  session.refresh();
+  session.record({ before: caret, after: caret });
+  for (const step of [session.undo, session.redo]) {
+    step();
+    assert.deepEqual(footer(), [3, 6]);
+    assert.equal(body()[0], body()[1]);
+  }
+});
+
 test("a session's palette gives its people their colours", () => {
   const session = alone(engine, base, { refused() {} }, () => {}, { palette: ["#123456"] });
   assert.equal(session.palette?.[0], "#123456");
