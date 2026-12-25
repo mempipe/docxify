@@ -36,7 +36,7 @@ The crash:
 
 The caret:
 
-- After undo, the selection is where it was before the edit. After redo, it is where the edit left it. Word does the same.
+- After undo, the selection is where it was before the edit. After redo, it is where the edit left it. Word does the same. If someone else has edited the document since, undo and redo place a caret there and select nothing.
 - This holds for typing, Enter, joining paragraphs, and deleting or typing over a selection, in body text and in table cells. It also holds for inserting and removing table rows and columns.
 - A caret someone else has in a shared document still stays beside its text.
 - A regression test covers it, and fails without the fix.

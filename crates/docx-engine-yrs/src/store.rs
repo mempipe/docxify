@@ -275,9 +275,8 @@ impl Store {
         &self,
         state: &docx_engine::editing::PositionState,
         at: usize,
-        end: bool,
     ) -> Result<Option<Vec<u8>>, CollabError> {
-        let (key, raw) = state.raw_at(at, end)?;
+        let (key, raw) = state.raw_at(at)?;
         if state
             .strands()
             .iter()
@@ -291,7 +290,7 @@ impl Store {
         }
         let flow = self.text(&key);
         let txn = self.doc.transact();
-        let assoc = if raw == flow.len(&txn) || (end && raw > 0) {
+        let assoc = if raw == flow.len(&txn) {
             Assoc::Before
         } else {
             Assoc::After

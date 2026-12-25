@@ -23,7 +23,7 @@ import { TextSelection } from "prosemirror-state";
 // positions the replica keeps beside the same content while others edit.
 
 import { authorColor } from "./colors.ts";
-import { find, hold, textIn, type Caret, type Editor, type EditorEvents, type Held, type Selections, type Session } from "./editor.ts";
+import { find, hold, type Caret, type Editor, type EditorEvents, type Held, type Selections, type Session } from "./editor.ts";
 import type { DocxEngine, DocxShared } from "./engine.ts";
 import { HocuspocusProvider, Y } from "./collab-deps.ts";
 import type { Command, NodeId, Point } from "./types.ts";
@@ -57,6 +57,9 @@ export interface Presence {
 
 type Awareness = NonNullable<HocuspocusProvider["awareness"]>;
 
+/** The selections around a change, and how many times others' updates had been applied when it was made. */
+type Step = Selections & { heard: number };
+
 /** What keeps a replica in step with the others editing the document. */
 interface Link {
   ydoc: Y.Doc;
@@ -84,9 +87,11 @@ export class ReplicaSession implements Session {
   private scheduled = false;
   private moved: ReturnType<typeof setTimeout> | undefined;
   private viewing = false;
-  /** The selections around each change the replica can undo and redo, or nothing for a change no editor recorded. */
-  private readonly done: (Selections | undefined)[] = [];
-  private readonly undone: (Selections | undefined)[] = [];
+  /** One for each change the replica keeps for undo and redo, or nothing where no editor recorded it. */
+  private readonly done: (Step | undefined)[] = [];
+  private readonly undone: (Step | undefined)[] = [];
+  /** How many times updates from others were applied. */
+  private heard = 0;
 
   constructor(
     replica: DocxShared,
@@ -117,7 +122,7 @@ export class ReplicaSession implements Session {
   text = (node: NodeId) => this.replica.text(node);
   // Preparation is read-only; apply commits bytes with the accepted picture.
   mediaName = (bytes: Uint8Array) => this.replica.mediaName(bytes);
-  sticky = (point: Point, end?: boolean) => this.replica.sticky(point, end);
+  sticky = (point: Point) => this.replica.sticky(point);
   resolve = (token: string) => this.replica.resolve(token);
 
   apply(commands: Command[], media?: Uint8Array) {
@@ -131,7 +136,7 @@ export class ReplicaSession implements Session {
 
   record(selections: Selections) {
     // An edit that wrote nothing is no change, so the last one keeps its own.
-    if (this.done.length) this.done[this.done.length - 1] ??= selections;
+    if (this.done.length) this.done[this.done.length - 1] ??= { ...selections, heard: this.heard };
   }
 
   undo = () => !this.viewOnly && this.step("undo");
@@ -165,22 +170,21 @@ export class ReplicaSession implements Session {
       return { editor, held: selection instanceof TextSelection ? hold(selection, this) : null };
     });
     this.replica.applyUpdate(Y.mergeUpdates(this.queued.splice(0)));
+    this.heard++;
     this.refresh();
     for (const { editor, held } of selections) if (held) this.restore(editor, held);
   }
 
-  /** Puts an editor's selection back where it was held, if the editor still shows both its ends. */
-  private restore(editor: Editor, held: Held, undoing = false) {
+  /** Puts an editor's selection back where it was held, if the editor still shows both its ends, and brings it into view if asked. */
+  private restore(editor: Editor, held: Held, seen = false) {
     const at = find(held, editor, this);
     if (!at) return;
     const { tr, selection } = editor.view.state;
-    // Someone else can have changed what was selected, and the next letter would replace their text.
-    if (undoing && textIn(tr.doc, at) !== held.text) at.anchor = at.head;
     if (selection.anchor !== at.anchor || selection.head !== at.head) {
       tr.setSelection(TextSelection.create(tr.doc, at.anchor, at.head));
     }
-    if (undoing) tr.scrollIntoView();
-    if (undoing || tr.selectionSet) editor.view.dispatch(tr);
+    if (seen) tr.scrollIntoView();
+    if (seen || tr.selectionSet) editor.view.dispatch(tr);
   }
 
   /** Shares where this person's selection is, once it has rested briefly. */
@@ -223,7 +227,12 @@ export class ReplicaSession implements Session {
     to[to.length - 1] = step;
     this.refresh();
     const held = way === "undo" ? step?.before : step?.after;
-    if (held) for (const editor of this.editors) this.restore(editor, held, true);
+    if (!step || !held) return true;
+    // Text that someone else deleted and put back is new text, which a held
+    // end does not find. The selection could then cover what was not selected,
+    // and the next letter would replace it. A caret replaces nothing.
+    const known = step.heard === this.heard ? held : { ...held, anchor: held.head };
+    for (const editor of this.editors) this.restore(editor, known, true);
     return true;
   }
 

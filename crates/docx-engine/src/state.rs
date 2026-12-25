@@ -308,11 +308,10 @@ impl State {
         &self,
         layout: &dyn Layout,
         at: usize,
-        end: bool,
     ) -> Result<(String, u32), FlowError> {
         let (i, local) = self.locate(layout, at)?;
         let s = &self.strands[i];
-        Ok((s.key.clone(), s.flow.raw_at(local, end)?))
+        Ok((s.key.clone(), s.flow.raw_at(local)?))
     }
     pub(crate) fn unit_at(&self, layout: &dyn Layout, key: &str, raw: u32) -> Option<usize> {
         let mut first = 0;

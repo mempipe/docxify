@@ -1573,9 +1573,9 @@ fn an_empty_inline_control_has_an_inside_and_two_outside_positions() {
         let mut r = Replica::seed(1, &with_body(INLINE)).unwrap();
         let id = control(r.view().unwrap(), "Name");
         let at: Point = serde_json::from_value(serde_json::json!({edge: id})).unwrap();
-        let sticky = r.sticky(&at, false).unwrap().unwrap();
+        let sticky = r.sticky(&at).unwrap().unwrap();
         let resolved = r.resolve(&sticky.0, &sticky.1).unwrap().unwrap().1;
-        assert_eq!(r.sticky(&resolved, false).unwrap().unwrap(), sticky);
+        assert_eq!(r.sticky(&resolved).unwrap().unwrap(), sticky);
         r.apply(&Command::InsertText {
             at,
             text: "X".into(),
@@ -2969,7 +2969,7 @@ fn a_caret_in_an_emptied_one_time_control_stays_beside_the_text_before_it() {
     let (_, mut a, mut b) = pair(&line);
     let doc = a.view().unwrap();
     let (start, value, tail) = ["Start", "Ada", "Tail"].map(|t| text_node(doc, t)).into();
-    let (key, token) = b.sticky(&at(value, 0), false).unwrap().unwrap();
+    let (key, token) = b.sticky(&at(value, 0)).unwrap().unwrap();
     a.apply(&Command::ReplaceRange {
         from: at(value, 0),
         to: at(tail, 0),

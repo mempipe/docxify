@@ -153,14 +153,7 @@ impl Replica {
         Ok(&self.built()?.view.document)
     }
 
-    /// A caret as a token that stays beside the same content: the content
-    /// after it, or as the `end` of a selection the content before it, so what
-    /// others add there stays outside.
-    pub fn sticky(
-        &mut self,
-        point: &Point,
-        end: bool,
-    ) -> Result<Option<(String, Vec<u8>)>, CollabError> {
+    pub fn sticky(&mut self, point: &Point) -> Result<Option<(String, Vec<u8>)>, CollabError> {
         let Ok(at) = self.built()?.view.position(point) else {
             return Ok(None);
         };
@@ -174,7 +167,7 @@ impl Replica {
             .expect("built")
             .view
             .position_state();
-        Ok(self.store.sticky(state, at, end)?.map(|bytes| (key, bytes)))
+        Ok(self.store.sticky(state, at)?.map(|bytes| (key, bytes)))
     }
     pub fn resolve(
         &mut self,

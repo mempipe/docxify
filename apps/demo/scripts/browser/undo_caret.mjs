@@ -123,4 +123,16 @@ export async function run(mode, a, b, fixture) {
   await stays("after a split");
   await undo();
   await stays("after its undo");
+
+  // The other person's edit is elsewhere, but undo cannot know what became of the selected text.
+  const first = await a.ev(places.at(-1)[1]);
+  await select(first + 1, first + 3);
+  await type("xyz");
+  await b.front(a);
+  await b.send("Input.insertText", { text: "!" });
+  await b.paint();
+  await a.front(b);
+  await undo();
+  const { empty, from } = await a.ev("(({ empty, from }) => ({ empty, from }))(pm().state.selection)");
+  check("undo gives a caret after someone else's edit", empty && from === first + 3, { empty, from, first });
 }

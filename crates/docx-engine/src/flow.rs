@@ -366,11 +366,8 @@ impl Flow {
     pub fn turn(&self) -> u64 {
         self.turn
     }
-    /// The Yrs index of the unit at `at`, or as an `end` of the place just
-    /// after the unit before it.
-    pub fn raw_at(&self, at: usize, end: bool) -> Result<u32, FlowError> {
-        let find = if end { after } else { place };
-        Ok(find(&self.slots, at)?.0)
+    pub fn raw_at(&self, at: usize) -> Result<u32, FlowError> {
+        Ok(place(&self.slots, at)?.0)
     }
     pub fn unit_at(&self, raw: u32) -> Option<usize> {
         let (mut offset, mut units) = (0, 0);

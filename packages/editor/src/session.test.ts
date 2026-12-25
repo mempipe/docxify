@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { authorColor } from "./colors.ts";
 import { alone, ReplicaSession } from "./collab.ts";
+import { Y } from "./collab-deps.ts";
 import { EditorState, type Transaction } from "prosemirror-state";
 import type { Editor } from "./editor.ts";
 import { loadDocxEngine } from "./engine.ts";
@@ -111,7 +112,7 @@ test("undo and redo put back the selection of the change they reach, past change
   const at = (offset: number) => ({ node: leaf, offset });
   const caret = (offset: number) => {
     const token = replica.sticky(at(offset))!;
-    return { anchor: token, head: token, text: "" };
+    return { anchor: token, head: token };
   };
   const type = (offset: number, text: string) => {
     const before = caret(offset);
@@ -140,31 +141,42 @@ test("undo and redo put back the selection of the change they reach, past change
   assert.equal(last(), 2);
 });
 
-test("undo gives a caret, not a selection, where someone else changed what was selected", () => {
-  const paragraph = (text: string) => schema.node("doc", null, [schema.node("paragraph", { id: "n1", info: {} }, [schema.text(text)])]);
-  /** "rst" is selected, the last letter is deleted, and someone else replaces `from` to `to`, or without `text` deletes and restores it. */
-  const undone = (from: number, to: number, text?: string) => {
-    const { session, leaf } = open();
-    const { replica } = session;
-    const view = { composing: false, state: EditorState.create({ doc: paragraph(text === undefined ? "First paragraph." : `Fir${text} paragraph.`) }), dispatch(tr: Transaction) { this.state = this.state.apply(tr); } };
-    const position = (_: NodeId, point: Point) => ("offset" in point ? point.offset + 1 : null);
-    session.attach({ view, position, redraw() {}, splice() {}, carets() {} } as unknown as Editor);
-    const at = (offset: number) => ({ node: leaf, offset });
-    const replacing = (from: number, to: number, text = "") => [{ command: "replace_range" as const, from: at(from), to: at(to), text }];
-    const before = { anchor: replica.sticky(at(2))!, head: replica.sticky(at(5), true)!, text: "rst" };
-    session.apply(replacing(14, 15));
-    session.record({ before, after: null });
-    const peer = engine.join(8, base, replica.snapshot());
-    peer.apply(replacing(from, to, text));
-    if (text === undefined) peer.undo();
-    replica.applyUpdate(peer.takeUpdate()!);
-    session.undo();
-    return [view.state.selection.anchor - 1, view.state.selection.head - 1];
-  };
-  assert.deepEqual(undone(5, 10), [2, 5]);
-  assert.deepEqual(undone(4, 7), [7, 7]);
-  assert.deepEqual(undone(2, 5), [5, 5]);
-  assert.deepEqual(undone(3, 5, "ng"), [5, 5]);
+test("undo and redo select again only if nobody else changed the document since the edit", () => {
+  const replica = engine.seed(7, base);
+  const ydoc = new Y.Doc();
+  Y.applyUpdate(ydoc, replica.snapshot());
+  const session = new ReplicaSession(replica, { refused() {} }, () => {}, { ydoc, awareness: null });
+  const leaf = [...walk(replica.inspect().stories[0])].find((n) => n.type === "text")!.id as NodeId;
+  const doc = schema.node("doc", null, [schema.node("paragraph", { id: "n1", info: {} }, [schema.text("First paragraph.")])]);
+  const view = { composing: false, state: EditorState.create({ doc }), dispatch(tr: Transaction) { this.state = this.state.apply(tr); } };
+  const position = (_: NodeId, point: Point) => ("offset" in point ? point.offset + 1 : null);
+  session.attach({ view, position, redraw() {}, splice() {}, carets() {} } as unknown as Editor);
+  const at = (offset: number) => ({ node: leaf, offset });
+  const deleting = (from: number, to: number) => [{ command: "replace_range" as const, from: at(from), to: at(to), text: "" }];
+  const selection = () => [view.state.selection.anchor - 1, view.state.selection.head - 1];
+  // "rst" is selected before the last letter is deleted, and after it.
+  const held = { anchor: replica.sticky(at(2))!, head: replica.sticky(at(5))! };
+  session.apply(deleting(14, 15));
+  session.refresh();
+  session.record({ before: held, after: held });
+  session.undo();
+  assert.deepEqual(selection(), [2, 5]);
+  view.state = EditorState.create({ doc });
+  session.redo();
+  assert.deepEqual(selection(), [2, 5]);
+  // Someone else deletes "t p" and puts it back.
+  const peer = engine.join(8, base, replica.snapshot());
+  peer.apply(deleting(4, 7));
+  peer.undo();
+  Y.applyUpdate(ydoc, peer.takeUpdate()!);
+  session.resume();
+  for (const step of [session.undo, session.redo]) {
+    view.state = EditorState.create({ doc });
+    step();
+    const [anchor, head] = selection();
+    assert.equal(anchor, head);
+    assert.equal(head, 7);
+  }
 });
 
 test("a session's palette gives its people their colours", () => {

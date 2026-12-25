@@ -511,12 +511,8 @@ export interface Session {
   apply(commands: Command[], media?: Uint8Array): void;
   /** Validates and names an image; apply receives its bytes with the insertion. */
   mediaName(bytes: Uint8Array): string;
-  /**
-   * A caret as a token that stays beside the same content while the document
-   * changes, if the point is in the document: the content after it, or as the
-   * `end` of a selection the content before it.
-   */
-  sticky(point: Point, end?: boolean): string | undefined;
+  /** A caret as a token that stays beside the same content while the document changes, if the point is in the document. */
+  sticky(point: Point): string | undefined;
   /** Where a caret from `sticky` is now, if it is in the document. */
   resolve(token: string): { paragraph: NodeId; point: Point } | undefined;
   /** Brings the editors up to date with a change that was applied. */
@@ -542,11 +538,10 @@ export interface Session {
   selected?(head: Point | null, anchor: Point | null): void;
 }
 
-/** A selection's ends as `Session.sticky` gives them, and the text it selected. */
+/** A selection's ends as `Session.sticky` gives them. */
 export interface Held {
   anchor: string;
   head: string;
-  text: string;
 }
 
 /** An editor's selection before and after a change, or null where it could not be held. */
@@ -558,22 +553,16 @@ export interface Selections {
 /**
  * Holds a selection's place for something that finishes later, such as
  * reading a pasted image, or null where the engine has no name for an end.
- * A caret stays beside the content after it, or if `typed` before it.
  */
-export function hold(selection: Selection, session: Pick<Session, "sticky">, typed = false): Held | null {
+export function hold(selection: Selection, session: Pick<Session, "sticky">): Held | null {
   const token = ($pos: ResolvedPos) => {
     const point = pointAt($pos);
-    // Text that someone else adds at either end stays out of the selection.
-    return point && session.sticky(point, selection.empty ? typed : $pos.pos === selection.to);
+    return point && session.sticky(point);
   };
   const anchor = token(selection.$anchor);
   const head = token(selection.$head);
-  return anchor && head ? { anchor, head, text: textIn(selection.$head.doc, selection) } : null;
+  return anchor && head ? { anchor, head } : null;
 }
-
-/** The text from one end to the other, where anything but text counts as one character. */
-export const textIn = (doc: PMNode, { anchor, head }: { anchor: number; head: number }) =>
-  doc.textBetween(Math.min(anchor, head), Math.max(anchor, head), "\n", "\uFFFC");
 
 /** Where the ends of a held selection are in an editor now, or null if one is not in it. */
 export function find(held: Held, editor: Editor, session: Pick<Session, "resolve">): { anchor: number; head: number } | null {
@@ -923,7 +912,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   /** Applies commands whatever Track Changes says, as a comment, which it does not record, is. */
   const apply = (commands: Command[], media?: Uint8Array, caret?: () => number) => {
-    const before = hold(synced.selection, session, true);
+    const before = hold(synced.selection, session);
     try {
       session.apply(commands, media);
     } catch (e) {
@@ -938,7 +927,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   const finish = (before: Held | null, caret?: () => number) => {
     session.refresh();
     if (caret) placeCaret(caret());
-    session.record({ before, after: hold(view.state.selection, session, true) });
+    session.record({ before, after: hold(view.state.selection, session) });
   };
 
   const placeCaret = (at: number) => {
@@ -1295,7 +1284,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   const settle = (next: EditorState) => {
     if (session.tracking) return settleTracked(next);
-    const before = hold(synced.selection, session, true);
+    const before = hold(synced.selection, session);
     const change = textChange(synced.doc, next.doc, next.selection.head);
     try {
       if (typeof change === "string") throw new Error(change);
