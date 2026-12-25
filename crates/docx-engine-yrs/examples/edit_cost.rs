@@ -42,14 +42,14 @@ fn main() {
         let mut replica = Replica::seed(1, &bytes).unwrap();
         let last = replica.view().unwrap().paragraphs()[9_999];
         let point = Point::End { end: last };
-        let (key, token) = replica.sticky(&point).unwrap().unwrap();
+        let (key, token) = replica.sticky(&point, false).unwrap().unwrap();
         for label in ["capture", "resolve"] {
             let mut samples = [0; 31];
             for sample in &mut samples {
                 let now = Instant::now();
                 for _ in 0..20 {
                     if label == "capture" {
-                        std::hint::black_box(replica.sticky(&point).unwrap().unwrap());
+                        std::hint::black_box(replica.sticky(&point, false).unwrap().unwrap());
                     } else {
                         std::hint::black_box(replica.resolve(&key, &token).unwrap().unwrap());
                     }
