@@ -239,22 +239,31 @@ interface Located {
  * the change ends at the caret. Typing with Track Changes on and off both
  * place a change with this.
  */
-export function changedRange(before: PMNode, after: PMNode, caret: number): { start: number; endA: number; endB: number } | null {
-  let start = before.content.findDiffStart(after.content);
-  if (start == null) return null;
-  let { a: endA, b: endB } = before.content.findDiffEnd(after.content)!;
-  const overlap = start - Math.min(endA, endB);
-  if (overlap > 0) {
-    endA += overlap;
-    endB += overlap;
-  }
+export function changedRange(before: PMNode, after: PMNode, caret: number): Difference | null {
+  const range = difference(before, after);
+  if (!range) return null;
+  const { start, endA, endB } = range;
   const back = endB - caret;
   if (back > 0 && back <= start && before.content.cut(endA - back).eq(after.content.cut(endB - back))) {
-    start -= back;
-    endA -= back;
-    endB -= back;
+    return { start: start - back, endA: endA - back, endB: endB - back };
   }
-  return { start, endA, endB };
+  return range;
+}
+
+/** What two views do not share: from `start` to `endA` in one and `endB` in the other. */
+interface Difference {
+  start: number;
+  endA: number;
+  endB: number;
+}
+
+/** Where the contents of two nodes differ. A change among equal characters is put at their end. */
+function difference(before: PMNode, after: PMNode): Difference | null {
+  const start = before.content.findDiffStart(after.content);
+  if (start == null) return null;
+  const { a, b } = before.content.findDiffEnd(after.content)!;
+  const overlap = Math.max(0, start - Math.min(a, b));
+  return { start, endA: a + overlap, endB: b + overlap };
 }
 
 /** Select editable paragraph endpoints, keeping a table or control at either edge whole. */
@@ -452,7 +461,11 @@ type Redraw = (select?: Select) => void;
  */
 function reveal(tr: Transaction, select: Select, changed?: number) {
   const at = select === "change" ? changed : select;
-  if (at !== undefined) tr.setSelection(Selection.near(tr.doc.resolve(Math.min(at, tr.doc.content.size))));
+  if (at !== undefined) {
+    const $at = tr.doc.resolve(Math.min(at, tr.doc.content.size));
+    // A change can end between two blocks, and the one after did not change.
+    tr.setSelection(Selection.near($at, select === "change" && $at.nodeBefore ? -1 : 1));
+  }
   if (at !== undefined || tr.steps.length) tr.scrollIntoView();
 }
 
@@ -637,15 +650,8 @@ function shape(node: PMNode): PMNode {
  */
 function patch(tr: Transaction, now: PMNode, want: PMNode, fresh: PMNode, start: number) {
   if (fresh.inlineContent) {
-    const from = now.content.findDiffStart(want.content);
-    if (from == null) return;
-    let { a, b } = now.content.findDiffEnd(want.content)!;
-    const overlap = from - Math.min(a, b);
-    if (overlap > 0) {
-      a += overlap;
-      b += overlap;
-    }
-    tr.replace(start + from, start + a, fresh.slice(from, b));
+    const change = difference(now, want);
+    if (change) tr.replace(start + change.start, start + change.endA, fresh.slice(change.start, change.endB));
     return;
   }
   const same = (i: number, j: number) => now.child(i).eq(want.child(j));
@@ -750,10 +756,12 @@ export function update(tr: Transaction, start: number, end: number, want: PMNode
   const back = oneTimeOnlyIn(want, old);
   unwrap(tr, gone, start);
   const bare = back.length ? unwrap(EditorState.create({ doc: want }).tr, back).doc : want;
-  const steps = tr.steps.length;
-  patch(tr, shape(blocksTo(end - 2 * gone.length)), shape(bare), bare, start);
-  let changed: number | undefined;
-  if (tr.steps.length > steps) tr.mapping.maps[steps].forEach((_from, _to, _start, end) => void (changed = end));
+  const now = shape(blocksTo(end - 2 * gone.length));
+  const then = shape(bare);
+  patch(tr, now, then, bare, start);
+  // Not where the replaced blocks end: a split or a join replaces whole paragraphs.
+  const change = difference(now, then);
+  let changed = change ? start + change.endB : undefined;
   for (const { node, pos } of back) {
     const inside = back.filter((other) => other.pos > pos && other.pos < pos + node.nodeSize).length;
     const from = start + pos;
