@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { authorColor } from "./colors.ts";
 import { alone, ReplicaSession } from "./collab.ts";
 import { Y } from "./collab-deps.ts";
-import { EditorState, type Transaction } from "prosemirror-state";
+import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import type { Editor } from "./editor.ts";
 import { loadDocxEngine } from "./engine.ts";
 import { schema } from "./model.ts";
@@ -149,7 +149,8 @@ test("undo and redo select again only if nobody else changed the document since 
   const leaf = [...walk(replica.inspect().stories[0])].find((n) => n.type === "text")!.id as NodeId;
   const doc = schema.node("doc", null, [schema.node("paragraph", { id: "n1", info: {} }, [schema.text("First paragraph.")])]);
   const view = { composing: false, state: EditorState.create({ doc }), dispatch(tr: Transaction) { this.state = this.state.apply(tr); } };
-  const position = (_: NodeId, point: Point) => ("offset" in point ? point.offset + 1 : null);
+  let shown = true;
+  const position = (_: NodeId, point: Point) => (shown && "offset" in point ? point.offset + 1 : null);
   session.attach({ view, position, redraw() {}, splice() {}, carets() {} } as unknown as Editor);
   const at = (offset: number) => ({ node: leaf, offset });
   const deleting = (from: number, to: number) => [{ command: "replace_range" as const, from: at(from), to: at(to), text: "" }];
@@ -177,6 +178,11 @@ test("undo and redo select again only if nobody else changed the document since 
     assert.equal(anchor, head);
     assert.equal(head, 7);
   }
+  // The place is gone, and the undo before this one left something selected.
+  shown = false;
+  view.state = EditorState.create({ doc, selection: TextSelection.create(doc, 3, 6) });
+  session.undo();
+  assert.deepEqual(selection(), [5, 5]);
 });
 
 test("a session's palette gives its people their colours", () => {

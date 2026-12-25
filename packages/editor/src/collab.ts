@@ -1,4 +1,4 @@
-import { TextSelection } from "prosemirror-state";
+import { Selection, TextSelection } from "prosemirror-state";
 // Editing through the engine's Yrs replica (docx-engine-yrs), alone or
 // together. Every edit changes the replica's editing state, and the replica
 // derives the displayed document. Plain text edits can rebuild one paragraph;
@@ -175,16 +175,17 @@ export class ReplicaSession implements Session {
     for (const { editor, held } of selections) if (held) this.restore(editor, held);
   }
 
-  /** Puts an editor's selection back where it was held, if the editor still shows both its ends, and brings it into view if asked. */
-  private restore(editor: Editor, held: Held, seen = false) {
+  /** Puts an editor's selection back where it was held, and brings it into view if asked. False if the editor does not show both its ends. */
+  private restore(editor: Editor, held: Held, seen = false): boolean {
     const at = find(held, editor, this);
-    if (!at) return;
+    if (!at) return false;
     const { tr, selection } = editor.view.state;
     if (selection.anchor !== at.anchor || selection.head !== at.head) {
       tr.setSelection(TextSelection.create(tr.doc, at.anchor, at.head));
     }
     if (seen) tr.scrollIntoView();
     if (seen || tr.selectionSet) editor.view.dispatch(tr);
+    return true;
   }
 
   /** Shares where this person's selection is, once it has rested briefly. */
@@ -227,12 +228,16 @@ export class ReplicaSession implements Session {
     to[to.length - 1] = step;
     this.refresh();
     const held = way === "undo" ? step?.before : step?.after;
-    if (!step || !held) return true;
     // Text that someone else deleted and put back is new text, which a held
     // end does not find. The selection could then cover what was not selected,
     // and the next letter would replace it. A caret replaces nothing.
-    const known = step.heard === this.heard ? held : { ...held, anchor: held.head };
-    for (const editor of this.editors) this.restore(editor, known, true);
+    const known = held && (step?.heard === this.heard ? held : { ...held, anchor: held.head });
+    for (const editor of this.editors) {
+      if (known && this.restore(editor, known, true)) continue;
+      // What an earlier undo selected does not stay selected.
+      const { selection, tr } = editor.view.state;
+      if (!selection.empty) editor.view.dispatch(tr.setSelection(Selection.near(selection.$head)));
+    }
     return true;
   }
 
