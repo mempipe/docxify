@@ -23,7 +23,7 @@ import { TextSelection } from "prosemirror-state";
 // positions the replica keeps beside the same content while others edit.
 
 import { authorColor } from "./colors.ts";
-import { find, hold, type Caret, type Editor, type EditorEvents, type Held, type Selections, type Session } from "./editor.ts";
+import { find, hold, textIn, type Caret, type Editor, type EditorEvents, type Held, type Selections, type Session } from "./editor.ts";
 import type { DocxEngine, DocxShared } from "./engine.ts";
 import { HocuspocusProvider, Y } from "./collab-deps.ts";
 import type { Command, NodeId, Point } from "./types.ts";
@@ -122,8 +122,6 @@ export class ReplicaSession implements Session {
 
   apply(commands: Command[], media?: Uint8Array) {
     if (this.viewOnly) throw new Error(VIEW_ONLY);
-    // A change that no editor recorded stays without a selection.
-    this.record({ before: null, after: null });
     this.send(() => {
       this.replica.apply(commands, media);
       return true;
@@ -171,16 +169,18 @@ export class ReplicaSession implements Session {
     for (const { editor, held } of selections) if (held) this.restore(editor, held);
   }
 
-  /** Puts an editor's selection back where it was held, if the editor still shows both its ends, and brings it into view if asked. */
-  private restore(editor: Editor, held: Held, seen = false) {
+  /** Puts an editor's selection back where it was held, if the editor still shows both its ends. */
+  private restore(editor: Editor, held: Held, undoing = false) {
     const at = find(held, editor, this);
     if (!at) return;
     const { tr, selection } = editor.view.state;
+    // Someone else can have changed what was selected, and the next letter would replace their text.
+    if (undoing && textIn(tr.doc, at) !== held.text) at.anchor = at.head;
     if (selection.anchor !== at.anchor || selection.head !== at.head) {
       tr.setSelection(TextSelection.create(tr.doc, at.anchor, at.head));
     }
-    if (seen) tr.scrollIntoView();
-    if (seen || tr.selectionSet) editor.view.dispatch(tr);
+    if (undoing) tr.scrollIntoView();
+    if (undoing || tr.selectionSet) editor.view.dispatch(tr);
   }
 
   /** Shares where this person's selection is, once it has rested briefly. */

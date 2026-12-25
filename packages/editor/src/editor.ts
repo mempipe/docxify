@@ -542,10 +542,11 @@ export interface Session {
   selected?(head: Point | null, anchor: Point | null): void;
 }
 
-/** A selection's ends as `Session.sticky` gives them. */
+/** A selection's ends as `Session.sticky` gives them, and the text it selected. */
 export interface Held {
   anchor: string;
   head: string;
+  text: string;
 }
 
 /** An editor's selection before and after a change, or null where it could not be held. */
@@ -567,8 +568,12 @@ export function hold(selection: Selection, session: Pick<Session, "sticky">, typ
   };
   const anchor = token(selection.$anchor);
   const head = token(selection.$head);
-  return anchor && head ? { anchor, head } : null;
+  return anchor && head ? { anchor, head, text: textIn(selection.$head.doc, selection) } : null;
 }
+
+/** The text from one end to the other, where anything but text counts as one character. */
+export const textIn = (doc: PMNode, { anchor, head }: { anchor: number; head: number }) =>
+  doc.textBetween(Math.min(anchor, head), Math.max(anchor, head), "\n", "\uFFFC");
 
 /** Where the ends of a held selection are in an editor now, or null if one is not in it. */
 export function find(held: Held, editor: Editor, session: Pick<Session, "resolve">): { anchor: number; head: number } | null {

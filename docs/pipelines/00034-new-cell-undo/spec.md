@@ -22,7 +22,9 @@ Word 16.115.3 for Mac was measured on 2026-12-25 and 2026-12-26, through its scr
 
 Moving the caret within the text before undo or redo changed nothing in Word, and changes nothing here. With the caret in a header, Word undoes a change in the body and leaves the caret in the header. So does the editor.
 
-The editor keeps its selection from before and after each change as the same tokens that hold a caret in a shared document. A token stays beside its text while other people edit, and finds the text again after undo has brought it back. The start of a selection stays beside the text after it. Its end, and a lone caret, stay beside the text before them. So text that someone else adds or puts back next to a selection does not become part of it. If the text a selection was in is gone, the caret stays where the redraw leaves it.
+The editor keeps its selection from before and after each change as the same tokens that hold a caret in a shared document. A token stays beside its text while other people edit, and finds the text again after this person's undo has brought it back. The start of a selection stays beside the text after it. Its end, and a lone caret, stay beside the text before them. So text that someone else adds next to a selection does not become part of it.
+
+Undo and redo never select text that was not selected before, because the next letter would replace it. Someone else can change the selected text. Their undo also brings text back as new text, which a token does not find, so the selection could come back longer. The editor keeps the text that was selected, and if it would now select anything else, it places a caret instead. If the place itself is gone, the caret stays where the redraw leaves it.
 
 The engine knows nothing of selections. It says only how many changes it keeps for undo and for redo. The editor needs those counts because one undo can pass over several changes, when someone else's edits left nothing of them.
 
