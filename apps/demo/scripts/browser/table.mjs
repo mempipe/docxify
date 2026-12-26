@@ -191,6 +191,40 @@ export async function run(mode, a, b, fixture) {
   check(`${mode} merged row refused: notice`, (await notice()).includes("merged cell"), await notice());
   await clearNotice();
 
+  // What is typed after an edit goes where it goes in Word: into the first new cell, or the top cell of the column that took a removed one's place.
+  const next = async (label, [r, c], edits, want) => {
+    await caret(r, c);
+    for (const edit of edits) { await click(edit); await settle(); }
+    await type("*");
+    await expect(`${label}, then typing`, want);
+    for (let i = 0; i <= edits.length; i++) { await a.ev(`key("z", { metaKey: true })`); await settle(); }
+    await expect(`${label}, undone`, TYPED);
+  };
+  const [names, ada, typed, inner] = TYPED;
+  await next("column right", [1, 0], ["column_right"], [["Name", "*", "Role", "Notes"], ...COLUMN.slice(1)]);
+  await next("column left", [3, 1], ["column_left"], [["Name", "Role", "*", "Notes"], ...LEFT.slice(1)]);
+  await next("column right of a spanning cell", [1, 1], ["column_right"], [["Name", "Role", "Notes", "*"], ...SPAN_RIGHT.slice(1)]);
+  await next("two columns right", [0, 0], ["column_right", "column_right"], [["Name", "", "*", "Role", "Notes"], ["Ada", "", "", ada[1]], ["", "", "Typed"], ["", "", ...inner]]);
+  await next("row above", [0, 1], ["row_above"], [["*", "", ""], ...TYPED]);
+  await next("row below", [0, 1], ["row_below"], [names, ["*", "", ""], ada, typed, inner]);
+  // Ada's merged cell covers the start of the new row.
+  await next("row below inside a merged cell", [1, 1], ["row_below"], [names, ["*Ada", ada[1]], [""], typed, inner]);
+  await next("first column removed", [0, 0], ["remove_column"], [["*Role", "Notes"], [ada[1]], typed, inner]);
+  await next("last column removed", [0, 2], ["remove_column"], [["Name", "*Role"], ada, typed, [inner[0]]]);
+  if (b) {
+    // Someone else's caret stays in its cell when a column is added beside it.
+    await b.front(a);
+    await b.ev(`select(cellPos(0, 1) + 2, cellPos(0, 1) + 2)`);
+    await a.front(b);
+    await caret(0, 0); await click("column_right"); await settle();
+    await b.front(a);
+    const { text, at } = await b.ev(`(({ $head }) => ({ text: $head.parent.textContent, at: $head.parentOffset }))(pm().state.selection)`);
+    check("the other person's caret stays in its cell when a column is added", text === "Role" && at === 2, [text, at]);
+    await a.front(b);
+    await a.ev(`key("z", { metaKey: true })`);
+    await expect("added column undone", TYPED);
+  }
+
   await caret(1, 0); await click("remove_table");
   await settle();
   const removed = original.filter((t) => t !== "[table]");

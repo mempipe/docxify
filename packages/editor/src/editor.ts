@@ -162,6 +162,33 @@ export function cellAt(state: EditorState): { cell: PMNode; row: PMNode; table: 
   return null;
 }
 
+/**
+ * Where Word types after a table edit, given the new row, or the column that
+ * was added or removed: in the cell that covers the row's start, or in the
+ * first that starts at the column or nearest before it. Null if there is none.
+ */
+export function tableCell(doc: PMNode, id: NodeId, to: { row: number } | { column: number }): number | null {
+  const cells: { row: number; rowspan: number; column: number; at: number }[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type !== schema.nodes.table || node.attrs.id !== id) return !node.isTextblock;
+    let index = -1;
+    node.forEach((row, top) => {
+      // A bookmark can stand between two rows.
+      if (row.type !== schema.nodes.row) return;
+      index++;
+      row.forEach((cell, left) => {
+        const { rowspan, column } = cell.attrs;
+        if (cell.type === schema.nodes.cell) cells.push({ row: index, rowspan, column, at: pos + top + left + 3 });
+      });
+    });
+    return false;
+  });
+  const [cell] = "row" in to
+    ? cells.filter((c) => c.row <= to.row && to.row < c.row + c.rowspan).sort((a, b) => a.column - b.column)
+    : cells.filter((c) => c.column <= to.column).sort((a, b) => b.column - a.column);
+  return cell?.at ?? null;
+}
+
 /** The kind of list a paragraph is in, read as the engine reads it: from its level's marker format. */
 function listOf(paragraph: PMNode): ListKind | null {
   const format: string | undefined = paragraph.attrs.list?.definition?.format;
@@ -911,7 +938,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   };
 
   /** Applies commands whatever Track Changes says, as a comment, which it does not record, is. */
-  const apply = (commands: Command[], media?: Uint8Array, caret?: () => number) => {
+  const apply = (commands: Command[], media?: Uint8Array, caret?: () => number | null) => {
     const before = hold(synced.selection, session);
     try {
       session.apply(commands, media);
@@ -923,10 +950,11 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     return true;
   };
 
-  /** Draws the change that was applied, puts the caret at `caret` if given, and keeps the selection from before and after it. */
-  const finish = (before: Held | null, caret?: () => number) => {
+  /** Draws the change that was applied, puts the caret at `caret` if it gives a place, and keeps the selection from before and after it. */
+  const finish = (before: Held | null, caret?: () => number | null) => {
     session.refresh();
-    if (caret) placeCaret(caret());
+    const at = caret?.() ?? null;
+    if (at !== null) placeCaret(at);
     session.record({ before, after: hold(view.state.selection, session) });
   };
 
@@ -1094,7 +1122,15 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         remove_column: { command: "remove_column", table: tableId, index: column },
         remove_table: { command: "remove_node", node: tableId },
       };
-      run(commands[edit]);
+      const command = commands[edit];
+      const caret = () => {
+        const { doc } = view.state;
+        if ("index" in command) return tableCell(doc, tableId, { column: command.index });
+        if (command.command !== "insert_row") return null;
+        const index = found.table.children.filter((child) => child.type === schema.nodes.row).indexOf(found.row);
+        return tableCell(doc, tableId, { row: command.below ? index + 1 : index });
+      };
+      if (untracked()) apply([command], undefined, caret);
       return true;
     };
 

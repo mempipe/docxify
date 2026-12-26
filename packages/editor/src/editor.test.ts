@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
-import { changedRange, clipboardContent, copiedText, erasesHidden, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, textChange, update } from "./editor.ts";
+import { changedRange, clipboardContent, copiedText, erasesHidden, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, tableCell, textChange, update } from "./editor.ts";
 import { buildDoc, schema } from "./model.ts";
 import type { InspectNode, NodeId, Point } from "./types.ts";
 
@@ -197,6 +197,39 @@ test("Delete and Backspace beside hidden text erase nothing, as in Word", () => 
   assert.equal(erases(6, 6, true), true);
   // A selection is left to the deletion path, where the engine keeps hidden text at its start.
   assert.equal(erases(2, 10, true), false);
+});
+
+test("the caret after a table edit goes to the cell in the new row or column, whatever is merged around it", () => {
+  const cell = (text: string, column: number, spans: { colspan?: number; rowspan?: number } = {}, ...inside: PMNode[]) =>
+    schema.node("cell", { id: text, info: {}, column, ...spans }, [schema.node("paragraph", { id: text, info: {} }, [schema.text(text)]), ...inside]);
+  const row = (id: string, ...cells: PMNode[]) => schema.node("row", { id, info: {} }, cells);
+  const table = (id: string, ...rows: PMNode[]) => schema.node("table", { id, info: {} }, rows);
+  const bookmark = (id: string) => schema.node("block_atom", { id, node: {} });
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", { id: "p", info: {} }, [schema.text("Before")]),
+    table("n1",
+      bookmark("m1"),
+      row("r0", cell("title", 0, { colspan: 2 }), cell("top", 2)),
+      bookmark("m2"),
+      row("r1", cell("a", 0, { rowspan: 2 }, table("n2", row("r3", cell("inner", 1)))), cell("b", 1), cell("c", 2)),
+      row("r2", cell("d", 1), cell("e", 2, { rowspan: 2 })),
+      row("r4", cell("f", 0), cell("g", 1))),
+  ]);
+  const text = (id: string, to: Parameters<typeof tableCell>[2]) => {
+    const at = tableCell(doc, id, to);
+    return at === null ? null : doc.resolve(at).parent.firstChild!.textContent;
+  };
+  assert.equal(text("n1", { row: 0 }), "title");
+  assert.equal(text("n1", { row: 1 }), "a");
+  // The merged cell above covers the start of this row, and Word types there.
+  assert.equal(text("n1", { row: 2 }), "a");
+  assert.equal(text("n1", { row: 3 }), "f");
+  assert.equal(text("n1", { column: 2 }), "top");
+  // The title covers this column, so the first cell that starts there is below it.
+  assert.equal(text("n1", { column: 1 }), "b");
+  // The last column was removed.
+  assert.equal(text("n1", { column: 3 }), "top");
+  assert.equal(text("n2", { row: 0 }), "inner");
 });
 
 test("each reason the reader reports is told to the person once, in plain words", () => {
