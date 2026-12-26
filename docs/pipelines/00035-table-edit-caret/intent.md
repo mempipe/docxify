@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # The caret leaves the table after a column is added or removed
@@ -22,7 +22,7 @@ Word 16.115.3 for Mac was measured on 2026-12-26 with a table of three rows and 
 
 ## Proposed outcome
 
-- After a row or column is inserted, the caret is in the first cell of the new row or the top cell of the new column.
+- After a row or column is inserted, the caret is in the first cell of the new row or the top cell of the new column. If a merged cell covers the start of the new row, the caret is in that cell, as in Word.
 - After a column is deleted, the caret is in the top cell of the column that took its place, or of the new last column.
 - Deleting a row or a table leaves the caret where it does today.
 - Undo still brings the caret back to where it was before the edit, and redo to where the edit left it.

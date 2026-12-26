@@ -2,8 +2,6 @@
 
 ### D1 — The table command puts the caret where Word types next
 
-Proposed: awaiting operator approval.
-
 A column edit changes every row, so the editor redraws them all, and a caret in them moves past the table. Drawing less would keep the caret in its old cell. Word moves it on purpose, so the command that knows what was added or removed places it.
 
 - **After a new row,** the caret goes to the cell that covers the start of the row. That is the row's first cell, or a cell merged down into the row.
