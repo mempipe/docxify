@@ -162,6 +162,23 @@ export function cellAt(state: EditorState): { cell: PMNode; row: PMNode; table: 
   return null;
 }
 
+/** Where the first cell `wanted` accepts starts in a table, or else the last cell of its first row. Null if the table is gone. */
+export function tableCell(doc: PMNode, id: NodeId, wanted: (row: number, column: number) => boolean): number | null {
+  let first: number | null = null;
+  let corner: number | null = null;
+  doc.descendants((node, pos) => {
+    if (node.type !== schema.nodes.table || node.attrs.id !== id) return corner === null && !node.isTextblock;
+    node.forEach((row, top, index) => row.forEach((cell, left) => {
+      if (cell.type !== schema.nodes.cell) return;
+      const at = pos + 1 + top + 1 + left + 1;
+      if (index === 0) corner = at;
+      if (first === null && wanted(index, cell.attrs.column)) first = at;
+    }));
+    return false;
+  });
+  return first ?? corner;
+}
+
 /** The kind of list a paragraph is in, read as the engine reads it: from its level's marker format. */
 function listOf(paragraph: PMNode): ListKind | null {
   const format: string | undefined = paragraph.attrs.list?.definition?.format;
@@ -911,7 +928,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
   };
 
   /** Applies commands whatever Track Changes says, as a comment, which it does not record, is. */
-  const apply = (commands: Command[], media?: Uint8Array, caret?: () => number) => {
+  const apply = (commands: Command[], media?: Uint8Array, caret?: () => number | null) => {
     const before = hold(synced.selection, session);
     try {
       session.apply(commands, media);
@@ -923,10 +940,11 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     return true;
   };
 
-  /** Draws the change that was applied, puts the caret at `caret` if given, and keeps the selection from before and after it. */
-  const finish = (before: Held | null, caret?: () => number) => {
+  /** Draws the change that was applied, puts the caret at `caret` if it gives a place, and keeps the selection from before and after it. */
+  const finish = (before: Held | null, caret?: () => number | null) => {
     session.refresh();
-    if (caret) placeCaret(caret());
+    const at = caret?.() ?? null;
+    if (at !== null) placeCaret(at);
     session.record({ before, after: hold(view.state.selection, session) });
   };
 
@@ -1085,6 +1103,8 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       const row = found.row.attrs.id;
       const tableId = found.table.attrs.id;
       const { column, colspan: span } = found.cell.attrs;
+      let index = 0;
+      while (found.table.child(index) !== found.row) index++;
       const commands: Record<TableEdit, Command> = {
         row_above: { command: "insert_row", row, below: false },
         row_below: { command: "insert_row", row, below: true },
@@ -1094,7 +1114,17 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         remove_column: { command: "remove_column", table: tableId, index: column },
         remove_table: { command: "remove_node", node: tableId },
       };
-      run(commands[edit]);
+      // Word selects a new row or column, and what is typed next goes into its
+      // first cell. A text selection cannot hold a column, so the caret goes there.
+      const next: Partial<Record<TableEdit, (row: number, start: number) => boolean>> = {
+        row_above: (row) => row === index,
+        row_below: (row) => row === index + 1,
+        column_left: (_, start) => start === column,
+        column_right: (_, start) => start === column + span,
+        remove_column: (_, start) => start === column,
+      };
+      const wanted = next[edit];
+      if (untracked()) apply([commands[edit]], undefined, wanted && (() => tableCell(view.state.doc, tableId, wanted)));
       return true;
     };
 

@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 ---
 
 # The caret leaves the table after a column is added or removed
@@ -34,7 +34,7 @@ Word 16.115.3 for Mac was measured on 2026-12-26 with a table of three rows and 
 
 ## Constraints
 
-- Word selects the whole new row or column. Selecting it here is out of scope: the editor's selection runs from one place in the text to another, so it cannot hold one column of a table with several rows. A caret in the first new cell sends typing to the same place.
+- Word selects the whole new row or column. Selecting it here is out of scope: the editor's selection runs from one place in the text to another, so it cannot hold one column of a table with several rows. A caret in the first new cell sends typing to the same place. Backspace differs: in Word it then removes the new row or column, and here undo does.
 - If someone else deletes the column a person's caret is in, that person's caret also leaves the table. That is out of scope.
 - The document and the format of shared sessions do not change.
 

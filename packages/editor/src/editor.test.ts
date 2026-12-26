@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
-import { changedRange, clipboardContent, copiedText, erasesHidden, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, textChange, update } from "./editor.ts";
+import { changedRange, clipboardContent, copiedText, erasesHidden, hiddenArrow, hold, inParagraph, paragraphStyle, resolutionNotes, storySelection, tableCell, textChange, update } from "./editor.ts";
 import { buildDoc, schema } from "./model.ts";
 import type { InspectNode, NodeId, Point } from "./types.ts";
 
@@ -197,6 +197,30 @@ test("Delete and Backspace beside hidden text erase nothing, as in Word", () => 
   assert.equal(erases(6, 6, true), true);
   // A selection is left to the deletion path, where the engine keeps hidden text at its start.
   assert.equal(erases(2, 10, true), false);
+});
+
+test("the caret after a table edit goes to the first cell that starts there, past merged cells", () => {
+  const cell = (text: string, column: number, colspan = 1, ...inside: PMNode[]) =>
+    schema.node("cell", { id: text, info: {}, column, colspan }, [schema.node("paragraph", { id: text, info: {} }, [schema.text(text)]), ...inside]);
+  const table = (id: string, ...rows: PMNode[][]) =>
+    schema.node("table", { id, info: {} }, rows.map((cells, i) => schema.node("row", { id: `${id}r${i}`, info: {} }, cells)));
+  const nested = table("n2", [cell("inner", 1)]);
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", { id: "p", info: {} }, [schema.text("Before")]),
+    table("n1", [cell("title", 0, 2), cell("top", 2)], [cell("a", 0, 1, nested), cell("b", 1), cell("c", 2)]),
+  ]);
+  const text = (id: string, wanted: Parameters<typeof tableCell>[2]) => {
+    const at = tableCell(doc, id, wanted);
+    return at === null ? null : doc.resolve(at).parent.firstChild!.textContent;
+  };
+  assert.equal(text("n1", (row) => row === 1), "a");
+  assert.equal(text("n1", (_, column) => column === 2), "top");
+  // The title covers this column, so the first cell that starts there is below it.
+  assert.equal(text("n1", (_, column) => column === 1), "b");
+  // The last column was removed.
+  assert.equal(text("n1", (_, column) => column === 3), "top");
+  assert.equal(text("n2", (row) => row === 0), "inner");
+  assert.equal(text("gone", (row) => row === 0), null);
 });
 
 test("each reason the reader reports is told to the person once, in plain words", () => {
