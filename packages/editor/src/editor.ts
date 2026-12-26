@@ -162,21 +162,32 @@ export function cellAt(state: EditorState): { cell: PMNode; row: PMNode; table: 
   return null;
 }
 
-/** Where the first cell `wanted` accepts starts in a table, or else the last cell of its first row. Null if the table is gone. */
-export function tableCell(doc: PMNode, id: NodeId, wanted: (row: number, column: number) => boolean): number | null {
-  let first: number | null = null;
-  let corner: number | null = null;
+/**
+ * Where Word types after a table edit, given the new row, or the column that
+ * was added or removed: in the cell that covers the row's start, or in the
+ * first that starts at the column or nearest before it. Null if none can be
+ * typed in.
+ */
+export function tableCell(doc: PMNode, id: NodeId, to: { row: number } | { column: number }): number | null {
+  const cells: { row: number; rowspan: number; column: number; at: number }[] = [];
   doc.descendants((node, pos) => {
-    if (node.type !== schema.nodes.table || node.attrs.id !== id) return corner === null && !node.isTextblock;
-    node.forEach((row, top, index) => row.forEach((cell, left) => {
-      if (cell.type !== schema.nodes.cell) return;
-      const at = pos + 1 + top + 1 + left + 1;
-      if (index === 0) corner = at;
-      if (first === null && wanted(index, cell.attrs.column)) first = at;
-    }));
+    if (node.type !== schema.nodes.table || node.attrs.id !== id) return !node.isTextblock;
+    let index = -1;
+    node.forEach((row, top) => {
+      // A bookmark can stand between two rows.
+      if (row.type !== schema.nodes.row) return;
+      index++;
+      row.forEach((cell, left) => {
+        const { rowspan, column } = cell.attrs;
+        if (cell.type === schema.nodes.cell) cells.push({ row: index, rowspan, column, at: pos + top + left + 3 });
+      });
+    });
     return false;
   });
-  return first ?? corner;
+  const [cell] = "row" in to
+    ? cells.filter((c) => c.row <= to.row && to.row < c.row + c.rowspan).sort((a, b) => a.column - b.column)
+    : cells.filter((c) => c.column <= to.column).sort((a, b) => b.column - a.column);
+  return cell?.at ?? null;
 }
 
 /** The kind of list a paragraph is in, read as the engine reads it: from its level's marker format. */
@@ -1103,8 +1114,6 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       const row = found.row.attrs.id;
       const tableId = found.table.attrs.id;
       const { column, colspan: span } = found.cell.attrs;
-      let index = 0;
-      while (found.table.child(index) !== found.row) index++;
       const commands: Record<TableEdit, Command> = {
         row_above: { command: "insert_row", row, below: false },
         row_below: { command: "insert_row", row, below: true },
@@ -1114,17 +1123,15 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         remove_column: { command: "remove_column", table: tableId, index: column },
         remove_table: { command: "remove_node", node: tableId },
       };
-      // Word selects a new row or column, and what is typed next goes into its
-      // first cell. A text selection cannot hold a column, so the caret goes there.
-      const next: Partial<Record<TableEdit, (row: number, start: number) => boolean>> = {
-        row_above: (row) => row === index,
-        row_below: (row) => row === index + 1,
-        column_left: (_, start) => start === column,
-        column_right: (_, start) => start === column + span,
-        remove_column: (_, start) => start === column,
+      const command = commands[edit];
+      const caret = () => {
+        const { doc } = view.state;
+        if ("index" in command) return tableCell(doc, tableId, { column: command.index });
+        if (command.command !== "insert_row") return null;
+        const index = found.table.children.filter((child) => child.type === schema.nodes.row).indexOf(found.row);
+        return tableCell(doc, tableId, { row: command.below ? index + 1 : index });
       };
-      const wanted = next[edit];
-      if (untracked()) apply([commands[edit]], undefined, wanted && (() => tableCell(view.state.doc, tableId, wanted)));
+      if (untracked()) apply([command], undefined, caret);
       return true;
     };
 
