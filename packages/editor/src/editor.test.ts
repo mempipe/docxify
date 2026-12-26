@@ -212,7 +212,8 @@ test("the caret after a table edit goes to the cell in the new row or column, wh
       row("r0", cell("title", 0, { colspan: 2 }), cell("top", 2)),
       bookmark("m2"),
       row("r1", cell("a", 0, { rowspan: 2 }, table("n2", row("r3", cell("inner", 1)))), cell("b", 1), cell("c", 2)),
-      row("r2", cell("d", 1), cell("e", 2))),
+      row("r2", cell("d", 1), cell("e", 2, { rowspan: 2 })),
+      row("r4", cell("f", 0), cell("g", 1))),
   ]);
   const text = (id: string, to: Parameters<typeof tableCell>[2]) => {
     const at = tableCell(doc, id, to);
@@ -222,6 +223,7 @@ test("the caret after a table edit goes to the cell in the new row or column, wh
   assert.equal(text("n1", { row: 1 }), "a");
   // The merged cell above covers the start of this row, and Word types there.
   assert.equal(text("n1", { row: 2 }), "a");
+  assert.equal(text("n1", { row: 3 }), "f");
   assert.equal(text("n1", { column: 2 }), "top");
   // The title covers this column, so the first cell that starts there is below it.
   assert.equal(text("n1", { column: 1 }), "b");

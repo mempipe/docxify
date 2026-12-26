@@ -165,8 +165,7 @@ export function cellAt(state: EditorState): { cell: PMNode; row: PMNode; table: 
 /**
  * Where Word types after a table edit, given the new row, or the column that
  * was added or removed: in the cell that covers the row's start, or in the
- * first that starts at the column or nearest before it. Null if none can be
- * typed in.
+ * first that starts at the column or nearest before it. Null if there is none.
  */
 export function tableCell(doc: PMNode, id: NodeId, to: { row: number } | { column: number }): number | null {
   const cells: { row: number; rowspan: number; column: number; at: number }[] = [];

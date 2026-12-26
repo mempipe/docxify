@@ -209,7 +209,7 @@ export async function run(mode, a, b, fixture) {
   await next("row below", [0, 1], ["row_below"], [names, ["*", "", ""], ada, typed, inner]);
   // Ada's merged cell covers the start of the new row.
   await next("row below inside a merged cell", [1, 1], ["row_below"], [names, ["*Ada", ada[1]], [""], typed, inner]);
-  await next("middle column removed", [0, 1], ["remove_column"], [["Name", "*Notes"], ada, typed, [inner[1]]]);
+  await next("first column removed", [0, 0], ["remove_column"], [["*Role", "Notes"], [ada[1]], typed, inner]);
   await next("last column removed", [0, 2], ["remove_column"], [["Name", "*Role"], ada, typed, [inner[0]]]);
   if (b) {
     // Someone else's caret stays in its cell when a column is added beside it.
