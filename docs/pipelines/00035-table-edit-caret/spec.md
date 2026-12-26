@@ -19,6 +19,8 @@ Word 16.115.3 for Mac was measured on 2026-12-26 with its Table menu. A letter w
 | Plain | Delete the column of `a2`, `b2`, `c2` or `c3` | In `b1`, `c1`, `b1`, `b1` | Same |
 | Plain | Delete the first, second or last row | In `a2`, `a3`, the text after the table | Same |
 | `a2` merged down, or every cell of its row | Insert a row below `b2` | In `a2` | Same |
+| `a2` merged down | Insert a row above `b3` | In `a2` | Same |
+| `b2` merged down | Insert a row below `a2` | In the new row's first cell | Same |
 | A title across the first row | Insert a column beside `b2` | In a new cell before the title | In the first new cell below the title |
 | A title across the first row | Insert a column before `a2` or after `c2` | In a new cell beside the title | Same |
 | A title across the first row | Delete the column of `b2` or `c2` | In `c2`, `b2` | Same |
