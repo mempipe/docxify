@@ -280,6 +280,13 @@ impl Replica {
         }
         Ok(redone)
     }
+
+    /// How many changes are kept for `undo`, and how many for `redo`. They
+    /// include changes that someone else's edits left nothing of, which one
+    /// call passes over until it finds one to make.
+    pub fn history(&self) -> (usize, usize) {
+        self.store.history()
+    }
 }
 
 #[cfg(test)]

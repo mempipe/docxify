@@ -441,21 +441,6 @@ export interface EditorEvents {
   commenting?(): void;
 }
 
-/** Where the caret goes after a redraw: a position, or `"change"` for where the redraw's last change ends. */
-type Select = number | "change";
-type Redraw = (select?: Select) => void;
-
-/**
- * Places the caret as `select` asks, given where the redraw's change ended,
- * and brings it into view. A redraw that replaced nothing, as one that only
- * set marks, keeps the caret it has.
- */
-function reveal(tr: Transaction, select: Select, changed?: number) {
-  const at = select === "change" ? changed : select;
-  if (at !== undefined) tr.setSelection(Selection.near(tr.doc.resolve(Math.min(at, tr.doc.content.size))));
-  if (at !== undefined || tr.steps.length) tr.scrollIntoView();
-}
-
 /** Someone else's caret, at a position in a story's view, and the other end of their selection. */
 export interface Caret {
   at: number;
@@ -468,10 +453,10 @@ export interface Editor {
   /** The story it shows. */
   story: NodeId;
   view: EditorView;
-  /** Draws the whole story again, and places the caret at `select` if given. */
-  redraw: Redraw;
-  /** Replaces the blocks the splices name, and places the caret at `select` if given. */
-  splice(splices: Splice[], select?: Select): void;
+  /** Draws the whole story again. */
+  redraw(): void;
+  /** Replaces the blocks the splices name. */
+  splice(splices: Splice[]): void;
   /** Where a point in one of its paragraphs is in its view, or null if the paragraph is elsewhere. */
   position(paragraph: NodeId, point: Point): number | null;
   /** Shows other people's carets and selections. */
@@ -530,11 +515,10 @@ export interface Session {
   sticky(point: Point): string | undefined;
   /** Where a caret from `sticky` is now, if it is in the document. */
   resolve(token: string): { paragraph: NodeId; point: Point } | undefined;
-  /**
-   * An editor's change was applied. The session brings the editors up to
-   * date, and `select` is where that editor's caret goes.
-   */
-  record(editor: Editor, select?: number): void;
+  /** Brings the editors up to date with a change that was applied. */
+  refresh(): void;
+  /** Keeps the selection from before and after the change that was applied, for undo and redo to put back. */
+  record(selections: Selections): void;
   undo(): boolean;
   redo(): boolean;
   attach(editor: Editor): void;
@@ -560,6 +544,12 @@ export interface Held {
   head: string;
 }
 
+/** An editor's selection before and after a change, or null where it could not be held. */
+export interface Selections {
+  before: Held | null;
+  after: Held | null;
+}
+
 /**
  * Holds a selection's place for something that finishes later, such as
  * reading a pasted image, or null where the engine has no name for an end.
@@ -572,6 +562,17 @@ export function hold(selection: Selection, session: Pick<Session, "sticky">): He
   const anchor = token(selection.$anchor);
   const head = token(selection.$head);
   return anchor && head ? { anchor, head } : null;
+}
+
+/** Where the ends of a held selection are in an editor now, or null if one is not in it. */
+export function find(held: Held, editor: Editor, session: Pick<Session, "resolve">): { anchor: number; head: number } | null {
+  const place = (token: string) => {
+    const at = session.resolve(token);
+    return at ? editor.position(at.paragraph, at.point) : null;
+  };
+  const anchor = place(held.anchor);
+  const head = place(held.head);
+  return anchor === null || head === null ? null : { anchor, head };
 }
 
 const SYNC = "docx-engine-sync";
@@ -735,35 +736,29 @@ function unwrap(tr: Transaction, controls: Located[], start = 0): Transaction {
 }
 
 /**
- * Makes the blocks of `tr.doc` from `start` to `end` those of `want`. Returns
- * where the change ends, if anything but a control or a label changed.
+ * Makes the blocks of `tr.doc` from `start` to `end` those of `want`.
  *
  * An edit can remove a one-time control and leave its contents, and undo brings
  * it back around them. Those contents are compared without the control, so a
  * caret in them keeps its place. Any other control comes and goes with its
  * contents, so it is compared whole.
  */
-export function update(tr: Transaction, start: number, end: number, want: PMNode): number | undefined {
+export function update(tr: Transaction, start: number, end: number, want: PMNode) {
   const blocksTo = (to: number) => schema.nodes.doc.create(null, tr.doc.slice(start, to).content);
   const old = blocksTo(end);
   const gone = oneTimeOnlyIn(old, want);
   const back = oneTimeOnlyIn(want, old);
   unwrap(tr, gone, start);
   const bare = back.length ? unwrap(EditorState.create({ doc: want }).tr, back).doc : want;
-  const steps = tr.steps.length;
   patch(tr, shape(blocksTo(end - 2 * gone.length)), shape(bare), bare, start);
-  let changed: number | undefined;
-  if (tr.steps.length > steps) tr.mapping.maps[steps].forEach((_from, _to, _start, end) => void (changed = end));
   for (const { node, pos } of back) {
     const inside = back.filter((other) => other.pos > pos && other.pos < pos + node.nodeSize).length;
     const from = start + pos;
     const to = from + node.nodeSize - 2 - 2 * inside;
     const $from = tr.doc.resolve(from);
     tr.wrap(new NodeRange($from, tr.doc.resolve(to), $from.depth), [{ type: node.type, attrs: node.attrs }]);
-    if (changed !== undefined && changed >= from) changed += changed <= to ? 1 : 2;
   }
   relabel(tr, want, start);
-  return changed;
 }
 
 /** The story, or the table cell or content control in it, a splice names, and where its content starts. */
@@ -848,24 +843,22 @@ export interface EditorOptions {
 export function createEditor(mount: HTMLElement, story: InspectNode, session: Session, options: EditorOptions = {}) {
   const { events } = session;
   const draw = () => buildDoc(session.inspectNode(story.id));
-  // The last document the engine agrees with. Edits made while an IME is
-  // composing are committed against it when the composition ends.
-  let synced = buildDoc(story);
+  // The last state whose document the engine agrees with. Edits made while an
+  // IME is composing are committed against it when the composition ends.
+  let synced = EditorState.create({ doc: buildDoc(story) });
   let composingOver: EditorState | null = null;
 
-  /** Replaces what differs from the session's story, and places the caret at `select` if given. */
-  const redraw: Redraw = (select) => {
+  /** Replaces what differs from the session's story. */
+  const redraw = () => {
     const fresh = draw();
     const tr = view.state.tr.setMeta(SYNC, true);
-    let changed: number | undefined;
     if (!tr.doc.eq(fresh)) {
       // Only types and text are compared, and attributes and marks are set in
       // place: a list item added above renumbers the items below it, and a
       // shared session's view can renumber the nodes it created after any
       // change. Replacing a paragraph for that would move the caret out of it.
-      changed = update(tr, 0, tr.doc.content.size, fresh);
+      update(tr, 0, tr.doc.content.size, fresh);
     }
-    if (select !== undefined) reveal(tr, select, changed);
     view.dispatch(tr);
   };
 
@@ -873,29 +866,24 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
    * Replaces the blocks each splice names. They are compared first, as in
    * `redraw`, so a caret in a block that kept its shape keeps its place.
    */
-  const splice = (splices: Splice[], select?: Select) => {
+  const splice = (splices: Splice[]) => {
     const tr = view.state.tr.setMeta(SYNC, true);
     const block = blocks();
     // A table drawn again here already shows its cells as they are now.
     const drawn = new Set<NodeId>();
-    let changed: number | undefined;
     for (const { flow, at, removed, blocks: ids } of splices) {
       if (drawn.has(flow)) continue;
       const parent = container(tr.doc, story.id, flow);
       // A cell a vertical merge hides is not drawn.
-      if (!parent || at + removed > parent.node.childCount) return redraw(select);
+      if (!parent || at + removed > parent.node.childCount) return redraw();
       let from = parent.pos;
       for (let i = 0; i < at; i++) from += parent.node.child(i).nodeSize;
       let to = from;
       for (let i = at; i < at + removed; i++) to += parent.node.child(i).nodeSize;
       const fresh = session.inspectChildren(flow, at, at + ids.length).map(block);
       for (const node of fresh) node.descendants((n) => void (n.type === schema.nodes.cell && drawn.add(n.attrs.id)));
-      const want = schema.nodes.doc.create(null, fresh);
-      const steps = tr.steps.length;
-      const here = update(tr, from, to, want);
-      changed = here ?? (changed === undefined ? undefined : tr.mapping.slice(steps).map(changed));
+      update(tr, from, to, schema.nodes.doc.create(null, fresh));
     }
-    if (select !== undefined) reveal(tr, select, changed);
     view.dispatch(tr);
   };
 
@@ -918,20 +906,28 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     return !session.tracking;
   };
 
-  const run = (command: Command | Command[], select?: number) => {
-    if (untracked()) apply(Array.isArray(command) ? command : [command], select);
+  const run = (command: Command | Command[]) => {
+    if (untracked()) apply(Array.isArray(command) ? command : [command]);
   };
 
   /** Applies commands whatever Track Changes says, as a comment, which it does not record, is. */
-  const apply = (commands: Command[], select?: number, media?: Uint8Array) => {
+  const apply = (commands: Command[], media?: Uint8Array, caret?: () => number) => {
+    const before = hold(synced.selection, session);
     try {
       session.apply(commands, media);
     } catch (e) {
       events.refused(explain(e));
       return false;
     }
-    session.record(editor, select);
+    finish(before, caret);
     return true;
+  };
+
+  /** Draws the change that was applied, puts the caret at `caret` if given, and keeps the selection from before and after it. */
+  const finish = (before: Held | null, caret?: () => number) => {
+    session.refresh();
+    if (caret) placeCaret(caret());
+    session.record({ before, after: hold(view.state.selection, session) });
   };
 
   const placeCaret = (at: number) => {
@@ -947,10 +943,11 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       ($from.parent.type === schema.nodes.inline_control || $to.parent.type === schema.nodes.inline_control);
     const start = crossesControl && pointAt($from, true);
     const token = start && session.sticky(start);
-    if (!apply([command], undefined, media)) return;
-    const caret = token && session.resolve(token);
-    const pos = caret ? position(caret.paragraph, caret.point) : null;
-    placeCaret(pos ?? replacementEnd(command, $from, $to, view.state.doc));
+    apply([command], media, () => {
+      const caret = token && session.resolve(token);
+      const pos = caret ? position(caret.paragraph, caret.point) : null;
+      return pos ?? replacementEnd(command, $from, $to, view.state.doc);
+    });
   };
 
   /**
@@ -1124,7 +1121,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       // A selection that is no longer the range is where the person works
       // now, so it stays.
       if (selection.eq(state.selection)) insert(command, $from, $to, bytes);
-      else apply([command], undefined, bytes);
+      else apply([command], bytes);
       return true;
     };
 
@@ -1146,17 +1143,11 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
     const [$from, $to] = [before.resolve(at[0]), before.resolve(at[1])];
     const date = dated(author, [$from.nodeBefore, $to.nodeAfter, $from.nodeAfter, $to.nodeBefore]);
     const command: Command = { command: "replace_range", from, to, text, track: { author, date } };
-    try {
-      session.apply([command]);
-    } catch (e) {
-      events.refused(explain(e));
-      if (!view.state.doc.eq(synced)) redraw();
-      return;
-    }
-    session.record(editor);
-    const { doc } = view.state;
-    const pos = back ? pastHidden(before, at[0], 1) - removedAround($from, doc) : replacementEnd(command, $from, $to, doc);
-    placeCaret(pos);
+    const caret = () => {
+      const { doc } = view.state;
+      return back ? pastHidden(before, at[0], 1) - removedAround($from, doc) : replacementEnd(command, $from, $to, doc);
+    };
+    if (!apply([command], undefined, caret) && !view.state.doc.eq(synced.doc)) redraw();
   };
 
   /** Replaces `from`..`to` of the view with `text` as a tracked change, if the engine has names for both ends. */
@@ -1278,14 +1269,14 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   /** A change the browser made, such as an IME's, as one tracked change. */
   const settleTracked = (next: EditorState) => {
-    const change = textChange(synced, next.doc, next.selection.head);
+    const change = textChange(synced.doc, next.doc, next.selection.head);
     if (change === null) return view.updateState(next);
     if (typeof change === "string") {
       events.refused(change);
-      if (!view.state.doc.eq(synced)) redraw();
+      if (!view.state.doc.eq(synced.doc)) redraw();
       return;
     }
-    const before = synced;
+    const before = synced.doc;
     // The view shows the browser's change until the engine's replaces it.
     view.updateState(next);
     track(before, change, change.text, !change.text);
@@ -1293,22 +1284,22 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
 
   const settle = (next: EditorState) => {
     if (session.tracking) return settleTracked(next);
-    const change = textChange(synced, next.doc, next.selection.head);
+    const before = hold(synced.selection, session);
+    const change = textChange(synced.doc, next.doc, next.selection.head);
     try {
       if (typeof change === "string") throw new Error(change);
       if (change) session.apply([{ command: "replace_range", from: change.from, to: change.to, text: change.text }]);
     } catch (error) {
       events.refused(explain(error));
-      if (!view.state.doc.eq(synced)) redraw();
+      if (!view.state.doc.eq(synced.doc)) redraw();
       return;
     }
     view.updateState(next);
-    synced = next.doc;
-    session.record(editor);
+    synced = next;
+    finish(before);
     // The engine answers a change by drawing what it changed. Where it drew
     // nothing, it changed nothing, and the view goes back to what it holds.
     if (change && view.state === next) redraw();
-
   };
 
   /** Enter and Shift+Enter: split the paragraph, or break the line, at the caret. */
@@ -1365,16 +1356,14 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         // one-time control the join removed no longer opens before.
         const paragraph = forward ? $cursor.parent.attrs.id : neighbour.attrs.id;
         const end = forward ? $cursor.pos : $cursor.pos - 2;
-        if (apply([{ command: "merge_paragraphs", paragraph }])) {
-          placeCaret(end - removedAround($cursor, view.state.doc));
-        }
+        apply([{ command: "merge_paragraphs", paragraph }], undefined, () => end - removedAround($cursor, view.state.doc));
       }
       return true;
     };
 
   const view: EditorView = new EditorView(mount, {
     state: EditorState.create({
-      doc: synced,
+      doc: synced.doc,
       plugins: [
         keymap({ ArrowLeft: hiddenArrowKey(-1), ArrowRight: hiddenArrowKey(1),
           "Shift-ArrowLeft": hiddenArrowKey(-1, true), "Shift-ArrowRight": hiddenArrowKey(1, true) }),
@@ -1564,7 +1553,7 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
         // ProseMirror reads the composed text after this event.
         setTimeout(() => {
           if (view.composing) return;
-          if (!view.state.doc.eq(synced)) settle(view.state);
+          if (!view.state.doc.eq(synced.doc)) settle(view.state);
           session.resume();
         });
         return false;
@@ -1584,9 +1573,10 @@ export function createEditor(mount: HTMLElement, story: InspectNode, session: Se
       const next = view.state.apply(tr);
       if (tr.getMeta(SYNC)) {
         view.updateState(next);
-        synced = next.doc;
+        synced = next;
       } else if (!tr.docChanged || view.composing) {
         view.updateState(next);
+        if (next.doc === synced.doc) synced = next;
       } else {
         settle(next);
       }

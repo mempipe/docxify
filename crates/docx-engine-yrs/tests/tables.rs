@@ -387,6 +387,73 @@ fn an_empty_created_cell_has_a_read_only_caret_before_typing() {
 }
 
 #[test]
+fn undoing_a_join_in_a_created_cell_brings_both_paragraphs_back() {
+    fn texts(r: &mut Replica) -> Vec<String> {
+        let shown = r.view().unwrap().export().unwrap();
+        assert!(
+            shown == r.export().unwrap(),
+            "cached and fresh exports differ"
+        );
+        assert_valid("created cell", &shown);
+        let d = r.view().unwrap();
+        let children = d.node(cell(d, 1, 1)).unwrap().children.iter();
+        children.map(|p| d.text(*p).unwrap()).collect()
+    }
+    for column in [false, true] {
+        for typed in ["", "XY"] {
+            let bytes = fixture();
+            let mut a = Replica::seed(1, &bytes).unwrap();
+            let d = a.view().unwrap();
+            let insert = if column {
+                Command::InsertColumn {
+                    table: table(d),
+                    index: 1,
+                    like: 0,
+                }
+            } else {
+                Command::InsertRow {
+                    row: rows(d)[0],
+                    below: true,
+                    like: None,
+                }
+            };
+            a.apply(&insert).unwrap();
+            let p = para(a.view().unwrap(), 1, 1);
+            if !typed.is_empty() {
+                a.apply(&Command::InsertText {
+                    at: Point::Start { start: p },
+                    text: typed.into(),
+                })
+                .unwrap();
+            }
+            a.apply(&Command::SplitParagraph {
+                at: Point::Start { start: p },
+            })
+            .unwrap();
+            assert_eq!(texts(&mut a), ["", typed]);
+            let first = para(a.view().unwrap(), 1, 1);
+            a.apply(&Command::MergeParagraphs { paragraph: first })
+                .unwrap();
+            assert_eq!(texts(&mut a), [typed]);
+            a.undo().unwrap();
+            assert_eq!(texts(&mut a), ["", typed]);
+            a.redo().unwrap();
+            assert_eq!(texts(&mut a), [typed]);
+            a.undo().unwrap();
+            let first = para(a.view().unwrap(), 1, 1);
+            a.apply(&Command::InsertText {
+                at: Point::Start { start: first },
+                text: "more".into(),
+            })
+            .unwrap();
+            assert_eq!(texts(&mut a), ["more", typed]);
+            let mut b = Replica::join(2, &bytes, &a.save()).unwrap();
+            assert_eq!(texts(&mut b), ["more", typed]);
+        }
+    }
+}
+
+#[test]
 fn concurrent_last_column_deletion_uses_the_explicit_resolution() {
     let bytes = fixture();
     let mut a = Replica::seed(1, &bytes).unwrap();

@@ -1,4 +1,4 @@
-import { TextSelection } from "prosemirror-state";
+import { Selection, TextSelection } from "prosemirror-state";
 // Editing through the engine's Yrs replica (docx-engine-yrs), alone or
 // together. Every edit changes the replica's editing state, and the replica
 // derives the displayed document. Plain text edits can rebuild one paragraph;
@@ -23,7 +23,7 @@ import { TextSelection } from "prosemirror-state";
 // positions the replica keeps beside the same content while others edit.
 
 import { authorColor } from "./colors.ts";
-import { pointAt, type Caret, type Editor, type EditorEvents, type Session } from "./editor.ts";
+import { find, hold, type Caret, type Editor, type EditorEvents, type Held, type Selections, type Session } from "./editor.ts";
 import type { DocxEngine, DocxShared } from "./engine.ts";
 import { HocuspocusProvider, Y } from "./collab-deps.ts";
 import type { Command, NodeId, Point } from "./types.ts";
@@ -57,6 +57,9 @@ export interface Presence {
 
 type Awareness = NonNullable<HocuspocusProvider["awareness"]>;
 
+/** The selections around a change, and how many times others' updates had been applied when it was made. */
+type Step = Selections & { heard: number };
+
 /** What keeps a replica in step with the others editing the document. */
 interface Link {
   ydoc: Y.Doc;
@@ -84,6 +87,11 @@ export class ReplicaSession implements Session {
   private scheduled = false;
   private moved: ReturnType<typeof setTimeout> | undefined;
   private viewing = false;
+  /** One for each change the replica keeps for undo and redo, or nothing where no editor recorded it. */
+  private readonly done: (Step | undefined)[] = [];
+  private readonly undone: (Step | undefined)[] = [];
+  /** How many times updates from others were applied. */
+  private heard = 0;
 
   constructor(
     replica: DocxShared,
@@ -123,14 +131,16 @@ export class ReplicaSession implements Session {
       this.replica.apply(commands, media);
       return true;
     });
+    this.align();
   }
 
-  record(editor: Editor, select?: number) {
-    this.refresh(editor, select);
+  record(selections: Selections) {
+    // An edit that wrote nothing is no change, so the last one keeps its own.
+    if (this.done.length) this.done[this.done.length - 1] ??= { ...selections, heard: this.heard };
   }
 
-  undo = () => !this.viewOnly && this.step(() => this.replica.undo());
-  redo = () => !this.viewOnly && this.step(() => this.replica.redo());
+  undo = () => !this.viewOnly && this.step("undo");
+  redo = () => !this.viewOnly && this.step("redo");
 
   get viewOnly(): boolean {
     return this.viewing || !this.canEdit;
@@ -155,27 +165,27 @@ export class ReplicaSession implements Session {
    */
   resume() {
     if (!this.queued.length || this.composing()) return;
-    const selections = this.editors.flatMap(editor => {
-      const selection = editor.view.state.selection;
-      if (!(selection instanceof TextSelection)) return [];
-      const anchor = pointAt(selection.$anchor);
-      const head = pointAt(selection.$head);
-      if (!anchor || !head) return [];
-      return [{ editor, anchor: this.replica.sticky(anchor), head: this.replica.sticky(head) }];
+    const selections = this.editors.map((editor) => {
+      const { selection } = editor.view.state;
+      return { editor, held: selection instanceof TextSelection ? hold(selection, this) : null };
     });
     this.replica.applyUpdate(Y.mergeUpdates(this.queued.splice(0)));
+    this.heard++;
     this.refresh();
-    for (const { editor, anchor, head } of selections) {
-      const position = (token?: string) => {
-        const resolved = token && this.replica.resolve(token);
-        return resolved ? editor.position(resolved.paragraph, resolved.point) : null;
-      };
-      const a = position(anchor), h = position(head);
-      const { state } = editor.view;
-      if (a !== null && h !== null && (state.selection.anchor !== a || state.selection.head !== h)) {
-        editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, a, h)));
-      }
+    for (const { editor, held } of selections) if (held) this.restore(editor, held);
+  }
+
+  /** Puts an editor's selection back where it was held, and brings it into view if asked. False if the editor does not show both its ends. */
+  private restore(editor: Editor, held: Held, seen = false): boolean {
+    const at = find(held, editor, this);
+    if (!at) return false;
+    const { tr, selection } = editor.view.state;
+    if (selection.anchor !== at.anchor || selection.head !== at.head) {
+      tr.setSelection(TextSelection.create(tr.doc, at.anchor, at.head));
     }
+    if (seen) tr.scrollIntoView();
+    if (seen || tr.selectionSet) editor.view.dispatch(tr);
+    return true;
   }
 
   /** Shares where this person's selection is, once it has rested briefly. */
@@ -207,11 +217,35 @@ export class ReplicaSession implements Session {
     });
   }
 
-  /** Undo or redo. The caret goes to what changed, as in Word, so the change is seen. */
-  private step(change: () => boolean): boolean {
-    if (!this.send(change)) return false;
-    this.refresh(undefined, undefined, true);
+  /** Undo puts back the selection from before the change, and redo the one after it, as in Word. */
+  private step(way: "undo" | "redo"): boolean {
+    const [from, to] = way === "undo" ? [this.done, this.undone] : [this.undone, this.done];
+    const changed = this.send(() => this.replica[way]());
+    const history = this.replica.history();
+    const step = from[history[way]];
+    this.align(history);
+    if (!changed) return false;
+    to[to.length - 1] = step;
+    this.refresh();
+    const held = way === "undo" ? step?.before : step?.after;
+    // Text that someone else deleted and put back is new text, which a held
+    // end does not find. The selection could then cover what was not selected,
+    // and the next letter would replace it. A caret replaces nothing.
+    const known = held && (step?.heard === this.heard ? held : { ...held, anchor: held.head });
+    if (known && this.editors.some((editor) => this.restore(editor, known, true))) return true;
+    // With no place to go back to, what an earlier undo selected could still
+    // be selected, and the next letter would replace it.
+    for (const { view } of this.editors) {
+      const { selection, tr } = view.state;
+      if (!selection.empty) view.dispatch(tr.setSelection(Selection.near(selection.$head)));
+    }
     return true;
+  }
+
+  /** Keeps one place for each step of the replica's history, which can pass over several steps in one undo. */
+  private align({ undo, redo } = this.replica.history()) {
+    this.done.length = undo;
+    this.undone.length = redo;
   }
 
   /** Makes a change to the replica, and sends what it wrote. */
@@ -228,20 +262,15 @@ export class ReplicaSession implements Session {
     return this.editors.some((e) => e.view.composing);
   }
 
-  /**
-   * Redraws what changed in every editor. It places `selecting`'s caret at
-   * `select`, or with `changed` each editor's caret at what changed in it.
-   */
-  private refresh(selecting?: Editor, select?: number, changed = false) {
+  refresh() {
     const redraw = this.replica.takeRedraw();
     for (const editor of this.editors) {
-      const at = changed ? "change" : editor === selecting ? select : undefined;
       if (redraw === "all") {
-        editor.redraw(at);
+        editor.redraw();
         continue;
       }
       const mine = redraw.filter((s) => s.story === editor.story);
-      if (mine.length || typeof at === "number") editor.splice(mine, at);
+      if (mine.length) editor.splice(mine);
     }
     this.touched?.(redraw === "all" ? "all" : redraw.map((change) => change.story));
     this.showCarets();
