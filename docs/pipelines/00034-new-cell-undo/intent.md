@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Undo can crash in a new table cell, and can leave the caret in the wrong place
