@@ -4,7 +4,7 @@
 
 ECMA-376 describes the file and says nothing about selections or undo. So this follows Word.
 
-Word 16.115.3 for Mac was measured on 2026-12-25 and 2026-12-26, through its scripting interface. Each case was run in a paragraph. Positions count characters, and a paragraph break counts as one. The text is `Alpha` at 0 to 5 and `Bravo` at 6 to 11, and the table starts at 12.
+Word 16.115.3 for Mac was measured on 2026-12-25 and 2026-12-26. Typing, Enter, Backspace, Delete and bold were run with real key presses, in a paragraph. Enter was also pressed in a table cell, with the same result. The row, column and header cases were run through its scripting interface. Positions count characters, and a paragraph break counts as one. The text is `Alpha` at 0 to 5 and `Bravo` at 6 to 11, and the table starts at 12.
 
 | Edit | Before | After | Word, undo | Word, redo |
 | --- | --- | --- | --- | --- |
@@ -33,9 +33,8 @@ The selection cannot be worked out by comparing the document before and after in
 What this does not settle:
 
 - **Word was not measured with two people editing.** The caret after someone else's edit is a choice for safety.
-- **The Enter key itself was not measured.** The screen was locked, so Word took no key events. Its scripting command for a paragraph break puts redo's caret before the break, but typing the same break as text puts it after. This follows the typed one.
 - **After inserting a row or column, Word selects it.** Here the caret stays where the edit already left it. That is about the edit and not about undo.
 - **A caret at the end of a content control's prompt comes back at its start.** A prompt is not part of the text, so both ends are the same place. What the person types next goes to the same control.
 - **After deleting a whole row, Word's undo selects the row.** The row was deleted through the table and not through a selection. Here the caret goes back to where it was.
 
-What would overturn this: a measurement of the Enter key that shows its redo before the break.
+What would overturn this: a measurement of Word, made with real keys, that shows another selection after undo or redo. Its scripting command for a paragraph break is not such a measurement. Unlike the Enter key, its redo puts the caret before the break.
