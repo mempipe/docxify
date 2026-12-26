@@ -35,7 +35,7 @@ The selection cannot be worked out by comparing the document before and after in
 What this does not settle:
 
 - **Word was not measured with two people editing.** The caret after someone else's edit is a choice for safety.
-- **Table edits leave the caret elsewhere than in Word.** Word selects a new row or column. Here the caret stays in its cell after a new row, and goes to the text after the table after a new column. After a column is deleted, Word puts the caret in the table's first cell, and here it goes to the text after the table. That is about the edit and not about undo, which brings the caret back to its cell in both. [Pipeline 00035](../00035-table-edit-caret/intent.md) has since moved the caret to the cell where typing goes in Word.
+- **Where a table edit leaves the caret.** That is about the edit and not about undo, which brings the caret back to its cell here and in Word. [Pipeline 00035](../00035-table-edit-caret/spec.md) decides it.
 - **Word selects a content control's prompt whole.** It never puts a caret inside one, so its undo selects the whole prompt again. Here a caret can stand in a prompt. If the prompt fills a paragraph or a cell, a caret at its end comes back at its start. A prompt is not part of the text, so both ends are the same place. In both, what the person types next replaces the prompt.
 
 What would overturn this: a measurement of Word, made with real keys, that shows another selection after undo or redo. Its scripting commands are not such a measurement where they differ from what a person does. For a paragraph break, the scripted redo puts the caret before the break. For a deleted row, the scripted undo selects the row.
