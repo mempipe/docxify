@@ -602,6 +602,14 @@ fn control_one_time() -> String {
             placeholder("Enter notes.")
         ),
         r#"<w:sdt><w:sdtPr><w:alias w:val="Steps"/><w:id w:val="303"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>First step</w:t></w:r></w:p><w:p><w:r><w:t>Second step</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
+        format!(
+            r#"<w:p><w:r><w:t xml:space="preserve">Colour: </w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Colour"/><w:id w:val="308"/><w:temporary/><w:showingPlcHdr/><w:dropDownList><w:listItem w:displayText="Red" w:value="r"/><w:listItem w:displayText="Blue" w:value="b"/></w:dropDownList></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt><w:r><w:t xml:space="preserve"> paint.</w:t></w:r></w:p>"#,
+            placeholder("Choose a colour.")
+        ),
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="Due"/><w:id w:val="309"/><w:temporary/><w:showingPlcHdr/><w:date><w:dateFormat w:val="yyyy-MM-dd"/><w:lid w:val="en-US"/></w:date></w:sdtPr><w:sdtContent><w:p>{}</w:p></w:sdtContent></w:sdt>"#,
+            placeholder("Choose a date.")
+        ),
         r#"<w:sdt><w:sdtPr><w:alias w:val="Group"/><w:id w:val="306"/><w:temporary/></w:sdtPr><w:sdtContent><w:sdt><w:sdtPr><w:alias w:val="Order"/><w:id w:val="304"/><w:temporary/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Start</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Item"/><w:id w:val="305"/><w:temporary/></w:sdtPr><w:sdtContent><w:r><w:t>Ada</w:t></w:r></w:sdtContent></w:sdt><w:r><w:t>Tail</w:t></w:r></w:p></w:sdtContent></w:sdt><w:sdt><w:sdtPr><w:alias w:val="Kept"/><w:id w:val="307"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>Left</w:t></w:r></w:p><w:p><w:r><w:t>Right</w:t></w:r></w:p></w:sdtContent></w:sdt><w:p><w:r><w:t>Below</w:t></w:r></w:p></w:sdtContent></w:sdt>"#.to_string(),
         p("After the form."),
     ]

@@ -1,12 +1,13 @@
 // Types in one-time text controls (w:temporary), in a line and around a
 // paragraph, locally and in two shared tabs, and joins the two paragraphs of
-// another. Splits, types and deletes at one-time controls inside another.
+// another. Fills a one-time list and date, and edits what they leave. Splits,
+// types and deletes at one-time controls inside another.
 // Checks that the edit removes the control and keeps the text where it was,
 // that the caret stays in place, and that undo brings the control back.
 //
 //   node scripts/check-browser.mjs one_time
 
-import { check } from "./harness.mjs";
+import { check, click } from "./harness.mjs";
 
 export const fixture = "generated/control-one-time.docx";
 
@@ -32,6 +33,12 @@ export const helpers = `(() => {
       return at === null;
     });
     return at;
+  };
+  window.center = (selector) => {
+    const element = $q(selector);
+    element.scrollIntoView({ block: "center", inline: "center" });
+    const { left, top, width, height } = element.getBoundingClientRect();
+    return [left + width / 2, top + height / 2];
   };
   window.paragraphWith = (needle) => {
     let found = null;
@@ -85,6 +92,57 @@ export async function run(mode, a, b) {
     await a.paint();
   }
   check(`${mode} undo brings Steps back with both paragraphs`, (await a.digest()) === original);
+
+  // A list and a date are filled as a form. The value they leave is text:
+  // it takes typing, and Backspace joins the date's paragraph to the one before.
+  const restore = async (label) => {
+    for (let i = 0; i < 6 && (await a.digest()) !== original; i++) {
+      await a.ev('key("z", { metaKey: true })');
+      await a.paint();
+    }
+    check(`${mode} ${label}`, (await a.digest()) === original);
+  };
+  const agree = async (label, alias, text) => {
+    const got = await a.ev(`paragraphWith(${JSON.stringify(text)})`);
+    check(`${mode} ${label}`, got === text && (await a.ev(`field("${alias}") === null`)), got);
+    if (!b) return;
+    await b.front(a);
+    const theirs = await b.ev(`paragraphWith(${JSON.stringify(text)})`);
+    check(`${mode} ${label}, in the other tab`, theirs === text, theirs);
+    await a.front(b);
+  };
+  const choose = async (alias, value) => {
+    const id = await a.ev(`(() => {
+      const find = (n) => n.type === "content_control" && n.alias === "${alias}" ? n : (n.children ?? []).map(find).find(Boolean);
+      return find(docxDemo.surface.inspection.stories[0]).id;
+    })()`);
+    await click(a, `.pages [data-control="${id}"]`);
+    await a.paint();
+    await a.ev(`setValue($id("fillfield"), "${value}")`);
+    await click(a, "#fillapply");
+    await a.paint();
+  };
+  const backspace = async () => {
+    for (const type of ["keyDown", "keyUp"]) {
+      await a.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    }
+    await a.paint();
+  };
+  await choose("Colour", "b");
+  await agree("choosing the one-time Colour leaves its text", "Colour", "Colour: Blue paint.");
+  await a.ev('select(startOf("Blue") + 12, startOf("Blue") + 12)');
+  await backspace();
+  await a.send("Input.insertText", { text: "ish" });
+  await a.paint();
+  await agree("the Colour is corrected as text", "Colour", "Colour: Bluish paint.");
+  await choose("Due", "2026-12-27");
+  await agree("choosing the one-time Due leaves its text", "Due", "2026-12-27");
+  await a.ev('select(startOf("2026-12-27"), startOf("2026-12-27"))');
+  await backspace();
+  await a.send("Input.insertText", { text: "|" });
+  await a.paint();
+  await agree("Backspace joins the Due to the paragraph before", "Due", "Colour: Bluish paint.|2026-12-27");
+  await restore("undo brings Colour and Due back");
 
   // What the next letter joins after the edit, and after its undo, where it
   // replaces the text that was selected before the edit. The edit and that

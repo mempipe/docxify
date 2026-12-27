@@ -4097,3 +4097,27 @@ fn the_value_a_form_in_a_link_leaves_stays_in_the_link() {
     agreed(&mut a, &mut b);
     assert_eq!(a.export().unwrap(), bytes);
 }
+
+/// Typing in a value a form left, and in a paragraph joined across a removed
+/// control's edge, redraws that paragraph alone.
+#[test]
+fn typing_in_what_a_removed_control_left_rebuilds_only_its_paragraph() {
+    for block in [false, true] {
+        let mut a = Replica::seed(1, &with_body(&one_time_form(DATE, block))).unwrap();
+        fill(&mut a, "Form", date("2026-12-27"));
+        a.take_redraw().unwrap();
+        let end = ("2026-12-27", 10);
+        replace_between(&mut a, end, end, "!", None).unwrap();
+        let redraw = a.take_redraw().unwrap();
+        assert!(matches!(redraw, Redraw::Splices(_)), "{redraw:?}");
+    }
+    let mut a = Replica::seed(1, &with_body(&one_time_between(""))).unwrap();
+    type_in(&mut a, "Between", "x");
+    replace_between(&mut a, ("Before", 6), ("Adax", 0), "", None).unwrap();
+    a.take_redraw().unwrap();
+    for (text, at) in [("Before", 3), ("Adax", 2)] {
+        replace_between(&mut a, (text, at), (text, at), "-", None).unwrap();
+        let redraw = a.take_redraw().unwrap();
+        assert!(matches!(redraw, Redraw::Splices(_)), "{redraw:?}");
+    }
+}
