@@ -4,10 +4,14 @@ ECMA-376 Part 1 §17.5.2.43 says a one-time control "shall be removed" when its 
 
 ### D1 — Paragraphs join where a removed control's edge was
 
+Overturns: 00006 D3, only that the opening edge or the paragraph mark carries a plain-text control's format.
+
+Overturns: 00033 D4, only where the format is read from and that a paragraph made by Enter gets a copy.
+
 Paragraphs join when only the edges of removed controls stand between them. The edge of a control that is still shown keeps them apart, as before.
 
 - **The join records the removal too.** A join changes the control's contents, so the clause applies to it as well. Someone else can undo the typing that removed the control. The control would then return with no paragraph of its own. So it stays removed until the join is undone as well.
-- **The text keeps the control's format.** The bold, italic and underline of a removed plain-text control are stated on its paragraph mark, as [00033 D4](../00033-temporary-controls/spec.md) says. A join can delete that mark, so the join's record holds a copy. Text that takes after the control's text reads the format from there, wherever it is now. Nothing is written onto the text. So a format someone else gives a letter at the same moment holds.
+- **The text keeps the control's format.** The bold, italic and underline given to a plain-text control's whole value are stored once, for the value itself. Before, they were on its opening edge or paragraph mark. A join can delete that mark, and a copy kept elsewhere would not follow a later undo of the format. Text that takes after the control's text reads the format from the one place, wherever the text is now. Nothing is written onto the text. So a format someone else gives a letter at the same moment holds, and so does one given to the whole value.
 
 Word 16.115.3 for Mac was measured on 2026-12-27 through its scripting interface, after typing had removed the control:
 
@@ -18,11 +22,10 @@ Word 16.115.3 for Mac was measured on 2026-12-27 through its scripting interface
 | Undo of the join, then of the typing | The paragraphs split, then the control returns | Same |
 | Backspace where the edge of another control is still shown | Not joined | Same |
 
-Three rare cases remain, each with two people. No text is lost, and every replica shows the same document.
+Two rare cases remain, each with two people. No text is lost, and every replica shows the same document.
 
 - **Two people join the same two paragraphs at once,** each deleting a different paragraph mark. If those paragraphs come right after a one-time control, their text has no mark of its own left. It then joins the control's last paragraph when the control is removed. Keeping them apart would need a stored paragraph that nobody made.
 - **Someone merges away an empty first paragraph inside a removed control,** and the other person then undoes their own edits around it. The control returns around text that has no paragraph mark. Typing in it moves that text to the paragraph before.
-- **Someone formats the control's whole value at the moment another person joins it.** The new format can go with the paragraph mark.
 
 ### D2 — Filling a one-time check box, list or date writes text
 

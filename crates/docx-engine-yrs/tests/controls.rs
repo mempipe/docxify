@@ -4570,3 +4570,41 @@ fn a_tracked_replacement_out_of_a_removed_inline_control_keeps_its_format() {
     replace_between(&mut a, ("Adax", 2), ("Tail", 2), "+", Some(author())).unwrap();
     assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Ad+");
 }
+
+/// A control's format can be undone after paragraphs join across its edges.
+#[test]
+fn undoing_a_format_reaches_the_controls_text_through_later_joins() {
+    let edges = [(("Before", 6), ("Adax", 0)), (("Adax", 4), ("After", 0))];
+    for order in [[0, 1], [1, 0]] {
+        for undo_after in 0..=2 {
+            let (_, mut a, mut b) = pair(&one_time_between("<w:text/>"));
+            format_all(&mut a, "Ada", bold());
+            agreed(&mut a, &mut b);
+            type_in(&mut b, "Between", "x");
+            for step in 0..=2 {
+                agreed(&mut a, &mut b);
+                if step == undo_after {
+                    a.undo().unwrap();
+                    agreed(&mut a, &mut b);
+                }
+                if let Some(&edge) = order.get(step) {
+                    let (from, to) = edges[edge];
+                    replace_between(&mut b, from, to, "", None).unwrap();
+                }
+            }
+            assert_eq!(bold_text(&agreed(&mut a, &mut b)), "", "{order:?}");
+            a.redo().unwrap();
+            assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Adax", "{order:?}");
+        }
+    }
+}
+
+/// A format given to the whole value while someone joins it holds.
+#[test]
+fn a_format_given_to_the_whole_value_during_a_join_holds() {
+    let (_, mut a, mut b) = pair(&one_time_between("<w:text/>"));
+    type_in(&mut a, "Between", "x");
+    replace_between(&mut a, ("Before", 6), ("Adax", 0), "", None).unwrap();
+    format_all(&mut b, "Ada", bold());
+    assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Adax");
+}

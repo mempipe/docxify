@@ -763,16 +763,6 @@ struct Located {
     continues: bool,
     paragraph: Paragraph,
 }
-fn plain_format(unit: &Unit) -> Format {
-    let property = |key| unit.one(key).map(|value| value == "1");
-    Format {
-        bold: property(PLAIN_BOLD),
-        italic: property(PLAIN_ITALIC),
-        underline: property(PLAIN_UNDERLINE),
-        hidden: None,
-    }
-}
-
 fn is_mark(unit: &Unit) -> bool {
     matches!(&unit.content, Content::Item { kind, .. } if kind == MARK)
 }
@@ -808,14 +798,9 @@ fn mark_before(units: &Reading, at: usize) -> Option<&Unit> {
 /// Every control a removal fact names.
 fn removal_facts(state: &State) -> Result<BTreeSet<NodeId>, SessionError> {
     (state.facts().range(REMOVED_CONTROL.to_string()..))
-        .map_while(|(key, _)| removal_of(key))
+        .map_while(|(key, _)| key.strip_prefix(REMOVED_CONTROL))
+        .map(|key| node(key.split('/').next().unwrap_or_default()))
         .collect()
-}
-
-/// The control a removal fact names.
-fn removal_of(key: &str) -> Option<Result<NodeId, SessionError>> {
-    let key = key.strip_prefix(REMOVED_CONTROL)?;
-    Some(node(key.split('/').next().unwrap_or_default()))
 }
 
 /// The controls that are not shown: the `removed` ones a fact names, and
@@ -890,62 +875,39 @@ fn control_removed(state: &State, id: NodeId) -> bool {
     (state.facts().range(prefix.clone()..).next()).is_some_and(|(key, _)| key.starts_with(&prefix))
 }
 
-/// The one-time plain-text control a node of the file is in, or is.
-fn one_time_text_around(base: &Document, id: NodeId) -> Option<NodeId> {
-    let control = |id: &NodeId| matches!(base.n(*id).kind, NodeKind::ContentControl { .. });
-    std::iter::successors(Some(id), |id| base.n(*id).parent)
-        .find(control)
-        .filter(|&id| one_time_plain_text(base, id))
-}
-
-/// The whole-value format of each of the `removed` plain-text controls. The
-/// text that takes after one keeps it, wherever that text is now.
-///
-/// The opening edge of an inline control states it, and the file's paragraph
-/// mark of a block or cell control. A mark Enter made has a copy, and so does
-/// a join, for when the file's own is gone.
-fn removed_formats(
-    base: &Document,
-    state: &State,
-    units: &Reading,
-    removed: &BTreeSet<NodeId>,
-) -> Result<HashMap<NodeId, Format>, SessionError> {
-    let mut formats = HashMap::new();
-    let text = |id: &NodeId| removed.contains(id) && one_time_plain_text(base, *id);
-    if !removed.iter().any(text) {
-        return Ok(formats);
-    }
-    let removals = (state.facts().range(REMOVED_CONTROL.to_string()..))
-        .map_while(|(key, fact)| Some((removal_of(key)?, fact)));
-    for (id, fact) in removals {
-        let id = id?;
-        if !text(&id) {
-            continue;
-        }
-        let format = serde_json::from_slice(&fact.bytes)
-            .map_err(|_| corrupt("invalid control removal".into()))?;
-        if format != Format::default() {
-            formats.insert(id, format);
-        }
-    }
-    let mut stated = HashSet::new();
-    for unit in units.range(..) {
-        if let Some(mark) = mark_of(unit)? {
-            let control = mark.like().and_then(|id| one_time_text_around(base, id));
-            let Some(id) = control.filter(text) else {
-                continue;
-            };
-            if matches!(mark, Mark::Base(_)) || !stated.contains(&id) {
-                formats.insert(id, plain_format(unit));
-                stated.insert(id);
-            }
-        } else if let Some(Inline::ControlEdge { id, end: false }) = inline_of(unit)? {
-            if text(&id) {
-                formats.insert(id, plain_format(unit));
-            }
+/// The whole-value formats of plain-text controls, by what holds the value:
+/// an inline control, or a paragraph of the file in a block or cell control.
+fn value_formats(state: &State) -> Result<HashMap<NodeId, Format>, SessionError> {
+    let mut formats: HashMap<_, Format> = HashMap::new();
+    let facts = (state.facts().range(VALUE_FORMAT.to_string()..))
+        .map_while(|(key, fact)| Some((key.strip_prefix(VALUE_FORMAT)?, fact)));
+    for (key, fact) in facts {
+        let (id, property) = key.split_once('/').unwrap_or_default();
+        let format = formats.entry(node(id)?).or_default();
+        let on = Some(fact.bytes.as_ref() == b"1");
+        match property {
+            BOLD => format.bold = on,
+            ITALIC => format.italic = on,
+            UNDERLINE => format.underline = on,
+            _ => return Err(corrupt("invalid value format".into())),
         }
     }
     Ok(formats)
+}
+
+/// The value that text like `basis` is part of, as `value_formats` names it,
+/// with the control around it.
+fn value_of(base: &Document, basis: NodeId) -> Option<(NodeId, NodeId)> {
+    let kind = |id: NodeId| &base.n(id).kind;
+    let up = |id| std::iter::successors(Some(id), |&id| base.n(id).parent);
+    let control = up(basis).find(|&id| matches!(kind(id), NodeKind::ContentControl { .. }))?;
+    if base.paragraph_of(control).is_some() {
+        return Some((control, control));
+    }
+    let is_paragraph = |id: &NodeId| matches!(kind(*id), NodeKind::Paragraph(_));
+    let paragraph = (up(basis).take_while(|&id| id != control).find(is_paragraph))
+        .or_else(|| base.descendant_ids(control).find(is_paragraph))?;
+    Some((paragraph, control))
 }
 
 /// Where a strand is: its first unit, the region it is in, which the region's
@@ -986,12 +948,14 @@ fn group(
     }
     let mut inline_controls = Vec::new();
     let mut control = None;
-    let formats = removed_formats(base, state, units, removed)?;
+    let formats = value_formats(state)?;
+    // Text keeps the format of the removed control it takes after, wherever
+    // the text is now.
     let kept_format = |inline: &Inline| {
-        let id = inline.basis().filter(|_| !formats.is_empty())?;
-        formats.get(&one_time_text_around(base, id)?).copied()
+        let basis = inline.basis().filter(|_| !formats.is_empty())?;
+        let (value, control) = value_of(base, basis)?;
+        formats.get(&value).filter(|_| removed.contains(&control))
     };
-    let mut source_formats = HashMap::new();
     let mut paragraph_format = Format::default();
     let lost = || Paragraph {
         mark: Mark::Lost,
@@ -1063,14 +1027,9 @@ fn group(
             }
             holder = &places[strand];
             first = at + 1;
-            // The file's own mark carries a block control's format. A mark
-            // Enter made has a copy, for when the file's own is gone.
-            paragraph_format = plain_format(unit);
-            if let Mark::Base(id) = mark {
-                source_formats.insert(id, paragraph_format);
-            } else if let Some(source) = mark.like().and_then(|id| source_formats.get(&id)) {
-                paragraph_format = *source;
-            }
+            paragraph_format = (mark.like())
+                .and_then(|id| formats.get(&id).copied())
+                .unwrap_or_default();
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
@@ -1096,7 +1055,7 @@ fn group(
                     let format = base
                         .node(id)
                         .and_then(|node| node.kind.plain_text_multiline())
-                        .map(|_| plain_format(unit));
+                        .map(|_| formats.get(&id).copied().unwrap_or_default());
                     control = Some((id, format));
                     inline_controls.push((id, format.unwrap_or_default()));
                 }
@@ -1107,7 +1066,7 @@ fn group(
             {
                 inline.plain_text(paragraph_format);
             } else if let Some(format) = kept_format(&inline) {
-                inline.plain_default(format);
+                inline.plain_default(*format);
             }
             current.get_or_insert_with(lost).text.push(inline);
         }
@@ -1201,6 +1160,8 @@ impl std::ops::Deref for PositionState {
 }
 
 type ParagraphRange = (NodeId, std::ops::Range<usize>);
+/// Ranges of ordinary text, and plain-text values with what shows each.
+type FormattingTargets = (Vec<std::ops::Range<usize>>, Vec<(NodeId, NodeId)>);
 
 type Flowed<T> = Result<T, crate::flow::FlowError>;
 
@@ -1421,20 +1382,21 @@ impl View {
             })
     }
 
-    /// Character formatting in a plain-text control belongs to its opening
-    /// edge (or paragraph mark). Text inserted concurrently reads that same property.
+    /// Character formatting in a plain-text control belongs to its whole value.
     /// The resulting ranges cover the runs the edit will change, including a saved formatting revision.
     fn formatting_targets(
         &self,
+        units: &Reading,
         ranges: &mut [ParagraphRange],
-    ) -> (Vec<std::ops::Range<usize>>, Vec<(NodeId, usize)>) {
+    ) -> Result<FormattingTargets, SessionError> {
         let mut ordinary = Vec::new();
-        let mut marks = Vec::new();
+        let mut values = Vec::new();
         for (paragraph, range) in ranges {
             if self.in_plain_block(*paragraph) {
                 let (first, len) = self.places.paragraphs[paragraph];
-                if let Some(mark) = first.checked_sub(1) {
-                    marks.push((*paragraph, mark));
+                let mark = first.checked_sub(1).map(|at| mark_of(&units[at]));
+                if let Some(value) = mark.transpose()?.flatten().and_then(|m| m.like()) {
+                    values.push((*paragraph, value));
                     *range = first..first + len;
                 }
                 continue;
@@ -1448,7 +1410,7 @@ impl View {
                 if start < at {
                     ordinary.push(start..at);
                 }
-                marks.push((id, open));
+                values.push((id, id));
                 range.start = range.start.min(at);
                 range.end = range.end.max(end);
                 start = end.min(range.end);
@@ -1457,7 +1419,7 @@ impl View {
                 ordinary.push(start..range.end);
             }
         }
-        (ordinary, marks)
+        Ok((ordinary, values))
     }
 
     fn control_at(&self, at: usize) -> Option<NodeId> {
@@ -2208,10 +2170,6 @@ fn is_content(kind: &NodeKind) -> bool {
     !matches!(kind, NodeKind::Marker { .. })
 }
 
-fn one_time_plain_text(doc: &Document, id: NodeId) -> bool {
-    is_one_time(doc, id) && doc.n(id).kind.plain_text_multiline().is_some()
-}
-
 fn is_one_time(doc: &Document, id: NodeId) -> bool {
     matches!(
         doc.node(id).map(|n| &n.kind),
@@ -2273,16 +2231,14 @@ impl Working {
         if control_removed(&self.positions.state, id) {
             return Ok(());
         }
-        self.record_removal(id, Format::default())
+        self.record_removal(id)
     }
 
-    /// Records a removal with the format the control's text then has, if the
-    /// edit can take what states it.
-    fn record_removal(&mut self, id: NodeId, format: Format) -> Result<(), SessionError> {
+    fn record_removal(&mut self, id: NodeId) -> Result<(), SessionError> {
         let (client, clock) = self.positions.next_identity();
         self.positions.state.set_fact(
             format!("{REMOVED_CONTROL}{id}/{client}.{clock}"),
-            serde_json::to_vec(&format).expect("a format serializes"),
+            vec![1],
             false,
         )?;
         Ok(())
@@ -2315,11 +2271,9 @@ impl Working {
                 crossed.extend(self.positions.shape.crossed(&region[0].scope));
             }
         }
-        let formats = removed_formats(&self.base, &self.positions.state, units, &crossed)?;
-        for id in crossed {
-            self.record_removal(id, formats.get(&id).copied().unwrap_or_default())?;
-        }
-        Ok(())
+        crossed
+            .into_iter()
+            .try_for_each(|id| self.record_removal(id))
     }
 
     /// What is shown beside a position, in the order new content takes after
@@ -2948,7 +2902,6 @@ impl Working {
         let like = mark.and_then(|m| m.like());
         let mut inherited_style = mark_unit.and_then(|u| u.one(STYLE)).map(str::to_string);
         let inherited_numbering = mark_unit.and_then(|u| u.one(NUMBERING)).map(str::to_string);
-        let inherited_plain = mark_unit.map(plain_format).unwrap_or_default();
         if split {
             let view = self.built()?;
             if let Some((paragraph, _)) = view.point_at(insert_at) {
@@ -3064,9 +3017,6 @@ impl Working {
                         (BIRTH, Some(&born)),
                         (STYLE, inherited_style.as_deref()),
                         (NUMBERING, inherited_numbering.as_deref()),
-                        (PLAIN_BOLD, value(inherited_plain.bold)),
-                        (PLAIN_ITALIC, value(inherited_plain.italic)),
-                        (PLAIN_UNDERLINE, value(inherited_plain.underline)),
                     ],
                 )?;
                 next += 1;
@@ -3888,15 +3838,16 @@ impl Working {
                 if format.hidden.is_some() {
                     return Err(unsupported("cannot show or hide text"));
                 }
+                let units = self.positions.reading()?;
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
                 let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
-                let (ordinary, plain) = view.formatting_targets(&mut ranges);
-                let mut writes = Vec::new();
-                for (key, plain_key, wanted) in [
-                    (BOLD, PLAIN_BOLD, format.bold),
-                    (ITALIC, PLAIN_ITALIC, format.italic),
-                    (UNDERLINE, PLAIN_UNDERLINE, format.underline),
+                let (ordinary, plain) = view.formatting_targets(&units, &mut ranges)?;
+                let (mut writes, mut values) = (Vec::new(), Vec::new());
+                for (key, wanted) in [
+                    (BOLD, format.bold),
+                    (ITALIC, format.italic),
+                    (UNDERLINE, format.underline),
                 ] {
                     let Some(wanted) = wanted else { continue };
                     let changes = |run| {
@@ -3922,12 +3873,17 @@ impl Working {
                     // is later taken back.
                     if changes {
                         writes.extend(ordinary.iter().map(|r| (r.clone(), key, wanted)));
-                        writes.extend(plain.iter().map(|&(_, at)| (at..at + 1, plain_key, wanted)));
+                        values.extend(plain.iter().map(|&(_, id)| (id, key, wanted)));
                     }
                 }
                 for (range, key, wanted) in writes {
                     self.positions
                         .range(range.start, range.len(), (key, value(Some(wanted))))?;
+                }
+                for (id, key, wanted) in values {
+                    let on = value(Some(wanted)).expect("a stated format");
+                    let key = format!("{VALUE_FORMAT}{id}/{key}");
+                    (self.positions.state).set_fact(key, on.into(), false)?;
                 }
             }
         }
