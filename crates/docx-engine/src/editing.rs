@@ -2317,14 +2317,12 @@ impl Working {
             .try_for_each(|id| self.record_removal(id))
     }
 
-    /// What is shown beside a position, in the order new content takes after
-    /// it: what the command names, what is before it, and what is after it.
-    fn beside(
+    /// The units before and after a position, past what removed controls left.
+    fn shown_beside(
         &mut self,
         units: &Reading,
-        named: Option<usize>,
         at: usize,
-    ) -> Result<Vec<Inline>, SessionError> {
+    ) -> Result<[Option<usize>; 2], SessionError> {
         self.built()?;
         let document = &self.view.as_ref().expect("just built").document;
         let (mut before, mut after) = (at, at);
@@ -2334,7 +2332,19 @@ impl Working {
         while after < units.len() && is_gone(&self.base, document, &units[after])? {
             after += 1;
         }
-        [named, before.checked_sub(1), Some(after)]
+        Ok([before.checked_sub(1), Some(after)])
+    }
+
+    /// What is shown beside a position, in the order new content takes after
+    /// it: what the command names, what is before it, and what is after it.
+    fn beside(
+        &mut self,
+        units: &Reading,
+        named: Option<usize>,
+        at: usize,
+    ) -> Result<Vec<Inline>, SessionError> {
+        let [before, after] = self.shown_beside(units, at)?;
+        [named, before, after]
             .into_iter()
             .flatten()
             .filter_map(|i| units.get(i))
@@ -3143,7 +3153,7 @@ impl Working {
     /// formatting. What is inserted between two hidden characters stays hidden,
     /// and a replacement or a named source keeps its formatting.
     fn drops_hidden(
-        &self,
+        &mut self,
         units: &Reading,
         at: usize,
         len: usize,
@@ -3153,12 +3163,13 @@ impl Working {
         if len > 0 || named_source.is_some() {
             return Ok(false);
         }
+        let [before, after] = self.shown_beside(units, at)?;
         let hidden_at = |i: Option<usize>| -> Result<bool, SessionError> {
             let inline = i.and_then(|i| units.get(i)).map(inline_of).transpose()?;
             Ok(inline.flatten().is_some_and(|c| is_hidden(&self.base, &c)))
         };
         Ok(beside.is_some_and(|c| is_hidden(&self.base, c))
-            && !(hidden_at(at.checked_sub(1))? && hidden_at(Some(at))?))
+            && !(hidden_at(before)? && hidden_at(after)?))
     }
 
     fn insert_object_at(

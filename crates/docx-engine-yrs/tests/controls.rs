@@ -4893,3 +4893,28 @@ fn a_value_hidden_by_its_controls_properties_is_hidden_text() {
         assert_eq!(live, edits(&mut Replica::seed(9, &again).unwrap()));
     }
 }
+
+/// Text typed between two hidden runs stays hidden, also where a control was
+/// cleared between them.
+#[test]
+fn text_between_hidden_runs_stays_hidden_where_a_control_was_cleared() {
+    let run = |text: &str| format!("<w:r><w:rPr><w:vanish/></w:rPr><w:t>{text}</w:t></w:r>");
+    let form = one_time_form("<w:text/>", false)
+        .replace(
+            r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#,
+            &run("One"),
+        )
+        .replace(
+            r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#,
+            &run("Two"),
+        );
+    let (_, mut a, mut b) = pair(&form);
+    replace_between(&mut a, ("Pick", 0), ("Pick", 4), "", None).unwrap();
+    let at = at(text_node(a.view().unwrap(), "One"), 3);
+    let text = "+".into();
+    a.apply(&Command::InsertText { at, text }).unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert_eq!(body_text(&xml), "One+Two");
+    let runs = xml.matches("<w:r>").count();
+    assert_eq!(xml.matches("<w:vanish/>").count(), runs, "{xml}");
+}
