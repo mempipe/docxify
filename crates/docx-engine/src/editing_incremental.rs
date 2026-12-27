@@ -288,6 +288,7 @@ fn restructure(
         &mut view.places.texts,
         &mut view.places.controls,
         &mut view.places.runs,
+        &mut view.places.deleted,
         &mut view.places.items,
         &mut view.places.paragraphs,
     ] {

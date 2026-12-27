@@ -4929,12 +4929,11 @@ fn a_value_its_paragraphs_style_hides_is_hidden_text() {
         r#"<w:style w:type="paragraph" w:styleId="Cloak"><w:name w:val="Cloak"/><w:rPr><w:vanish/></w:rPr></w:style></w:styles>"#,
     );
     let styled = rewrite(&styled, "word/styles.xml", Some(styles.as_bytes()));
-    let cloak = r#"<w:p><w:pPr><w:pStyle w:val="Cloak"/></w:pPr>"#;
+    let cloak = r#"<w:pStyle w:val="Cloak"/>"#;
     let form = one_time_form(DATE, true);
     let prompt = form.replace("<w:temporary/>", "<w:temporary/><w:showingPlcHdr/>");
-    let (before, after) = prompt.split_at(prompt.find("<w:sdt>").unwrap());
-    let filled = format!("{before}{}", after.replacen("<w:p>", cloak, 1));
-    let joined = form.replacen("<w:p>", cloak, 1);
+    let filled = prompt.replace(r#"<w:jc w:val="center"/>"#, cloak);
+    let joined = form.replacen("<w:p>", &format!("<w:p><w:pPr>{cloak}</w:pPr>"), 1);
     for (body, join) in [(filled, false), (joined, true)] {
         let document = part(&with_body(&body), "word/document.xml");
         let bytes = rewrite(&styled, "word/document.xml", Some(document.as_bytes()));
@@ -4965,4 +4964,27 @@ fn a_value_its_paragraphs_style_hides_is_hidden_text() {
         assert!(live.contains("2026-12-27"), "{live}");
         assert_eq!(live, again);
     }
+}
+
+/// Text marked as deleted does not end the hidden text it is in.
+#[test]
+fn a_tracked_replacement_in_hidden_text_keeps_the_rest_from_a_deletion() {
+    let hidden = "<w:r><w:rPr><w:vanish/></w:rPr><w:t>Secret</w:t></w:r>";
+    let body = format!("<w:p>{hidden}<w:r><w:t>Visible</w:t></w:r></w:p>");
+    let (_, mut a, mut b) = pair(&body);
+    replace_between(&mut a, ("Secret", 0), ("Secret", 1), "X", Some(author())).unwrap();
+    let doc = a.view().unwrap();
+    let (start, to) = (paragraph_with(doc, "Visible"), text_node(doc, "Visible"));
+    let (from, to) = (Point::Start { start }, at(to, 3));
+    let (text, track) = (String::new(), None);
+    a.apply(&Command::ReplaceRange {
+        from,
+        to,
+        text,
+        track,
+    })
+    .unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert_eq!(body_text(&xml), "Xecretible", "{xml}");
+    assert!(xml.contains(">S</w:delText>"), "{xml}");
 }

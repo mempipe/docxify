@@ -1144,6 +1144,8 @@ struct Places {
     controls: HashMap<NodeId, (usize, usize)>,
     texts: HashMap<NodeId, (usize, usize)>,
     runs: HashMap<NodeId, (usize, usize)>,
+    /// Runs of text marked as deleted, which no point names.
+    deleted: HashMap<NodeId, (usize, usize)>,
     items: HashMap<NodeId, (usize, usize)>,
     /// A paragraph's text, which follows its mark.
     paragraphs: HashMap<NodeId, (usize, usize)>,
@@ -1457,8 +1459,14 @@ impl View {
     /// The units of a range that show hidden text.
     fn hidden(&self, range: std::ops::Range<usize>) -> HashSet<usize> {
         let mut hidden = HashSet::new();
+        let Places {
+            runs,
+            deleted,
+            items,
+            ..
+        } = &self.places;
         // A run kept whole, such as a field's instruction, is an item.
-        for (&id, &(first, len)) in self.places.runs.iter().chain(&self.places.items) {
+        for (&id, &(first, len)) in runs.iter().chain(deleted).chain(items) {
             let units = first.max(range.start)..(first + len).min(range.end);
             if !units.is_empty()
                 && matches!(self.document.n(id).kind, NodeKind::Run(_))

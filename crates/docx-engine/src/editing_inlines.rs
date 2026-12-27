@@ -485,9 +485,11 @@ impl<'a> InlineWriter<'a> {
                         changes.push((run, RunChange::Style(style)));
                     }
                 }
-                if stretch[0].deletion().is_none() {
-                    places.runs.insert(run, (unit, stretch.len()));
-                }
+                let runs = match stretch[0].deletion() {
+                    None => &mut places.runs,
+                    Some(_) => &mut places.deleted,
+                };
+                runs.insert(run, (unit, stretch.len()));
                 if format != plain {
                     changes.push((run, RunChange::Format(format)));
                 }
