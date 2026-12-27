@@ -2190,7 +2190,14 @@ fn is_hidden(base: &Document, inline: &Inline) -> bool {
             }
             _ => inline.basis(),
         };
-        run.is_some_and(|run| base.effective_run_props(run).hidden == Some(true))
+        let props = |id: NodeId| match &base.n(id).kind {
+            NodeKind::ContentControl { .. } => {
+                let (info, ..) = base.run_from(id, Some(id)).ok()?;
+                Some(base.resolve_run(base.paragraph_of(id), Some(&info)))
+            }
+            _ => Some(base.effective_run_props(id)),
+        };
+        run.and_then(props).is_some_and(|p| p.hidden == Some(true))
     })
 }
 

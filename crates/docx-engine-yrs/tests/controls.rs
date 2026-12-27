@@ -4861,3 +4861,35 @@ fn an_edit_up_to_a_value_leaves_the_control_around_it() {
     assert_eq!(agreed(&mut a, &mut b), before);
     assert_eq!(b.history().0, 0);
 }
+
+/// A value can be hidden by the properties of the control it was filled in.
+/// It is then hidden text like any other.
+#[test]
+fn a_value_hidden_by_its_controls_properties_is_hidden_text() {
+    let entry = "<w:sdtPr><w:rPr><w:vanish/></w:rPr>";
+    let prompt = "<w:temporary/><w:showingPlcHdr/>";
+    for block in [false, true] {
+        let body = one_time_form(DATE, block)
+            .replace("<w:sdtPr>", entry)
+            .replace("<w:temporary/>", prompt)
+            .replace(r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#, "");
+        let (_, mut a, mut b) = pair(&body);
+        fill(&mut a, "Form", date("2026-12-27"));
+        let again = a.export().unwrap();
+        let edits = |replica: &mut Replica| {
+            let doc = replica.view().unwrap();
+            let value = text_node(doc, "2026-12-27");
+            let at = at(value, 10);
+            let text = "+".into();
+            replica.apply(&Command::InsertText { at, text }).unwrap();
+            let typed = part(&replica.export().unwrap(), "word/document.xml");
+            replace_between(replica, ("2026-12-27", 0), (" end", 2), "", None).unwrap();
+            let deleted = part(&replica.export().unwrap(), "word/document.xml");
+            [typed, deleted].map(|xml| (body_text(&xml), xml.matches("<w:vanish/>").count()))
+        };
+        let live = edits(&mut a);
+        agreed(&mut a, &mut b);
+        assert!(live[1].0.contains("2026-12-27"), "{live:?}");
+        assert_eq!(live, edits(&mut Replica::seed(9, &again).unwrap()));
+    }
+}
