@@ -2826,6 +2826,19 @@ impl Working {
         Ok(split_at)
     }
 
+    /// Where a selection ends without what removed controls left at its end,
+    /// which nobody sees in it.
+    fn seen_end(&mut self, range: std::ops::Range<usize>) -> Result<usize, SessionError> {
+        let units = self.positions.reading()?;
+        self.built()?;
+        let document = &self.view.as_ref().expect("just built").document;
+        let mut end = range.end;
+        while end > range.start && is_gone(&self.base, document, &units[end - 1])? {
+            end -= 1;
+        }
+        Ok(end)
+    }
+
     /// Word keeps hidden text at the start of a selection it deletes or types over.
     fn past_hidden(&mut self, range: std::ops::Range<usize>) -> Result<usize, SessionError> {
         if range.is_empty() {
@@ -3474,6 +3487,7 @@ impl Working {
                 } else {
                     self.replacement_span(from, to, track.is_some())?
                 };
+                let to = self.seen_end(from..to)?;
                 // Text typed over hidden text alone replaces it, as D5 records.
                 let past = self.past_hidden(from..to)?;
                 let from = if past == to && !text.is_empty() {

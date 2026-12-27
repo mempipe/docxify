@@ -4781,3 +4781,46 @@ fn hidden_text_behind_a_removed_control_outlives_an_edit_across_it() {
         assert_eq!(body_text(&agreed(&mut a, &mut b)), "Secretnd");
     }
 }
+
+/// Text typed over hidden text alone replaces it, also where a removed control
+/// held it.
+#[test]
+fn typing_over_the_hidden_text_a_control_left_replaces_it() {
+    let hide = "<w:rPr><w:vanish/></w:rPr>";
+    let body = one_time_form("<w:text/>", false)
+        .replace("<w:rPr><w:i/></w:rPr>", hide)
+        .replace(r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#, "")
+        .replace(r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#, "");
+    let (_, mut a, mut b) = pair(&body);
+    replace_between(&mut a, ("Pick", 1), ("Pick", 2), "x", None).unwrap();
+    let paragraph = paragraph_with(a.view().unwrap(), "Pxck");
+    let (from, to) = (
+        Point::Start { start: paragraph },
+        Point::End { end: paragraph },
+    );
+    let (text, track) = ("+".into(), None);
+    a.apply(&Command::ReplaceRange {
+        from,
+        to,
+        text,
+        track,
+    })
+    .unwrap();
+    assert_eq!(body_text(&agreed(&mut a, &mut b)), "+");
+}
+
+/// A selection up to a value does not take in what an undone fill left there.
+#[test]
+fn an_edit_up_to_a_value_leaves_the_control_around_it() {
+    let inline = one_time_form(DATE, false);
+    let outer = r#"<w:sdt><w:sdtPr><w:alias w:val="Outer"/><w:temporary/></w:sdtPr><w:sdtContent>"#;
+    let (_, mut a, mut b) = pair(&format!("{outer}{inline}</w:sdtContent></w:sdt>"));
+    fill(&mut a, "Form", date("2026-01-01"));
+    fill(&mut b, "Form", date("2026-02-02"));
+    agreed(&mut a, &mut b);
+    b.undo().unwrap();
+    let before = agreed(&mut a, &mut b);
+    replace_between(&mut b, ("Due ", 4), ("2026-01-01", 0), "", None).unwrap();
+    assert_eq!(agreed(&mut a, &mut b), before);
+    assert_eq!(b.history().0, 0);
+}
