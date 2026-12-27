@@ -941,9 +941,9 @@ struct Place {
     start: usize,
     scope: String,
     around: Option<NodeId>,
-    /// The whole-value format, if it is in a plain-text control. A range over
-    /// a deleted mark stays, so this follows its undo and redo.
-    format: Format,
+    /// The whole-value format, if that control is a plain-text one. A range
+    /// over a deleted mark stays, so this follows its undo and redo.
+    format: Option<Format>,
 }
 
 /// The place of each strand, given with whether its boundary is shown.
@@ -959,10 +959,7 @@ fn places_of<'a>(base: &Document, strands: impl Iterator<Item = (&'a Strand, boo
             start,
             scope: scope.clone(),
             around,
-            format: match plain {
-                true => plain_format(|key| strand.flow.latest(key)),
-                false => Format::default(),
-            },
+            format: plain.then(|| plain_format(|key| strand.flow.latest(key))),
         });
         start += usize::from(bounded) + strand.flow.len();
     }
@@ -987,7 +984,7 @@ fn group(
         let basis = inline.basis().filter(|_| !formats.is_empty())?;
         formats.get(&value_of(base, basis)?)
     };
-    let mut paragraph_format = Format::default();
+    let (mut in_removed, mut paragraph_format) = (false, Format::default());
     let lost = || Paragraph {
         mark: Mark::Lost,
         revision: None,
@@ -1011,7 +1008,7 @@ fn group(
             if at > 0 {
                 located.push(Located {
                     inline_controls: std::mem::take(&mut inline_controls),
-                    in_removed: is_removed(holder.around),
+                    in_removed: std::mem::take(&mut in_removed),
                     plain: std::mem::take(&mut paragraph_format),
                     first,
                     scope: holder.scope.clone(),
@@ -1047,7 +1044,7 @@ fn group(
             if let Some(paragraph) = current.take() {
                 located.push(Located {
                     inline_controls: std::mem::take(&mut inline_controls),
-                    in_removed: is_removed(holder.around),
+                    in_removed,
                     plain: paragraph_format,
                     first,
                     scope: holder.scope.clone(),
@@ -1058,7 +1055,13 @@ fn group(
             }
             holder = &places[strand];
             first = at + 1;
-            paragraph_format = holder.format;
+            // A paragraph is formatted as the one of the file it is like, which
+            // a join can leave in another strand.
+            let like = mark.like();
+            in_removed = is_removed(like.and_then(|id| control_around(base, &id.to_string())));
+            paragraph_format = (holder.format.filter(|_| !is_removed(holder.around)))
+                .or_else(|| formats.get(&like?).copied())
+                .unwrap_or_default();
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
@@ -1110,7 +1113,7 @@ fn group(
     }
     located.push(Located {
         inline_controls,
-        in_removed: is_removed(holder.around),
+        in_removed,
         plain: paragraph_format,
         first,
         scope: holder.scope.clone(),

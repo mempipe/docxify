@@ -4782,6 +4782,43 @@ fn hidden_text_behind_a_removed_control_outlives_an_edit_across_it() {
     }
 }
 
+/// Text typed in a paragraph Enter made after a join is formatted as it would
+/// be after a reopen.
+#[test]
+fn a_paragraph_made_after_a_join_formats_its_text_as_a_reopened_one_does() {
+    for (from, to, whole) in [
+        (("Before", 6), ("Adax", 0), "BeforeAdax"),
+        (("Adax", 4), ("After", 0), "AdaxAfter"),
+    ] {
+        let (_, mut a, mut b) = pair(&one_time_between("<w:text/>"));
+        format_all(&mut a, "Ada", bold());
+        type_in(&mut a, "Between", "x");
+        replace_between(&mut a, from, to, "", None).unwrap();
+        let doc = a.view().unwrap();
+        let end = paragraph_with(doc, whole);
+        a.apply(&Command::SplitParagraph {
+            at: Point::End { end },
+        })
+        .unwrap();
+        let mut again = Replica::seed(9, &a.export().unwrap()).unwrap();
+        for replica in [&mut a, &mut again] {
+            let doc = replica.view().unwrap();
+            let before = paragraph_with(doc, whole);
+            let parent = doc.node(before).unwrap().parent.unwrap();
+            let siblings = &doc.node(parent).unwrap().children;
+            let at = siblings.iter().position(|&id| id == before).unwrap() + 1;
+            let at = Point::Start {
+                start: siblings[at],
+            };
+            let text = "+".into();
+            replica.apply(&Command::InsertText { at, text }).unwrap();
+        }
+        let live = agreed(&mut a, &mut b);
+        let again = part(&again.export().unwrap(), "word/document.xml");
+        assert_eq!(bold_text(&live), bold_text(&again), "{whole}");
+    }
+}
+
 /// Text typed over hidden text alone replaces it, also where a removed control
 /// held it.
 #[test]
