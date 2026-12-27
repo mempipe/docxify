@@ -120,9 +120,14 @@ fn restructure(
     let facts = removal_facts(&view.state)?;
     let removed_before = removed_controls(base, old.iter(), facts.clone())?;
     let removed = removed_controls(base, new.iter(), facts)?;
+    // Text in any strand can take the format of a removed control.
+    let formats = removed_formats(base, &view.state, &removed)?;
+    if formats != removed_formats(base, &previous.state, &removed_before)? {
+        return Ok(false);
+    }
     let (before, after) = (
-        group(base, &view.state, &old_units, &places(old), &removed_before)?,
-        group(base, &view.state, &new_units, &places(new), &removed)?,
+        group(base, &formats, &old_units, &places(old), &removed_before)?,
+        group(base, &formats, &new_units, &places(new), &removed)?,
     );
     let within = |id| {
         seeded.contains_key(&id)

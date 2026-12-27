@@ -17,6 +17,9 @@ pub(super) const DELETION: &str = "deletion";
 
 pub(super) const STYLE: &str = "style";
 pub(super) const NUMBERING: &str = "numbering";
+pub(super) const PLAIN_BOLD: &str = "plain-b";
+pub(super) const PLAIN_ITALIC: &str = "plain-i";
+pub(super) const PLAIN_UNDERLINE: &str = "plain-u";
 pub(super) const LINK: &str = "link";
 /// A stated empty target removes the source link. Absence keeps it.
 pub(super) const UNLINKED: &str = "";
@@ -29,8 +32,6 @@ pub(crate) const CONTROL_END: &str = "sdt-end";
 pub(crate) const CONTROL_OWNER: &str = "sdt";
 pub(crate) const CONTROL_PAIR_PREFIX: &str = "sdt/";
 pub(super) const REMOVED_CONTROL: &str = "sdt-removed/";
-/// The format of a plain-text control's whole value, one property to a key.
-pub(super) const VALUE_FORMAT: &str = "sdt-format/";
 pub(super) const CONTROL: &str = "control/";
 pub(super) const FIELD: &str = "field/";
 pub(super) const UPDATE_FIELDS: &str = "settings/updateFields";

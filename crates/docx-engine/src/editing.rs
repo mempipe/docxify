@@ -875,39 +875,63 @@ fn control_removed(state: &State, id: NodeId) -> bool {
     (state.facts().range(prefix.clone()..).next()).is_some_and(|(key, _)| key.starts_with(&prefix))
 }
 
-/// The whole-value formats of plain-text controls, by what holds the value:
-/// an inline control, or a paragraph of the file in a block or cell control.
-fn value_formats(state: &State) -> Result<HashMap<NodeId, Format>, SessionError> {
-    let mut formats: HashMap<_, Format> = HashMap::new();
-    let facts = (state.facts().range(VALUE_FORMAT.to_string()..))
-        .map_while(|(key, fact)| Some((key.strip_prefix(VALUE_FORMAT)?, fact)));
-    for (key, fact) in facts {
-        let (id, property) = key.split_once('/').unwrap_or_default();
-        let format = formats.entry(node(id)?).or_default();
-        let on = Some(fact.bytes.as_ref() == b"1");
-        match property {
-            BOLD => format.bold = on,
-            ITALIC => format.italic = on,
-            UNDERLINE => format.underline = on,
-            _ => return Err(corrupt("invalid value format".into())),
+/// The bold, italic and underline of a plain-text control's whole value.
+fn plain_format<'a>(one: impl Fn(&str) -> Option<&'a str>) -> Format {
+    let property = |key| one(key).map(|value| value == "1");
+    Format {
+        bold: property(PLAIN_BOLD),
+        italic: property(PLAIN_ITALIC),
+        underline: property(PLAIN_UNDERLINE),
+        hidden: None,
+    }
+}
+
+/// The whole-value formats of the `removed` plain-text controls, by what
+/// holds the value: an inline control, or a paragraph of the file in a block
+/// or cell control.
+fn removed_formats(
+    base: &Document,
+    state: &State,
+    removed: &BTreeSet<NodeId>,
+) -> Result<HashMap<NodeId, Format>, SessionError> {
+    let strand = |paragraph: NodeId| {
+        let key = paragraph.to_string();
+        state.strands().iter().find(|s| s.key == key)
+    };
+    let mut formats = HashMap::new();
+    let plain = |id: &&NodeId| base.n(**id).kind.plain_text_multiline().is_some();
+    for &id in removed.iter().filter(plain) {
+        let Some(paragraph) = base.paragraph_of(id) else {
+            let held = base
+                .descendant_ids(id)
+                .filter_map(|p| Some((p, strand(p)?)));
+            formats.extend(held.map(|(p, s)| (p, plain_format(|key| s.flow.latest(key)))));
+            continue;
+        };
+        let Some(strand) = strand(paragraph) else {
+            continue;
+        };
+        for unit in strand.flow.read_shared()?.iter() {
+            if matches!(inline_of(unit)?, Some(Inline::ControlEdge { id: edge, end: false }) if edge == id)
+            {
+                formats.insert(id, plain_format(|key| unit.one(key)));
+            }
         }
     }
     Ok(formats)
 }
 
-/// The value that text like `basis` is part of, as `value_formats` names it,
-/// with the control around it.
-fn value_of(base: &Document, basis: NodeId) -> Option<(NodeId, NodeId)> {
+/// The value that text like `basis` is part of, as `removed_formats` names it.
+fn value_of(base: &Document, basis: NodeId) -> Option<NodeId> {
     let kind = |id: NodeId| &base.n(id).kind;
     let up = |id| std::iter::successors(Some(id), |&id| base.n(id).parent);
     let control = up(basis).find(|&id| matches!(kind(id), NodeKind::ContentControl { .. }))?;
     if base.paragraph_of(control).is_some() {
-        return Some((control, control));
+        return Some(control);
     }
     let is_paragraph = |id: &NodeId| matches!(kind(*id), NodeKind::Paragraph(_));
-    let paragraph = (up(basis).take_while(|&id| id != control).find(is_paragraph))
-        .or_else(|| base.descendant_ids(control).find(is_paragraph))?;
-    Some((paragraph, control))
+    (up(basis).take_while(|&id| id != control).find(is_paragraph))
+        .or_else(|| base.descendant_ids(control).find(is_paragraph))
 }
 
 /// Where a strand is: its first unit, the region it is in, which the region's
@@ -917,6 +941,9 @@ struct Place {
     start: usize,
     scope: String,
     around: Option<NodeId>,
+    /// The whole-value format, if it is in a plain-text control. A range over
+    /// a deleted mark stays, so this follows its undo and redo.
+    format: Format,
 }
 
 /// The place of each strand, given with whether its boundary is shown.
@@ -926,10 +953,16 @@ fn places_of<'a>(base: &Document, strands: impl Iterator<Item = (&'a Strand, boo
     for (strand, bounded) in strands {
         let scope = (places.last().filter(|_| strand.prefix.is_none()))
             .map_or(&strand.key, |last| &last.scope);
+        let around = control_around(base, &strand.key);
+        let plain = around.is_some_and(|id| base.n(id).kind.plain_text_multiline().is_some());
         places.push(Place {
             start,
             scope: scope.clone(),
-            around: control_around(base, &strand.key),
+            around,
+            format: match plain {
+                true => plain_format(|key| strand.flow.latest(key)),
+                false => Format::default(),
+            },
         });
         start += usize::from(bounded) + strand.flow.len();
     }
@@ -938,7 +971,7 @@ fn places_of<'a>(base: &Document, strands: impl Iterator<Item = (&'a Strand, boo
 
 fn group(
     base: &Document,
-    state: &State,
+    formats: &HashMap<NodeId, Format>,
     units: &Reading,
     places: &[Place],
     removed: &BTreeSet<NodeId>,
@@ -948,13 +981,11 @@ fn group(
     }
     let mut inline_controls = Vec::new();
     let mut control = None;
-    let formats = value_formats(state)?;
     // Text keeps the format of the removed control it takes after, wherever
     // the text is now.
     let kept_format = |inline: &Inline| {
         let basis = inline.basis().filter(|_| !formats.is_empty())?;
-        let (value, control) = value_of(base, basis)?;
-        formats.get(&value).filter(|_| removed.contains(&control))
+        formats.get(&value_of(base, basis)?)
     };
     let mut paragraph_format = Format::default();
     let lost = || Paragraph {
@@ -1027,9 +1058,7 @@ fn group(
             }
             holder = &places[strand];
             first = at + 1;
-            paragraph_format = (mark.like())
-                .and_then(|id| formats.get(&id).copied())
-                .unwrap_or_default();
+            paragraph_format = holder.format;
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
@@ -1055,7 +1084,7 @@ fn group(
                     let format = base
                         .node(id)
                         .and_then(|node| node.kind.plain_text_multiline())
-                        .map(|_| formats.get(&id).copied().unwrap_or_default());
+                        .map(|_| plain_format(|key| unit.one(key)));
                     control = Some((id, format));
                     inline_controls.push((id, format.unwrap_or_default()));
                 }
@@ -1099,7 +1128,7 @@ pub fn paragraphs(base: &Document, raw: &State) -> Result<Vec<Paragraph>, Sessio
     let store = PositionState::new(raw.clone(), Arc::new(shape));
     Ok(group(
         base,
-        &store.state,
+        &removed_formats(base, &store, &removed)?,
         &store.reading()?,
         &store.places(base),
         &removed,
@@ -1165,8 +1194,6 @@ impl std::ops::Deref for PositionState {
 }
 
 type ParagraphRange = (NodeId, std::ops::Range<usize>);
-/// Ranges of ordinary text, and plain-text values with what shows each.
-type FormattingTargets = (Vec<std::ops::Range<usize>>, Vec<(NodeId, NodeId)>);
 
 type Flowed<T> = Result<T, crate::flow::FlowError>;
 
@@ -1387,21 +1414,20 @@ impl View {
             })
     }
 
-    /// Character formatting in a plain-text control belongs to its whole value.
+    /// Character formatting in a plain-text control belongs to its opening
+    /// edge (or paragraph mark). Text inserted concurrently reads that same property.
     /// The resulting ranges cover the runs the edit will change, including a saved formatting revision.
     fn formatting_targets(
         &self,
-        units: &Reading,
         ranges: &mut [ParagraphRange],
-    ) -> Result<FormattingTargets, SessionError> {
+    ) -> (Vec<std::ops::Range<usize>>, Vec<(NodeId, usize)>) {
         let mut ordinary = Vec::new();
-        let mut values = Vec::new();
+        let mut marks = Vec::new();
         for (paragraph, range) in ranges {
             if self.in_plain_block(*paragraph) {
                 let (first, len) = self.places.paragraphs[paragraph];
-                let mark = first.checked_sub(1).map(|at| mark_of(&units[at]));
-                if let Some(value) = mark.transpose()?.flatten().and_then(|m| m.like()) {
-                    values.push((*paragraph, value));
+                if let Some(mark) = first.checked_sub(1) {
+                    marks.push((*paragraph, mark));
                     *range = first..first + len;
                 }
                 continue;
@@ -1415,7 +1441,7 @@ impl View {
                 if start < at {
                     ordinary.push(start..at);
                 }
-                values.push((id, id));
+                marks.push((id, open));
                 range.start = range.start.min(at);
                 range.end = range.end.max(end);
                 start = end.min(range.end);
@@ -1424,7 +1450,7 @@ impl View {
                 ordinary.push(start..range.end);
             }
         }
-        Ok((ordinary, values))
+        (ordinary, marks)
     }
 
     fn control_at(&self, at: usize) -> Option<NodeId> {
@@ -1802,7 +1828,8 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
     let located = if units.is_empty() && regions.is_empty() {
         Vec::new()
     } else {
-        group(base, &store.state, &units, &store.places(base), &removed)?
+        let formats = removed_formats(base, store, &removed)?;
+        group(base, &formats, &units, &store.places(base), &removed)?
     };
     // A source run stays a node only where its own strand holds the text, so
     // that one strand can be rebuilt without reading the others.
@@ -3845,16 +3872,15 @@ impl Working {
                 if format.hidden.is_some() {
                     return Err(unsupported("cannot show or hide text"));
                 }
-                let units = self.positions.reading()?;
                 let view = self.built()?;
                 let paragraphs = view.document.paragraph_range(*from, *to)?;
                 let mut ranges = view.selected_ranges(from, to, &paragraphs, command.name())?;
-                let (ordinary, plain) = view.formatting_targets(&units, &mut ranges)?;
-                let (mut writes, mut values) = (Vec::new(), Vec::new());
-                for (key, wanted) in [
-                    (BOLD, format.bold),
-                    (ITALIC, format.italic),
-                    (UNDERLINE, format.underline),
+                let (ordinary, plain) = view.formatting_targets(&mut ranges);
+                let mut writes = Vec::new();
+                for (key, plain_key, wanted) in [
+                    (BOLD, PLAIN_BOLD, format.bold),
+                    (ITALIC, PLAIN_ITALIC, format.italic),
+                    (UNDERLINE, PLAIN_UNDERLINE, format.underline),
                 ] {
                     let Some(wanted) = wanted else { continue };
                     let changes = |run| {
@@ -3880,17 +3906,12 @@ impl Working {
                     // is later taken back.
                     if changes {
                         writes.extend(ordinary.iter().map(|r| (r.clone(), key, wanted)));
-                        values.extend(plain.iter().map(|&(_, id)| (id, key, wanted)));
+                        writes.extend(plain.iter().map(|&(_, at)| (at..at + 1, plain_key, wanted)));
                     }
                 }
                 for (range, key, wanted) in writes {
                     self.positions
                         .range(range.start, range.len(), (key, value(Some(wanted))))?;
-                }
-                for (id, key, wanted) in values {
-                    let on = value(Some(wanted)).expect("a stated format");
-                    let key = format!("{VALUE_FORMAT}{id}/{key}");
-                    (self.positions.state).set_fact(key, on.into(), false)?;
                 }
             }
         }

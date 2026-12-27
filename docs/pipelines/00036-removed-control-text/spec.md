@@ -4,14 +4,12 @@ ECMA-376 Part 1 §17.5.2.43 says a one-time control "shall be removed" when its 
 
 ### D1 — Paragraphs join where a removed control's edge was
 
-Overturns: 00006 D3, only that the opening edge or the paragraph mark carries a plain-text control's format.
-
-Overturns: 00033 D4, only where the format is read from and that a paragraph made by Enter gets a copy.
+Overturns: 00033 D4, only that a paragraph made by Enter gets a copy of the format.
 
 Paragraphs join when only the edges of removed controls stand between them. The edge of a control that is still shown keeps them apart, as before.
 
 - **The join records the removal too.** A join changes the control's contents, so the clause applies to it as well. Someone else can undo the typing that removed the control. The control would then return with no paragraph of its own. So it stays removed until the join is undone as well.
-- **The text keeps the control's format.** The bold, italic and underline given to a plain-text control's whole value are stored once, for the value itself. Before, they were on its opening edge or paragraph mark. A join can delete that mark, and a copy kept elsewhere would not follow a later undo of the format. Text that takes after the control's text reads the format from the one place, wherever the text is now. Nothing is written onto the text. So a format someone else gives a letter at the same moment holds, and so does one given to the whole value.
+- **The text keeps the control's format.** The bold, italic and underline given to a plain-text control's whole value are recorded once, on its opening edge or paragraph mark, as [00006 D3](../00006-text-content-controls/spec.md) says. A join can delete that mark. What was recorded on it stays in the shared text, and is read from there. So there is no copy that an undo of the format would miss. Text that takes after the control's text reads this format, wherever the text is now, and nothing is written onto the text. So a format someone else gives a letter at the same moment holds, and so does one given to the whole value.
 
 Word 16.115.3 for Mac was measured on 2026-12-27 through its scripting interface, after typing had removed the control:
 

@@ -3931,8 +3931,7 @@ fn author() -> docx_engine::Track {
     }
 }
 
-/// The form a fill took the place of is still stored beside its value. An
-/// edit across it passes over it.
+/// An edit across the value a fill left records what it does after a reopen.
 #[test]
 fn an_edit_passes_over_a_filled_one_time_form() {
     for block in [false, true] {
@@ -4665,4 +4664,55 @@ fn hidden_text_after_a_cleared_value_outlives_an_edit_across_it() {
     })
     .unwrap();
     assert_eq!(body_text(&agreed(&mut a, &mut b)), "Secretnd");
+}
+
+/// One command's format wins or loses over its whole selection, in the text of
+/// a plain-text control as in the text beside it.
+#[test]
+fn a_format_over_a_selection_holds_alike_in_and_beside_a_plain_control() {
+    let span = |replica: &mut Replica, on: bool| {
+        let doc = replica.view().unwrap();
+        let (from, to) = (text_node(doc, "Before"), text_node(doc, "Ada"));
+        let format = docx_engine::Format {
+            bold: Some(on),
+            ..Default::default()
+        };
+        let (from, to) = (at(from, 0), at(to, 3));
+        (replica.apply(&Command::FormatRange { from, to, format })).unwrap();
+    };
+    let one_time = one_time_between("<w:text/>");
+    let ordinary = one_time.replace("<w:temporary/>", "");
+    for body in [one_time, ordinary] {
+        let (_, mut a, mut b) = pair(&body);
+        format_all(&mut a, "Ada", bold());
+        agreed(&mut a, &mut b);
+        span(&mut b, true);
+        agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        assert_eq!(bold_text(&agreed(&mut a, &mut b)), "BeforeAda");
+
+        let (_, mut a, mut b) = pair(&body);
+        format_all(&mut a, "Ada", bold());
+        agreed(&mut a, &mut b);
+        let italic = docx_engine::Format {
+            italic: Some(true),
+            ..Default::default()
+        };
+        format_all(&mut a, "After", italic);
+        span(&mut a, true);
+        span(&mut b, false);
+        let bold = bold_text(&agreed(&mut a, &mut b));
+        assert!(["", "BeforeAda"].contains(&bold.as_str()), "{bold}");
+    }
+}
+
+#[test]
+fn formatting_a_plain_control_redraws_only_its_paragraph() {
+    let ordinary = INLINE.replace("<w:showingPlcHdr/>", "");
+    let mut a = Replica::seed(1, &with_body(&ordinary)).unwrap();
+    type_in(&mut a, "Name", "Ada");
+    a.take_redraw().unwrap();
+    format_all(&mut a, "Ada", bold());
+    let redraw = a.take_redraw().unwrap();
+    assert!(matches!(redraw, Redraw::Splices(_)), "{redraw:?}");
 }
