@@ -24,8 +24,6 @@ One case still differs from a reopened file. Two people can join the same two pa
 
 ### D2 — Filling a one-time check box, list or date writes text
 
-Proposed: awaiting operator approval.
-
 Overturns: 00006 D3, only that these fills are assignments, and only for a one-time control the fill removes.
 
 The fill removes the control and writes its value as ordinary text where the control was. In an ordinary control, a fill is still an assignment.
@@ -50,7 +48,5 @@ Word 16.115.3 for Mac was measured on 2026-12-27 with real mouse clicks on one-t
 Word also opened a file exported here after fills, joins and corrections, and showed the same text.
 
 ### D3 — The shared format becomes `docx-engine.yrs/22`
-
-Proposed: awaiting operator approval.
 
 A `/21` replica would read these edits differently. It would keep joined paragraphs apart, and it does not know the place where a value around a paragraph is written. Two versions in one session would then show different documents. So sessions saved by 0.4.0 are refused, as the intent allows. DOCX files are not affected.
