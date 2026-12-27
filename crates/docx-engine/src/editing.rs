@@ -1001,7 +1001,8 @@ fn group(
         }
         let around = places[strand].around;
         if matches!(&unit.content, Content::Item { kind, .. } if kind == SCOPE) {
-            if at > 0 {
+            // The first boundary ends nothing, unless it follows an empty region.
+            if at > 0 || strand > 0 {
                 located.push(Located {
                     inline_controls: std::mem::take(&mut inline_controls),
                     in_removed: std::mem::take(&mut in_removed),

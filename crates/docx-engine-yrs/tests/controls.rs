@@ -4988,3 +4988,24 @@ fn a_tracked_replacement_in_hidden_text_keeps_the_rest_from_a_deletion() {
     assert_eq!(body_text(&xml), "Xecretible", "{xml}");
     assert!(xml.contains(">S</w:delText>"), "{xml}");
 }
+
+/// Joins made at once can take every mark and letter before the first block.
+/// A paragraph stays there, as anywhere else.
+#[test]
+fn a_paragraph_stays_before_the_first_block_when_joins_empty_it() {
+    let form = one_time_form(DATE, true).replace("<w:temporary/>", "");
+    let (_, mut a, mut b) = pair(&form);
+    let start = paragraph_with(a.view().unwrap(), "Due ");
+    let end = Point::End { end: start };
+    a.apply(&Command::SplitParagraph { at: end }).unwrap();
+    agreed(&mut a, &mut b);
+    replace_between(&mut a, ("Due ", 0), ("Due ", 4), "", None).unwrap();
+    for replica in [&mut a, &mut b] {
+        replica
+            .apply(&Command::MergeParagraphs { paragraph: start })
+            .unwrap();
+    }
+    let xml = agreed(&mut a, &mut b);
+    let before = &xml[..xml.find("<w:sdt>").unwrap()];
+    assert_eq!(before.matches("<w:p>").count(), 1, "{xml}");
+}
