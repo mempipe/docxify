@@ -37,7 +37,17 @@ That the value is ordinary text follows from the clause. These two rules do not:
 
 The alternative was to keep the assignment and let edits reach inside it. That needs a second way to store text, with its own typing, formatting, comments and undo.
 
-Word typed and deleted in the value of a date control like in any other text. Its scripting interface does not click, so choosing from a control's own menu was not measured. It opened a file exported after fills, joins and corrections, and showed the same text.
+Word 16.115.3 for Mac was measured on 2026-12-27 with real mouse clicks on one-time controls, in a line and around a paragraph:
+
+| Edit in Word | Result | Here |
+| --- | --- | --- |
+| Choose an entry from a drop-down list's menu | The control is removed, and the entry stays as ordinary text | Same |
+| Pick a day in a date's calendar | The control is removed, and the date stays as ordinary text | Same |
+| Click a check box | The control is removed, and the ticked box stays as ordinary text | Same |
+| Type and Backspace in the chosen entry, then undo each step | Edited like any text. The last undo brings the control back with its prompt | Same |
+| Backspace at the start of a date picked around a paragraph | Joined to the paragraph before. Undo splits them | Same |
+
+Word also opened a file exported here after fills, joins and corrections, and showed the same text.
 
 ### D3 — The shared format becomes `docx-engine.yrs/22`
 
