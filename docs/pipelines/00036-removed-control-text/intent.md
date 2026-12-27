@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Text a one-time control leaves cannot be edited like the text around it
