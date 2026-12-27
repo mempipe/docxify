@@ -3798,8 +3798,8 @@ fn typing_before_a_value_that_starts_a_line_takes_after_it() {
     let (at, text) = (Point::Start { start }, "+".into());
     a.apply(&Command::InsertText { at, text }).unwrap();
     let xml = agreed(&mut a, &mut b);
-    let typed = r#"<w:rPr><w:i/></w:rPr><w:t xml:space="preserve">+</w:t>"#;
-    assert!(xml.contains(typed), "{xml}");
+    let value = r#"<w:rPr><w:i/></w:rPr><w:t xml:space="preserve">+2026-12-27</w:t>"#;
+    assert!(xml.contains(value), "{xml}");
 }
 
 /// Fills made at once both stay, as typing in one text control does. The
@@ -4458,32 +4458,47 @@ fn a_repeated_tracked_deletion_records_no_join() {
 /// next, which keeps its own properties, as in any text.
 #[test]
 fn joining_an_emptied_paragraph_keeps_the_next_ones_properties() {
-    let prompt = one_time_between("<w:showingPlcHdr/>");
-    let alone = one_time_form(DATE, false)
-        .replace(r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#, "")
-        .replace(r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#, "")
-        .replacen("<w:p>", r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#, 1);
+    let centered = |control: &str| {
+        control
+            .replace(r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#, "")
+            .replace(r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#, "")
+            .replacen("<w:p>", r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#, 1)
+    };
+    let form = centered(&one_time_form(DATE, false));
+    let typed = form.replace(DATE, "<w:text/>");
     let around = one_time_between("");
     let (before, rest) = around.split_at(around.find("<w:sdt>").unwrap());
     let after = &rest[rest.find("</w:sdt>").unwrap() + 8..];
-    for (body, form) in [(prompt, false), (format!("{before}{alone}{after}"), true)] {
+    let prompt = one_time_between("<w:showingPlcHdr/>");
+    for body in [
+        prompt,
+        format!("{before}{form}{after}"),
+        format!("{form}{after}"),
+        format!("{before}{typed}{after}"),
+        format!("{typed}{after}"),
+    ] {
         let (bytes, mut a, mut b) = pair(&body);
-        let shown = match form {
-            true => {
-                fill(&mut a, "Form", date("2026-12-27"));
-                "2026-12-27"
-            }
-            false => {
-                type_in(&mut a, "Between", "x");
-                "x"
-            }
+        let shown = if body.contains(DATE) {
+            fill(&mut a, "Form", date("2026-12-27"));
+            "2026-12-27"
+        } else if body.contains("Pick") {
+            replace_between(&mut a, ("Pick", 4), ("Pick", 4), "x", None).unwrap();
+            "Pickx"
+        } else {
+            type_in(&mut a, "Between", "x");
+            "x"
         };
-        let end = shown.len();
-        replace_between(&mut a, (shown, 0), (shown, end), "", None).unwrap();
-        let paragraph = paragraph_after(a.view().unwrap(), "Before");
+        replace_between(&mut a, (shown, 0), (shown, shown.len()), "", None).unwrap();
+        let doc = a.view().unwrap();
+        let next = paragraph_with(doc, "After");
+        let siblings = &(doc.node(doc.node(next).unwrap().parent.unwrap()).unwrap()).children;
+        let paragraph = siblings[siblings.iter().position(|&id| id == next).unwrap() - 1];
         a.apply(&Command::MergeParagraphs { paragraph }).unwrap();
-        let read = aligned_paragraphs(&agreed(&mut a, &mut b));
-        assert_eq!(read[1], ("After".to_string(), "right".to_string()));
+        let xml = agreed(&mut a, &mut b);
+        let read = aligned_paragraphs(&xml);
+        assert_eq!(read.last().unwrap(), &("After".into(), "right".into()));
+        let paragraphs = body.matches("</w:p>").count();
+        assert_eq!(xml.matches("</w:p>").count(), paragraphs - 1, "{xml}");
         while a.undo().unwrap() {
             agreed(&mut a, &mut b);
         }
@@ -4491,23 +4506,21 @@ fn joining_an_emptied_paragraph_keeps_the_next_ones_properties() {
     }
 }
 
-/// The first paragraph has none before it to hold what a form left.
+/// Text typed before a removed control that starts a line takes after its text.
 #[test]
-fn joining_an_emptied_first_paragraph_leaves_one_paragraph() {
-    let alone = one_time_form(DATE, false)
-        .replace(r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#, "")
-        .replace(r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#, "");
-    let (bytes, mut a, mut b) = pair(&format!("{alone}<w:p><w:r><w:t>After</w:t></w:r></w:p>"));
-    fill(&mut a, "Form", date("2026-12-27"));
-    let node = text_node(a.view().unwrap(), "2026-12-27");
-    let paragraph = paragraph_around(a.view().unwrap(), node);
-    replace_between(&mut a, ("2026-12-27", 0), ("2026-12-27", 10), "", None).unwrap();
-    a.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+fn typing_before_text_a_control_left_takes_after_it() {
+    let due = r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#;
+    let body = (one_time_form("<w:text/>", false).replace(due, ""))
+        .replace("<w:showingPlcHdr/>", "")
+        .replace("Pick", "Ada");
+    let (_, mut a, mut b) = pair(&body);
+    replace_between(&mut a, ("Ada", 3), ("Ada", 3), "x", None).unwrap();
+    let start = paragraph_with(a.view().unwrap(), " end");
+    let (at, text) = (Point::Start { start }, "+".into());
+    a.apply(&Command::InsertText { at, text }).unwrap();
     let xml = agreed(&mut a, &mut b);
-    assert_eq!(xml.matches("</w:p>").count(), 1, "{xml}");
-    while a.undo().unwrap() {}
-    agreed(&mut a, &mut b);
-    assert_eq!(a.export().unwrap(), bytes);
+    let value = r#"<w:rPr><w:i/></w:rPr><w:t xml:space="preserve">+</w:t>"#;
+    assert!(xml.contains(value), "{xml}");
 }
 
 /// Text and breaks take after what is shown beside them, and not after a form
@@ -4571,6 +4584,24 @@ fn a_tracked_replacement_out_of_a_removed_inline_control_keeps_its_format() {
     assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Ad+");
 }
 
+/// An edit that ends where a filled form's value starts leaves the form to
+/// whoever undoes the fill, and removes nothing around it.
+#[test]
+fn an_edit_up_to_a_filled_value_leaves_the_form_behind_it() {
+    let (_, mut a, mut b) = pair(&one_time_form(DATE, false));
+    fill(&mut a, "Form", date("2026-12-27"));
+    agreed(&mut a, &mut b);
+    replace_between(&mut b, ("Due ", 4), ("2026-12-27", 0), "", None).unwrap();
+    assert_eq!(b.history(), (0, 0));
+    replace_between(&mut b, ("Due ", 0), ("2026-12-27", 0), "", None).unwrap();
+    replace_between(&mut b, ("2026-12-27", 2), ("2026-12-27", 2), "x", None).unwrap();
+    agreed(&mut a, &mut b);
+    a.undo().unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(xml.contains("<w:sdt>") && xml.contains("Pick"), "{xml}");
+    assert!(body_text(&xml).contains('x'), "{xml}");
+}
+
 /// A control's format can be undone after paragraphs join across its edges.
 #[test]
 fn undoing_a_format_reaches_the_controls_text_through_later_joins() {
@@ -4607,4 +4638,31 @@ fn a_format_given_to_the_whole_value_during_a_join_holds() {
     replace_between(&mut a, ("Before", 6), ("Adax", 0), "", None).unwrap();
     format_all(&mut b, "Ada", bold());
     assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Adax");
+}
+
+/// Hidden text after a filled value is kept by an edit that starts before it.
+#[test]
+fn hidden_text_after_a_cleared_value_outlives_an_edit_across_it() {
+    let due = r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#;
+    let hidden = r#"</w:sdt><w:r><w:rPr><w:vanish/></w:rPr><w:t>Secret</w:t></w:r>"#;
+    let body = one_time_form(DATE, false)
+        .replace(due, "")
+        .replace("</w:sdt>", hidden);
+    let (_, mut a, mut b) = pair(&body);
+    fill(&mut a, "Form", date("2026-12-27"));
+    replace_between(&mut a, ("2026-12-27", 0), ("2026-12-27", 10), "", None).unwrap();
+    let doc = a.view().unwrap();
+    let from = Point::Start {
+        start: paragraph_with(doc, " end"),
+    };
+    let to = at(text_node(doc, " end"), 2);
+    let (text, track) = (String::new(), None);
+    a.apply(&Command::ReplaceRange {
+        from,
+        to,
+        text,
+        track,
+    })
+    .unwrap();
+    assert_eq!(body_text(&agreed(&mut a, &mut b)), "Secretnd");
 }

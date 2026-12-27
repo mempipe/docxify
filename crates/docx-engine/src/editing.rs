@@ -1068,6 +1068,11 @@ fn group(
             } else if let Some(format) = kept_format(&inline) {
                 inline.plain_default(*format);
             }
+            // What a removed control left needs no paragraph of its own.
+            if current.is_none() && matches!(inline, Inline::HiddenBoundary { .. }) {
+                first = at + 1;
+                continue;
+            }
             current.get_or_insert_with(lost).text.push(inline);
         }
     }
@@ -2309,7 +2314,7 @@ impl Working {
         let placeholder = view.document.n(control).kind.showing_placeholder();
         let basis = Some(view.document.control_run_source(control, placeholder));
         // After the form's own unit, so a comment that holds one holds both.
-        let inline = view.places.items.get(&control).map(|&(at, len)| at + len);
+        let inline = view.places.items.get(&control).copied();
         self.remove_control(control)?;
         let mut at = match (inline, form_paragraph(&self.base, control)) {
             (None, Some(name)) => {
@@ -2317,7 +2322,8 @@ impl Working {
                 self.built()?;
                 self.positions.position(&name.to_string(), 1)?
             }
-            (at, _) => at.ok_or_else(|| unbuilt("the control has no place in the text"))?,
+            (Some((at, len)), _) => at + len,
+            _ => return Err(unbuilt("the control has no place in the text")),
         };
         let basis_name = basis.map(|id| id.to_string());
         for (i, line) in value.text().split('\n').enumerate() {
@@ -2344,6 +2350,10 @@ impl Working {
                 )?;
                 at += line.chars().count();
             }
+        }
+        // Left in the text, it would draw nothing but still be in the way of edits.
+        if let Some((at, len)) = inline {
+            self.positions.delete(at, len)?;
         }
         Ok(())
     }
@@ -3583,10 +3593,7 @@ impl Working {
                     .map(|unit| is_gone(&self.base, &view.document, unit))
                     .find(|gone| !matches!(gone, Ok(true)))
                     .transpose()?;
-                // What a removed control left goes to the paragraph before.
-                let holds_rest =
-                    len == 0 || (first > 0 && mark_before(&units, first - 1).is_some());
-                let remove_first = first > 0 && shown.is_none() && holds_rest && !holds_placeholder;
+                let remove_first = first > 0 && shown.is_none() && !holds_placeholder;
                 if !remove_first {
                     if let Some((&next, _)) = places
                         .paragraphs
