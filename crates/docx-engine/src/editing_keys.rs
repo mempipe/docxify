@@ -32,10 +32,6 @@ pub(crate) const CONTROL_END: &str = "sdt-end";
 pub(crate) const CONTROL_OWNER: &str = "sdt";
 pub(crate) const CONTROL_PAIR_PREFIX: &str = "sdt/";
 pub(super) const REMOVED_CONTROL: &str = "sdt-removed/";
-/// What removed a control: an edit of its contents, or one that joined
-/// paragraphs across its edge.
-pub(super) const EDITED: &[u8] = &[1];
-pub(super) const JOINED: &[u8] = &[2];
 pub(super) const CONTROL: &str = "control/";
 pub(super) const FIELD: &str = "field/";
 pub(super) const UPDATE_FIELDS: &str = "settings/updateFields";

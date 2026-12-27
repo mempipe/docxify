@@ -4319,7 +4319,8 @@ fn paragraphs_join_across_a_removed_table_that_was_in_a_one_time_control() {
         a.apply(&Command::RemoveNode { node }).unwrap();
         agreed(&mut a, &mut b);
         replace_between(&mut a, from, to, "", None).unwrap();
-        assert!(body_text(&agreed(&mut a, &mut b)).contains(want));
+        let joined = aligned_paragraphs(&agreed(&mut a, &mut b));
+        assert!(joined.iter().any(|(text, _)| text == want), "{joined:?}");
         while a.undo().unwrap() {
             agreed(&mut a, &mut b);
         }
@@ -4344,4 +4345,228 @@ fn a_client_numbered_zero_splits_a_filled_form() {
     let xml = agreed(&mut a, &mut b);
     assert!(!xml.contains("<w:sdt>"), "{xml}");
     assert_eq!(xml.matches("</w:p>").count(), 4, "{xml}");
+}
+
+/// A bold plain-text value `Adax` that a one-time control left.
+fn bold_adax() -> (Vec<u8>, Replica, Replica) {
+    let (bytes, mut a, mut b) = pair(&one_time_between("<w:text/>"));
+    format_all(&mut a, "Ada", bold());
+    type_in(&mut a, "Between", "x");
+    agreed(&mut a, &mut b);
+    (bytes, a, b)
+}
+
+/// The control's text keeps the control's format whatever is done to the
+/// joins at its edges.
+#[test]
+fn the_format_of_a_removed_controls_text_outlives_each_join() {
+    let edges = [(("Before", 6), ("Adax", 0)), (("Adax", 4), ("After", 0))];
+    for [first, second] in [edges, [edges[1], edges[0]]] {
+        let (_, mut a, mut b) = bold_adax();
+        replace_between(&mut a, first.0, first.1, "", None).unwrap();
+        agreed(&mut a, &mut b);
+        replace_between(&mut b, second.0, second.1, "", None).unwrap();
+        assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Adax");
+        a.undo().unwrap();
+        assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Adax", "{first:?}");
+        a.redo().unwrap();
+        assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Adax", "{first:?}");
+    }
+    // Text that was deleted when the paragraphs joined.
+    let (_, mut a, mut b) = bold_adax();
+    replace_between(&mut a, ("Adax", 3), ("Adax", 4), "", None).unwrap();
+    agreed(&mut a, &mut b);
+    replace_between(&mut b, ("Before", 6), ("Ada", 0), "", None).unwrap();
+    agreed(&mut a, &mut b);
+    a.undo().unwrap();
+    assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Adax");
+}
+
+/// What someone else does to the control's text while paragraphs join across
+/// its edge holds.
+#[test]
+fn a_join_leaves_what_others_do_to_the_controls_text_at_that_moment() {
+    let plain = docx_engine::Format {
+        bold: Some(false),
+        ..Default::default()
+    };
+    for swap in [false, true] {
+        let (_, mut a, mut b) = bold_adax();
+        let (joins, other) = match swap {
+            false => (&mut a, &mut b),
+            true => (&mut b, &mut a),
+        };
+        replace_between(joins, ("Before", 6), ("Adax", 0), "", None).unwrap();
+        let node = text_node(other.view().unwrap(), "Adax");
+        other
+            .apply(&Command::FormatRange {
+                from: at(node, 1),
+                to: at(node, 2),
+                format: plain,
+            })
+            .unwrap();
+        assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Aax", "{swap}");
+        for offset in [1, 4] {
+            let (_, mut a, mut b) = bold_adax();
+            let (joins, other) = match swap {
+                false => (&mut a, &mut b),
+                true => (&mut b, &mut a),
+            };
+            replace_between(joins, ("Before", 6), ("Adax", 0), "", None).unwrap();
+            let here = ("Adax", offset);
+            replace_between(other, here, here, "+", None).unwrap();
+            let bold = bold_text(&agreed(&mut a, &mut b));
+            assert_eq!(bold.len(), 5, "{swap}, {offset}: {bold}");
+        }
+    }
+}
+
+/// Deleting a paragraph break that is already deleted changes nothing, so it
+/// joins nothing either.
+#[test]
+fn a_repeated_tracked_deletion_records_no_join() {
+    for form in [false, true] {
+        let body = match form {
+            true => one_time_form(DATE, true),
+            false => one_time_between("").replace("Before", "Due "),
+        };
+        let (bytes, mut a, mut b) = pair(&body);
+        let shown = match form {
+            true => {
+                fill(&mut a, "Form", date("2026-12-27"));
+                "2026-12-27"
+            }
+            false => {
+                type_in(&mut a, "Between", "x");
+                "Adax"
+            }
+        };
+        let edge = (("Due ", 4), (shown, 0));
+        replace_between(&mut a, edge.0, edge.1, "", Some(author())).unwrap();
+        agreed(&mut a, &mut b);
+        replace_between(&mut b, edge.0, edge.1, "", Some(author())).unwrap();
+        assert_eq!(b.history(), (0, 0));
+        agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert_eq!(a.export().unwrap(), bytes);
+    }
+}
+
+/// An empty paragraph a removed control leaves goes when it is joined to the
+/// next, which keeps its own properties, as in any text.
+#[test]
+fn joining_an_emptied_paragraph_keeps_the_next_ones_properties() {
+    let prompt = one_time_between("<w:showingPlcHdr/>");
+    let alone = one_time_form(DATE, false)
+        .replace(r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#, "")
+        .replace(r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#, "")
+        .replacen("<w:p>", r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>"#, 1);
+    let around = one_time_between("");
+    let (before, rest) = around.split_at(around.find("<w:sdt>").unwrap());
+    let after = &rest[rest.find("</w:sdt>").unwrap() + 8..];
+    for (body, form) in [(prompt, false), (format!("{before}{alone}{after}"), true)] {
+        let (bytes, mut a, mut b) = pair(&body);
+        let shown = match form {
+            true => {
+                fill(&mut a, "Form", date("2026-12-27"));
+                "2026-12-27"
+            }
+            false => {
+                type_in(&mut a, "Between", "x");
+                "x"
+            }
+        };
+        let end = shown.len();
+        replace_between(&mut a, (shown, 0), (shown, end), "", None).unwrap();
+        let paragraph = paragraph_after(a.view().unwrap(), "Before");
+        a.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+        let read = aligned_paragraphs(&agreed(&mut a, &mut b));
+        assert_eq!(read[1], ("After".to_string(), "right".to_string()));
+        while a.undo().unwrap() {
+            agreed(&mut a, &mut b);
+        }
+        assert_eq!(a.export().unwrap(), bytes);
+    }
+}
+
+/// The first paragraph has none before it to hold what a form left.
+#[test]
+fn joining_an_emptied_first_paragraph_leaves_one_paragraph() {
+    let alone = one_time_form(DATE, false)
+        .replace(r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#, "")
+        .replace(r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#, "");
+    let (bytes, mut a, mut b) = pair(&format!("{alone}<w:p><w:r><w:t>After</w:t></w:r></w:p>"));
+    fill(&mut a, "Form", date("2026-12-27"));
+    let node = text_node(a.view().unwrap(), "2026-12-27");
+    let paragraph = paragraph_around(a.view().unwrap(), node);
+    replace_between(&mut a, ("2026-12-27", 0), ("2026-12-27", 10), "", None).unwrap();
+    a.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert_eq!(xml.matches("</w:p>").count(), 1, "{xml}");
+    while a.undo().unwrap() {}
+    agreed(&mut a, &mut b);
+    assert_eq!(a.export().unwrap(), bytes);
+}
+
+/// Text and breaks take after what is shown beside them, and not after a form
+/// that was filled there.
+#[test]
+fn what_goes_in_beside_a_filled_form_takes_after_what_is_shown() {
+    let bold_due = r#"<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Due "#;
+    let body = one_time_form(DATE, false)
+        .replace(r#"<w:r><w:t xml:space="preserve">Due "#, bold_due)
+        .replace(r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#, "");
+    let (_, mut a, mut b) = pair(&body);
+    fill(&mut a, "Form", date("2026-12-27"));
+    replace_between(&mut a, ("2026-12-27", 0), ("2026-12-27", 10), "", None).unwrap();
+    let end = paragraph_with(a.view().unwrap(), "Due ");
+    let (at, text) = (Point::End { end }, "+".into());
+    a.apply(&Command::InsertText { at, text }).unwrap();
+    assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Due +");
+
+    let due = r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#;
+    let (_, mut a, mut b) = pair(&one_time_form(DATE, false).replace(due, ""));
+    fill(&mut a, "Form", date("2026-12-27"));
+    let start = paragraph_with(a.view().unwrap(), " end");
+    let (at, to) = (Point::Start { start }, None);
+    a.apply(&Command::InsertBreak { at, to }).unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(xml.contains("<w:rPr><w:i/></w:rPr><w:br/>"), "{xml}");
+}
+
+/// A paragraph's text keeps its format with one record, however long it is.
+#[test]
+fn a_join_does_not_write_the_format_on_each_letter() {
+    let added = |format: bool| {
+        let body = one_time_between("<w:text/>").replace("Ada", &"A".repeat(400));
+        let mut a = Replica::seed(1, &with_body(&body)).unwrap();
+        if format {
+            format_all(&mut a, &"A".repeat(400), bold());
+        }
+        type_in(&mut a, "Between", "x");
+        let before = a.save().len();
+        let paragraph = paragraph_with(a.view().unwrap(), "Before");
+        a.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+        a.save().len() - before
+    };
+    assert!(added(true) < added(false) + 50);
+}
+
+/// Text put in past the end of a removed control in a line takes after the
+/// control's text that it replaces.
+#[test]
+fn a_tracked_replacement_out_of_a_removed_inline_control_keeps_its_format() {
+    let run = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");
+    let body = format!(
+        r#"<w:p><w:sdt><w:sdtPr><w:alias w:val="Plain"/><w:temporary/><w:text/></w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>{}</w:p>"#,
+        run("Ada"),
+        run("Tail")
+    );
+    let (_, mut a, mut b) = pair(&body);
+    format_all(&mut a, "Ada", bold());
+    type_in(&mut a, "Plain", "x");
+    replace_between(&mut a, ("Adax", 2), ("Tail", 2), "+", Some(author())).unwrap();
+    assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Ad+");
 }
