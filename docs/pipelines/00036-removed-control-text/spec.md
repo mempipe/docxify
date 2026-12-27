@@ -44,7 +44,7 @@ Word 16.115.3 for Mac was measured on 2026-12-27 with real mouse clicks on one-t
 | Choose an entry from a drop-down list's menu | The control is removed, and the entry stays as ordinary text | Same |
 | Pick a day in a date's calendar | The control is removed, and the date stays as ordinary text | Same |
 | Click a check box | The control is removed, and the ticked box stays as ordinary text | Same |
-| Type and Backspace in the chosen entry, then undo each step | Edited like any text. The last undo brings the control back with its prompt | Same |
+| Type and Backspace in the chosen entry, then undo each step | Edited like any text. The last undo brings the control back with its earlier text | Same |
 | Backspace at the start of a date picked around a paragraph | Joined to the paragraph before. Undo splits them | Same |
 
 Word also opened a file exported here after fills, joins and corrections, and showed the same text.
