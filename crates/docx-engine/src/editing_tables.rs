@@ -121,7 +121,9 @@ pub(super) struct Shape {
     /// before anything typed in the cell is written into it.
     pub cell_paragraphs: HashMap<NodeId, crate::ir::Node>,
     pub ignored: Vec<Resolution>,
-    suppressed: HashSet<String>,
+    /// The strands with nothing between them and the one before, each with
+    /// the removed controls whose edges are there.
+    joined: HashMap<String, Vec<NodeId>>,
     hidden: HashSet<String>,
 }
 fn rows(doc: &Document, t: NodeId) -> Vec<NodeId> {
@@ -147,6 +149,45 @@ pub(super) fn attached(doc: &Document, mut id: NodeId) -> bool {
         id = p;
     }
 }
+/// The removed controls whose edges are between a region's first paragraph
+/// and an editable one just before it. None if anything else is between them.
+fn edges_before(
+    base: &Document,
+    doc: &Document,
+    first: NodeId,
+    removed: &BTreeSet<NodeId>,
+) -> Option<Vec<NodeId>> {
+    let mut crossed = Vec::new();
+    let mut id = first;
+    // A removed form gives its place to its strand, whatever it held.
+    if let Some(form) = doc.node(first)?.parent.filter(|&id| is_form(base, id)) {
+        crossed.push(form);
+        id = form;
+    }
+    let mut before = loop {
+        let parent = doc.node(id)?.parent?;
+        let siblings = &doc.n(parent).children;
+        let at = siblings.iter().position(|&sibling| sibling == id)?;
+        if let Some(before) = at.checked_sub(1) {
+            break siblings[before];
+        }
+        if !removed.contains(&parent) {
+            return None;
+        }
+        crossed.push(parent);
+        id = parent;
+    };
+    while removed.contains(&before) {
+        crossed.push(before);
+        if is_form(base, before) {
+            return Some(crossed);
+        }
+        before = *doc.n(before).children.last()?;
+    }
+    let node = doc.n(before);
+    let editable = matches!(node.kind, NodeKind::Paragraph(_)) && node.support == Support::Editable;
+    editable.then_some(crossed)
+}
 impl Shape {
     fn seeded(base: &Document) -> Self {
         let mut origins = HashMap::new();
@@ -166,6 +207,10 @@ impl Shape {
             origins,
             ..Self::default()
         }
+    }
+    /// The removed controls whose edges are where a strand starts.
+    pub fn crossed(&self, key: &str) -> impl Iterator<Item = NodeId> + '_ {
+        self.joined.get(key).into_iter().flatten().copied()
     }
     fn row(&self, id: NodeId) -> String {
         self.rows
@@ -289,36 +334,50 @@ impl Shape {
                 }
             }
         }
-        for strand in store.strands() {
-            if strand.prefix.is_none() {
-                continue;
-            }
-            let Ok(p) = strand.key.parse::<NodeId>() else {
-                continue;
-            };
-            if !attached(&doc, p) {
-                continue;
-            }
-            let Some(parent) = doc.node(p).and_then(|n| n.parent) else {
-                continue;
-            };
-            let children = &doc.node(parent).unwrap().children;
-            if let Some(previous) = children
-                .iter()
-                .position(|id| *id == p)
-                .and_then(|i| i.checked_sub(1))
-                .map(|i| children[i])
-            {
-                let n = doc.node(previous).unwrap();
-                if matches!(n.kind, NodeKind::Paragraph(_)) && n.support == Support::Editable {
-                    shape.suppressed.insert(strand.key.clone());
-                }
-            }
-        }
         shape.ignored.sort();
         shape.ignored.dedup();
         shape.document = Some(doc);
         Ok(shape)
+    }
+
+    /// Works out which controls are not shown, and joins each region to the
+    /// one before where a removed table or control leaves two paragraphs with
+    /// nothing between them.
+    pub fn settle(
+        &mut self,
+        base: &Document,
+        store: &State,
+    ) -> Result<BTreeSet<NodeId>, SessionError> {
+        let shown = |shape: &Self, s: &&Strand| !crate::state::Layout::hides(shape, &s.key);
+        let strands = || store.strands().iter();
+        let removed = removed_controls(
+            base,
+            strands().filter(|s| shown(self, s)),
+            removal_facts(store)?,
+        )?;
+        for strand in strands() {
+            let around = control_around(base, &strand.key).filter(|id| !removed.contains(id));
+            if around.is_some_and(|id| is_form(base, id)) {
+                self.hidden.insert(strand.key.clone());
+            }
+        }
+        if self.document.is_none() && removed.is_empty() {
+            return Ok(removed);
+        }
+        let doc = self.document.as_ref().unwrap_or(base);
+        for strand in strands() {
+            if strand.prefix.is_none() || !shown(self, &strand) {
+                continue;
+            }
+            let Ok(first) = strand.key.parse::<NodeId>() else {
+                continue;
+            };
+            let crossed = edges_before(base, doc, first, &removed);
+            if let Some(crossed) = crossed {
+                self.joined.insert(strand.key.clone(), crossed);
+            }
+        }
+        Ok(removed)
     }
     pub fn write(
         &self,
@@ -520,7 +579,7 @@ impl crate::state::Layout for Shape {
         self.hidden.contains(key) || (key.starts_with(CELL) && !self.cells.contains_key(key))
     }
     fn joins(&self, key: &str) -> bool {
-        self.suppressed.contains(key)
+        self.joined.contains_key(key)
     }
 }
 

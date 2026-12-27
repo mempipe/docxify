@@ -1,6 +1,8 @@
 //! Names encoded in the shared editing format.
 /// An item that starts a paragraph.
 pub const MARK: &str = "p";
+/// The client that identifies the marks a seed makes. No replica is it.
+pub(super) const SEEDED: u64 = 0;
 /// What text came with: a run of the file, or a paragraph of the file for
 /// text typed where there was none.
 pub const BASIS: &str = "basis";
@@ -22,7 +24,7 @@ pub(super) const LINK: &str = "link";
 pub(super) const UNLINKED: &str = "";
 
 /// Shared editing state understood by the reader and writer.
-pub const FORMAT: &str = "docx-engine.yrs/21";
+pub const FORMAT: &str = "docx-engine.yrs/22";
 pub(super) const MEDIA: &str = "media/";
 pub(crate) const CONTROL_START: &str = "sdt-start";
 pub(crate) const CONTROL_END: &str = "sdt-end";

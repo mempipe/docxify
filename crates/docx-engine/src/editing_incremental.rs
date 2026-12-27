@@ -26,10 +26,10 @@ pub(super) fn update(
         if old.key != new.key || old.order != new.order || old.prefix != new.prefix {
             return Ok(None);
         }
-        if store.visible(new)
-            && !Arc::ptr_eq(&old.flow, &new.flow)
+        // Text that reaches a hidden strand can show it.
+        if !Arc::ptr_eq(&old.flow, &new.flow)
             && old.flow.slots() != new.flow.slots()
-            && changed.replace((index, at)).is_some()
+            && (!store.visible(new) || changed.replace((index, at)).is_some())
         {
             return Ok(None);
         }
@@ -93,16 +93,17 @@ fn restructure(
             return Ok(false);
         }
         let owner = strand.key.parse().ok().filter(|id| is_paragraph(*id));
-        // Whether a one-time plain-text control still holds its content is
-        // for the full build to decide.
-        let plain = owner.and_then(|p| base.ancestor(p, |k| k.plain_text_multiline().is_some()));
-        if plain.is_some_and(|c| is_one_time(base, c) && !control_removed(&view.state, c)) {
+        // Whether a one-time plain-text control still holds its content, or a
+        // form is shown again, is for the full build to decide.
+        let around = owner.and_then(|p| match base.n(p).support {
+            Support::Editable => base.ancestor(p, |k| k.plain_text_multiline().is_some()),
+            _ => base.n(p).parent,
+        });
+        if around.is_some_and(|c| is_one_time(base, c) && !control_removed(&view.state, c)) {
             return Ok(false);
         }
         if let Some(owner) = owner {
-            let mut runs = Vec::new();
-            collect(base, owner, owner, &mut runs);
-            seeded.insert(owner, runs);
+            seeded.insert(owner, runs_of(base, owner));
         } else if shape.cells.contains_key(&strand.key) {
             cells.insert(strand.key.as_str());
         } else {
@@ -114,15 +115,14 @@ fn restructure(
     let reading = |strands: &[Strand]| Reading::from_strands(strands.iter().map(|s| (s, None)));
     let (old_units, new_units) = (reading(old)?, reading(new)?);
     let end = start + old_units.len();
-    // The strands are all of one region.
-    let around = control_around(base, &new[0].key);
+    let places = |strands: &[Strand]| places_of(base, strands.iter().map(|s| (s, false)));
     // Both states hold the same facts.
     let facts = removal_facts(&view.state)?;
-    let removed_before = removed_controls(base, &old_units, around, facts.clone())?;
-    let removed = removed_controls(base, &new_units, around, facts)?;
+    let removed_before = removed_controls(base, old.iter(), facts.clone())?;
+    let removed = removed_controls(base, new.iter(), facts)?;
     let (before, after) = (
-        group(base, &old_units, around, &removed_before)?,
-        group(base, &new_units, around, &removed)?,
+        group(base, &old_units, &places(old), &removed_before)?,
+        group(base, &new_units, &places(new), &removed)?,
     );
     let within = |id| {
         seeded.contains_key(&id)

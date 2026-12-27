@@ -189,6 +189,11 @@ impl<'a> InlineWriter<'a> {
             None => inline
                 .basis()
                 .and_then(|id| self.base.node(id)?.parent)
+                // A form's value is where the form was.
+                .and_then(|id| match is_form(self.base, id) {
+                    true => self.base.n(id).parent,
+                    false => Some(id),
+                })
                 .filter(|id| {
                     matches!(
                         self.base.node(*id).map(|n| &n.kind),

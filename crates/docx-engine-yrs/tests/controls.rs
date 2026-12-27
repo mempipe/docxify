@@ -2553,7 +2553,7 @@ fn format_all(replica: &mut Replica, text: &str, format: docx_engine::Format) {
     replica
         .apply(&Command::FormatRange {
             from: at(node, 0),
-            to: at(node, text.len()),
+            to: at(node, text.chars().count()),
             format,
         })
         .unwrap();
@@ -3564,4 +3564,536 @@ fn styling_a_paragraph_that_lost_its_mark_keeps_the_control_around_it() {
             "{xml}"
         );
     }
+}
+
+/// Paragraphs `Before`, `Ada` and `After`, each with its own alignment, the
+/// second in a one-time control with `props`.
+fn one_time_between(props: &str) -> String {
+    let aligned = |text: &str, to: &str| {
+        format!(r#"<w:p><w:pPr><w:jc w:val="{to}"/></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#)
+    };
+    format!(
+        r#"{}<w:sdt><w:sdtPr><w:alias w:val="Between"/><w:id w:val="9"/><w:temporary/>{props}</w:sdtPr><w:sdtContent>{}</w:sdtContent></w:sdt>{}<w:p/>"#,
+        aligned("Before", "left"),
+        aligned("Ada", "center"),
+        aligned("After", "right"),
+    )
+}
+
+/// Replaces from `from`'s offset to `to`'s, each named by its text.
+fn replace_between(
+    replica: &mut Replica,
+    (from, a): (&str, usize),
+    (to, b): (&str, usize),
+    text: &str,
+    track: Option<docx_engine::Track>,
+) -> Result<(), docx_engine_yrs::CollabError> {
+    let doc = replica.view().unwrap();
+    let (from, to) = (at(text_node(doc, from), a), at(text_node(doc, to), b));
+    replica.apply(&Command::ReplaceRange {
+        from,
+        to,
+        text: text.into(),
+        track,
+    })
+}
+
+/// What the paragraphs of the body read, with the alignment each states.
+fn aligned_paragraphs(xml: &str) -> Vec<(String, String)> {
+    xml.split("<w:p>")
+        .skip(1)
+        .map(|p| {
+            let text = runs(p).into_iter().map(|(text, _)| text).collect();
+            let to = p.split(r#"<w:jc w:val=""#).nth(1).unwrap_or_default();
+            (text, to.split('"').next().unwrap().to_string())
+        })
+        .filter(|(text, _): &(String, String)| !text.is_empty())
+        .collect()
+}
+
+/// The clause removes the control, so nothing stands between its paragraphs
+/// and those around it (ECMA-376 Part 1, §17.5.2.43). The first paragraph's
+/// properties stay, as in Word.
+#[test]
+fn a_removed_one_time_controls_paragraphs_join_those_around_it() {
+    let read = |xml: &str| -> Vec<String> {
+        aligned_paragraphs(xml)
+            .into_iter()
+            .map(|(text, to)| format!("{text}:{to}"))
+            .collect()
+    };
+    let tracked = || docx_engine::Track {
+        author: "Ada".into(),
+        date: "2026-12-27T00:00:00Z".into(),
+    };
+    for props in ["", "<w:text/>"] {
+        for (from, to, text, want) in [
+            (
+                ("Before", 6),
+                ("Adax", 0),
+                "",
+                vec!["BeforeAdax:left", "After:right"],
+            ),
+            (
+                ("Adax", 4),
+                ("After", 0),
+                "",
+                vec!["Before:left", "AdaxAfter:center"],
+            ),
+            (("Before", 3), ("After", 2), "+", vec!["Bef+ter:left"]),
+        ] {
+            let (bytes, mut a, mut b) = pair(&one_time_between(props));
+            type_in(&mut a, "Between", "x");
+            agreed(&mut a, &mut b);
+            let typed = a.export().unwrap();
+            replace_between(&mut a, from, to, text, None).unwrap();
+            let joined = agreed(&mut a, &mut b);
+            assert_eq!(read(&joined), want, "{props}");
+            // Reopening first gives the same document.
+            let mut again = Replica::seed(9, &typed).unwrap();
+            replace_between(&mut again, from, to, text, None).unwrap();
+            let again = part(&again.export().unwrap(), "word/document.xml");
+            assert_eq!(read(&again), want, "{props}: reopened");
+            // One undo for the join, and one for the typing.
+            a.undo().unwrap();
+            agreed(&mut a, &mut b);
+            assert_eq!(a.export().unwrap(), typed, "{props}");
+            a.undo().unwrap();
+            agreed(&mut a, &mut b);
+            assert_eq!(a.export().unwrap(), bytes, "{props}");
+            a.redo().unwrap();
+            a.redo().unwrap();
+            assert_eq!(read(&agreed(&mut a, &mut b)), want, "{props}: redone");
+
+            let mut track = Replica::seed(1, &typed).unwrap();
+            replace_between(&mut track, from, to, text, Some(tracked())).unwrap();
+            let track = part(&track.export().unwrap(), "word/document.xml");
+            let (_, mut a, mut b) = pair(&one_time_between(props));
+            type_in(&mut a, "Between", "x");
+            replace_between(&mut a, from, to, text, Some(tracked())).unwrap();
+            let live = agreed(&mut a, &mut b);
+            assert_eq!(
+                live.matches("<w:del ").count(),
+                track.matches("<w:del ").count(),
+                "{props}"
+            );
+            assert_eq!(read(&live), read(&track), "{props}: tracked");
+        }
+    }
+}
+
+const DATE: &str = r#"<w:date><w:dateFormat w:val="yyyy-MM-dd"/><w:lid w:val="en-US"/></w:date>"#;
+const LIST: &str =
+    r#"<w:dropDownList><w:listItem w:displayText="Red" w:value="r"/></w:dropDownList>"#;
+const CHECK: &str = r#"<w14:checkbox xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w14:checked w14:val="0"/><w14:checkedState w14:val="2612" w14:font="MS Gothic"/><w14:uncheckedState w14:val="2610" w14:font="MS Gothic"/></w14:checkbox>"#;
+
+/// A one-time form that shows `Pick` in italics, in a line or around a
+/// paragraph, between `Due ` and ` end`.
+fn one_time_form(kind: &str, block: bool) -> String {
+    let run = r#"<w:r><w:rPr><w:i/></w:rPr><w:t>Pick</w:t></w:r>"#;
+    let around = |text: &str| format!(r#"<w:r><w:t xml:space="preserve">{text}</w:t></w:r>"#);
+    let form = |content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="Form"/><w:id w:val="9"/><w:temporary/>{kind}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    match block {
+        false => format!(
+            "<w:p>{}{}{}</w:p>",
+            around("Due "),
+            form(run),
+            around(" end")
+        ),
+        true => format!(
+            r#"<w:p>{}</w:p>{}<w:p>{}</w:p>"#,
+            around("Due "),
+            form(&format!(
+                r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr>{run}</w:p>"#
+            )),
+            around(" end")
+        ),
+    }
+}
+
+fn fill(replica: &mut Replica, alias: &str, fill: docx_engine::Fill) {
+    let control = control(replica.view().unwrap(), alias);
+    replica
+        .apply(&Command::FillContentControl { control, fill })
+        .unwrap();
+}
+
+fn date(value: &str) -> docx_engine::Fill {
+    docx_engine::Fill::Date(value.into())
+}
+
+fn body_text(xml: &str) -> String {
+    runs(xml).into_iter().map(|(text, _)| text).collect()
+}
+
+/// What a fill leaves once the control is gone is text like any other: it is
+/// typed in, formatted and deleted, and joins what is around it.
+#[test]
+fn the_value_a_one_time_form_leaves_is_edited_as_text() {
+    for (kind, value, shown) in [
+        (DATE, date("2026-12-27"), "2026-12-27"),
+        (LIST, docx_engine::Fill::Item("r".into()), "Red"),
+        (CHECK, docx_engine::Fill::Checked(true), "\u{2612}"),
+    ] {
+        for block in [false, true] {
+            let what = format!("{shown}, block {block}");
+            let (bytes, mut a, mut b) = pair(&one_time_form(kind, block));
+            fill(&mut a, "Form", value.clone());
+            let filled = agreed(&mut a, &mut b);
+            assert!(!filled.contains("<w:sdt>"), "{what}: {filled}");
+            assert_eq!(body_text(&filled), format!("Due {shown} end"), "{what}");
+            assert!(
+                filled.contains(r#"<w:rPr><w:i/></w:rPr><w:t"#),
+                "{what}: {filled}"
+            );
+            assert_eq!(
+                filled.contains(r#"<w:jc w:val="center"/>"#),
+                block,
+                "{what}"
+            );
+            let end = shown.chars().count();
+            replace_between(&mut a, (shown, end), (shown, end), "!", None).unwrap();
+            let typed = format!("{shown}!");
+            assert_eq!(
+                body_text(&agreed(&mut a, &mut b)),
+                format!("Due {typed} end"),
+                "{what}"
+            );
+            format_all(&mut a, &typed, bold());
+            assert_eq!(bold_text(&agreed(&mut a, &mut b)), typed, "{what}");
+            replace_between(&mut a, ("Due ", 4), (" end", 0), "", None).unwrap();
+            let cleared = agreed(&mut a, &mut b);
+            assert_eq!(body_text(&cleared), "Due  end", "{what}");
+            assert!(
+                !cleared.contains("<w:sdt>"),
+                "{what}: a cleared value brings nothing back"
+            );
+            for _ in 0..3 {
+                a.undo().unwrap();
+                agreed(&mut a, &mut b);
+            }
+            assert_eq!(agreed(&mut a, &mut b), filled, "{what}");
+            a.undo().unwrap();
+            agreed(&mut a, &mut b);
+            assert_eq!(a.export().unwrap(), bytes, "{what}: undone");
+            a.redo().unwrap();
+            assert_eq!(agreed(&mut a, &mut b), filled, "{what}: redone");
+        }
+    }
+}
+
+/// Fills made at once both stay, as typing in one text control does. The
+/// form returns once nothing of either is left.
+#[test]
+fn two_fills_of_a_one_time_form_both_stay() {
+    for block in [false, true] {
+        let (bytes, mut a, mut b) = pair(&one_time_form(DATE, block));
+        fill(&mut a, "Form", date("2026-01-01"));
+        fill(&mut b, "Form", date("2026-02-02"));
+        let both = agreed(&mut a, &mut b);
+        assert!(
+            !both.contains("<w:sdt>") && !both.contains("Pick"),
+            "{both}"
+        );
+        assert!(
+            both.contains("2026-01-01") && both.contains("2026-02-02"),
+            "{both}"
+        );
+        a.undo().unwrap();
+        let one = agreed(&mut a, &mut b);
+        assert_eq!(body_text(&one), "Due 2026-02-02 end");
+        assert!(!one.contains("<w:sdt>"), "{one}");
+        b.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert_eq!(a.export().unwrap(), bytes);
+    }
+}
+
+/// Text someone typed in the value outlives an undo of the fill. The form
+/// cannot hold it, so a block form stays removed until it goes.
+#[test]
+fn undoing_a_fill_keeps_what_someone_else_typed_in_the_value() {
+    for block in [false, true] {
+        let (bytes, mut a, mut b) = pair(&one_time_form(DATE, block));
+        fill(&mut a, "Form", date("2026-01-01"));
+        agreed(&mut a, &mut b);
+        replace_between(&mut b, ("2026-01-01", 10), ("2026-01-01", 10), "x", None).unwrap();
+        agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        let left = agreed(&mut a, &mut b);
+        assert!(body_text(&left).contains('x'), "{left}");
+        assert_eq!(left.contains("<w:sdt>"), !block, "{left}");
+        b.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert_eq!(a.export().unwrap(), bytes);
+    }
+}
+
+/// A join across the edge of a removed control rests on the removal, so the
+/// control stays removed while the join stands, whoever undoes their typing.
+#[test]
+fn a_join_across_a_removed_controls_edge_keeps_it_removed() {
+    for (from, to, want) in [
+        (
+            ("Before", 6),
+            ("Adax", 0),
+            vec![("BeforeAda", "left"), ("After", "right")],
+        ),
+        (
+            ("Adax", 4),
+            ("After", 0),
+            vec![("Before", "left"), ("AdaAfter", "center")],
+        ),
+    ] {
+        let (bytes, mut a, mut b) = pair(&one_time_between(""));
+        type_in(&mut a, "Between", "x");
+        agreed(&mut a, &mut b);
+        replace_between(&mut b, from, to, "", None).unwrap();
+        agreed(&mut a, &mut b);
+        a.undo().unwrap();
+        let joined = agreed(&mut a, &mut b);
+        assert!(!joined.contains("<w:sdt>"), "{joined}");
+        let read = aligned_paragraphs(&joined);
+        let read: Vec<_> = read.iter().map(|(t, a)| (t.as_str(), a.as_str())).collect();
+        assert_eq!(read, want);
+        b.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert_eq!(a.export().unwrap(), bytes);
+    }
+}
+
+/// A join takes the file's paragraph mark, which carries the whole-value
+/// format of a plain-text control. Its text keeps the format, as in Word, and
+/// text joined onto it does not take it.
+#[test]
+fn a_join_leaves_each_side_of_a_removed_controls_edge_its_format() {
+    for (from, to) in [(("Before", 6), ("Adax", 0)), (("Adax", 4), ("After", 0))] {
+        let (_, mut a, mut b) = pair(&one_time_between("<w:text/>"));
+        format_all(&mut a, "Ada", bold());
+        type_in(&mut a, "Between", "x");
+        let adax = text_node(a.view().unwrap(), "Adax");
+        a.apply(&Command::FormatRange {
+            from: at(adax, 1),
+            to: at(adax, 2),
+            format: docx_engine::Format {
+                bold: Some(false),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+        let shown = |replica: &mut Replica| {
+            let doc = replica.view().unwrap();
+            (text_node(doc, "A"), text_node(doc, "ax"))
+        };
+        let (first, last) = shown(&mut a);
+        let point = |(text, offset): (&str, usize), doc: &Document| match text {
+            "Adax" if offset == 0 => at(first, 0),
+            "Adax" => at(last, 2),
+            _ => at(text_node(doc, text), offset),
+        };
+        let doc = a.view().unwrap();
+        let (from, to) = (point(from, doc), point(to, doc));
+        a.apply(&Command::ReplaceRange {
+            from,
+            to,
+            text: String::new(),
+            track: None,
+        })
+        .unwrap();
+        assert_eq!(bold_text(&agreed(&mut a, &mut b)), "Aax");
+    }
+}
+
+fn author() -> docx_engine::Track {
+    docx_engine::Track {
+        author: "Ada".into(),
+        date: "2026-12-27T00:00:00Z".into(),
+    }
+}
+
+/// The form a fill took the place of is still stored beside its value. An
+/// edit across it passes over it.
+#[test]
+fn an_edit_passes_over_a_filled_one_time_form() {
+    for block in [false, true] {
+        let (_, mut a, mut b) = pair(&one_time_form(DATE, block));
+        fill(&mut a, "Form", date("2026-12-27"));
+        let mut again = Replica::seed(9, &a.export().unwrap()).unwrap();
+        for replica in [&mut a, &mut again] {
+            let (from, to) = (("Due ", 1), (" end", 2));
+            replace_between(replica, from, to, "new", Some(author())).unwrap();
+        }
+        let live = agreed(&mut a, &mut b);
+        let again = part(&again.export().unwrap(), "word/document.xml");
+        for tag in ["<w:del ", "<w:delText", "<w:ins "] {
+            assert_eq!(
+                live.matches(tag).count(),
+                again.matches(tag).count(),
+                "{live}"
+            );
+        }
+        assert!(
+            !live.contains("Pick") && !live.contains("<w:sdt>"),
+            "{live}"
+        );
+        assert_eq!(aligned_paragraphs(&live), aligned_paragraphs(&again));
+    }
+}
+
+/// A form in another control is a control of its own: a fill leaves the outer
+/// one, and an edit of the value then changes the outer one's contents.
+#[test]
+fn a_fill_keeps_the_one_time_control_around_the_form() {
+    let run = "<w:r><w:t>Pick</w:t></w:r>";
+    let form = |content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:alias w:val="Form"/><w:id w:val="9"/><w:temporary/>{DATE}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let paragraph = format!("<w:p>{run}</w:p>");
+    for content in [
+        format!("<w:p>{}</w:p>", form(run)),
+        form(&paragraph),
+        format!("<w:p/>{}<w:p/>", form(&paragraph)),
+    ] {
+        let (bytes, mut a, mut b) = pair(&one_time_around(&content));
+        fill(&mut a, "Form", date("2026-12-27"));
+        let filled = agreed(&mut a, &mut b);
+        assert_eq!(filled.matches("<w:sdt>").count(), 1, "{filled}");
+        assert_eq!(body_text(&filled), "Before2026-12-27After");
+        let end = ("2026-12-27", 10);
+        replace_between(&mut b, end, end, "!", None).unwrap();
+        let typed = agreed(&mut a, &mut b);
+        assert!(!typed.contains("<w:sdt>"), "{typed}");
+        b.undo().unwrap();
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+        assert_eq!(a.export().unwrap(), bytes);
+    }
+}
+
+/// Forms next to each other leave paragraphs that join each other.
+#[test]
+fn values_of_adjacent_one_time_forms_join() {
+    let form = |alias: &str| {
+        one_time_form(DATE, true)
+            .replace(r#"w:val="Form""#, &format!(r#"w:val="{alias}""#))
+            .split_once("<w:sdt>")
+            .map(|(_, rest)| format!("<w:sdt>{}", rest.split_once("</w:sdt>").unwrap().0))
+            .unwrap()
+            + "</w:sdt>"
+    };
+    let (bytes, mut a, mut b) = pair(&format!("{}{}<w:p/>", form("One"), form("Two")));
+    fill(&mut a, "Two", date("2026-02-02"));
+    fill(&mut a, "One", date("2026-01-01"));
+    let (one, two) = (("2026-01-01", 10), ("2026-02-02", 0));
+    replace_between(&mut a, one, two, "", None).unwrap();
+    let joined = agreed(&mut a, &mut b);
+    assert_eq!(
+        aligned_paragraphs(&joined),
+        [("2026-01-012026-02-02".to_string(), "center".to_string())]
+    );
+    for _ in 0..3 {
+        a.undo().unwrap();
+        agreed(&mut a, &mut b);
+    }
+    assert_eq!(a.export().unwrap(), bytes);
+}
+
+/// A control that is still shown keeps its edge, and so does a table, until
+/// it is removed too.
+#[test]
+fn a_removed_control_joins_nothing_across_what_is_still_there() {
+    let shown = one_time_between("").replace("<w:temporary/>", "");
+    let (_, mut a, _) = pair(&shown);
+    type_in(&mut a, "Between", "x");
+    assert!(replace_between(&mut a, ("Before", 6), ("Adax", 0), "", None).is_err());
+
+    let table = table_of(&["<w:p/>", "<w:p/>"]);
+    let body = one_time_between("").replace("<w:sdt>", &format!("{table}<w:sdt>"));
+    let (_, mut a, mut b) = pair(&body);
+    type_in(&mut a, "Between", "x");
+    agreed(&mut a, &mut b);
+    let merge = |replica: &mut Replica| {
+        let paragraph = paragraph_with(replica.view().unwrap(), "Before");
+        replica.apply(&Command::MergeParagraphs { paragraph })
+    };
+    assert!(merge(&mut a).is_err());
+    let node = first_table(a.view().unwrap());
+    a.apply(&Command::RemoveNode { node }).unwrap();
+    agreed(&mut a, &mut b);
+    merge(&mut a).unwrap();
+    let joined = agreed(&mut a, &mut b);
+    assert_eq!(aligned_paragraphs(&joined)[0].0, "BeforeAdax");
+    a.undo().unwrap();
+    a.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert!(merge(&mut a).is_err(), "the table is back");
+}
+
+/// A comment on a form stays on its value, and one across a removed edge
+/// keeps both its ends when the paragraphs join.
+#[test]
+fn comments_stay_on_a_filled_value_and_across_a_join() {
+    let comment = |replica: &mut Replica, from: Point, to: Point| {
+        let (text, by) = ("Note".to_string(), author());
+        replica
+            .apply(&Command::AddComment {
+                from,
+                to,
+                text,
+                by,
+                initials: None,
+                id: None,
+            })
+            .unwrap();
+    };
+    let commented = |xml: &str| {
+        let from = xml.find("<w:commentRangeStart").unwrap();
+        let to = xml.find("<w:commentRangeEnd").unwrap();
+        body_text(&xml[from..to])
+    };
+    let (_, mut a, mut b) = pair(&one_time_form(DATE, false));
+    let form = control(a.view().unwrap(), "Form");
+    let (from, to) = (Point::Before { before: form }, Point::After { after: form });
+    comment(&mut a, from, to);
+    fill(&mut a, "Form", date("2026-12-27"));
+    assert_eq!(commented(&agreed(&mut a, &mut b)), "2026-12-27");
+
+    let (_, mut a, mut b) = pair(&one_time_between(""));
+    type_in(&mut a, "Between", "x");
+    let doc = a.view().unwrap();
+    let ends = (
+        at(text_node(doc, "Before"), 2),
+        at(text_node(doc, "Adax"), 2),
+    );
+    comment(&mut a, ends.0, ends.1);
+    let before = agreed(&mut a, &mut b);
+    replace_between(&mut b, ("fore", 4), ("Ad", 0), "", None).unwrap();
+    assert_eq!(commented(&agreed(&mut a, &mut b)), "foreAd");
+    b.undo().unwrap();
+    assert_eq!(agreed(&mut a, &mut b), before);
+}
+
+/// A form's value stays in the link the form was in.
+#[test]
+fn the_value_a_form_in_a_link_leaves_stays_in_the_link() {
+    let body = one_time_form(DATE, false)
+        .replace("<w:sdt>", r#"<w:hyperlink w:anchor="here"><w:sdt>"#)
+        .replace("</w:sdt>", "</w:sdt></w:hyperlink>");
+    let (bytes, mut a, mut b) = pair(&body);
+    fill(&mut a, "Form", date("2026-12-27"));
+    let end = ("2026-12-27", 10);
+    replace_between(&mut a, end, end, "!", None).unwrap();
+    let xml = agreed(&mut a, &mut b);
+    let link = &xml[xml.find("<w:hyperlink").unwrap()..xml.find("</w:hyperlink>").unwrap()];
+    assert_eq!(body_text(link), "2026-12-27!", "{xml}");
+    a.undo().unwrap();
+    a.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert_eq!(a.export().unwrap(), bytes);
 }

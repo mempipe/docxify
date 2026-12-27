@@ -175,7 +175,28 @@ pub(crate) struct ControlValue {
     run_properties: String,
 }
 
+impl ControlValue {
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 impl Document {
+    /// Checks that a control can be filled and is in no field's result.
+    pub(crate) fn check_form(&self, id: NodeId) -> Result<(), EditError> {
+        self.fillable(id)?;
+        self.check_outside_fields(self.parent_of(id)?, self.index_of(id))
+    }
+
+    /// What a value's run is like: the control itself while it shows its
+    /// placeholder, and else its first run.
+    pub(crate) fn control_run_source(&self, id: NodeId) -> NodeId {
+        let run = |&r: &NodeId| matches!(self.n(r).kind, NodeKind::Run(_));
+        (self.descendant_ids(id).find(run))
+            .filter(|_| !self.n(id).kind.showing_placeholder())
+            .unwrap_or(id)
+    }
+
     /// The control and whether it shows its placeholder, if it can be filled.
     fn fillable(&self, id: NodeId) -> Result<(Control, bool), EditError> {
         let node = self.attached(id)?;
