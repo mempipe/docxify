@@ -1,8 +1,9 @@
 //! Names encoded in the shared editing format.
 /// An item that starts a paragraph.
 pub const MARK: &str = "p";
-/// The client that identifies the marks a seed makes. No replica is it.
-pub(super) const SEEDED: u64 = 0;
+/// The client that identifies the marks a seed makes. No replica is it, as a
+/// Yjs client id has 53 bits.
+pub(super) const SEEDED: u64 = u64::MAX;
 /// What text came with: a run of the file, or a paragraph of the file for
 /// text typed where there was none.
 pub const BASIS: &str = "basis";
@@ -31,6 +32,10 @@ pub(crate) const CONTROL_END: &str = "sdt-end";
 pub(crate) const CONTROL_OWNER: &str = "sdt";
 pub(crate) const CONTROL_PAIR_PREFIX: &str = "sdt/";
 pub(super) const REMOVED_CONTROL: &str = "sdt-removed/";
+/// What removed a control: an edit of its contents, or one that joined
+/// paragraphs across its edge.
+pub(super) const EDITED: &[u8] = &[1];
+pub(super) const JOINED: &[u8] = &[2];
 pub(super) const CONTROL: &str = "control/";
 pub(super) const FIELD: &str = "field/";
 pub(super) const UPDATE_FIELDS: &str = "settings/updateFields";

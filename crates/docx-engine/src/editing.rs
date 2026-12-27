@@ -773,6 +773,30 @@ fn plain_format(unit: &Unit) -> Format {
     }
 }
 
+/// The whole-value format of the paragraphs of plain-text controls. The file's
+/// own mark carries it. A mark Enter made has a copy, for when the file's own
+/// is gone.
+#[derive(Default)]
+struct MarkFormats {
+    sources: HashMap<NodeId, Format>,
+    /// That of the last mark read.
+    current: Format,
+}
+impl MarkFormats {
+    fn read(&mut self, unit: &Unit, mark: &Mark) {
+        self.current = plain_format(unit);
+        if let Mark::Base(id) = mark {
+            self.sources.insert(*id, self.current);
+        } else if let Some(source) = mark.like().and_then(|id| self.sources.get(&id)) {
+            self.current = *source;
+        }
+    }
+}
+
+fn is_mark(unit: &Unit) -> bool {
+    matches!(&unit.content, Content::Item { kind, .. } if kind == MARK)
+}
+
 /// The block or cell control around a region, which its strands' keys and its
 /// scope name by a paragraph of the file. Joins made at once can delete every
 /// paragraph mark of a region, so the marks do not tell.
@@ -786,7 +810,7 @@ fn control_around(base: &Document, key: &str) -> Option<NodeId> {
 fn mark_before(units: &Reading, at: usize) -> Option<&Unit> {
     (units.range(..at).rev())
         .take_while(|u| !matches!(&u.content, Content::Item { kind, .. } if kind == SCOPE))
-        .find(|u| matches!(&u.content, Content::Item { kind, .. } if kind == MARK))
+        .find(|u| is_mark(u))
 }
 
 /// Every control a removal fact names.
@@ -823,15 +847,16 @@ fn add_removed(
     removed: &mut BTreeSet<NodeId>,
 ) -> Result<(), SessionError> {
     let form = around.filter(|&id| is_form(base, id));
-    for unit in strand.flow.read_shared()?.iter() {
+    let units = strand.flow.read_shared()?;
+    if let Some(form) = form {
         // A form is shown while its strand holds the seeded mark alone.
-        if let Some(form) = form {
-            let seeded =
-                matches!(mark_of(unit)?, Some(Mark::Made { identity, .. }) if identity.0 == SEEDED);
-            if !seeded {
-                removed.insert(form);
-            }
+        let mark = units.first().map(mark_of).transpose()?.flatten();
+        let seeded = matches!(mark, Some(Mark::Made { identity, .. }) if identity.0 == SEEDED);
+        if !seeded || units.len() > 1 {
+            removed.insert(form);
         }
+    }
+    for unit in units.iter() {
         let after = std::mem::replace(in_paragraph, true);
         let object = matches!(&unit.content, Content::Item { kind, .. } if kind == NEW_INLINE);
         let linked = unit.one(LINK).is_some_and(|target| target != UNLINKED)
@@ -863,9 +888,22 @@ fn add_removed(
     Ok(())
 }
 
-fn control_removed(state: &State, id: NodeId) -> bool {
+/// What each removal of a control recorded.
+fn removals(state: &State, id: NodeId) -> impl Iterator<Item = &[u8]> {
     let prefix = format!("{REMOVED_CONTROL}{id}/");
-    (state.facts().range(prefix.clone()..).next()).is_some_and(|(key, _)| key.starts_with(&prefix))
+    (state.facts().range(prefix.clone()..))
+        .take_while(move |(key, _)| key.starts_with(&prefix))
+        .map(|(_, fact)| fact.bytes.as_ref())
+}
+
+fn control_removed(state: &State, id: NodeId) -> bool {
+    removals(state, id).next().is_some()
+}
+
+/// Whether paragraphs joined across a control's edge, so that its text states
+/// its own format.
+fn states_format(state: &State, around: Option<NodeId>) -> bool {
+    around.is_some_and(|id| removals(state, id).any(|by| by == JOINED))
 }
 
 /// Where a strand is: its first unit, the region it is in, which the region's
@@ -875,19 +913,26 @@ struct Place {
     start: usize,
     scope: String,
     around: Option<NodeId>,
+    states_format: bool,
 }
 
 /// The place of each strand, given with whether its boundary is shown.
-fn places_of<'a>(base: &Document, strands: impl Iterator<Item = (&'a Strand, bool)>) -> Vec<Place> {
+fn places_of<'a>(
+    base: &Document,
+    state: &State,
+    strands: impl Iterator<Item = (&'a Strand, bool)>,
+) -> Vec<Place> {
     let mut places: Vec<Place> = Vec::new();
     let mut start = 0;
     for (strand, bounded) in strands {
         let scope = (places.last().filter(|_| strand.prefix.is_none()))
             .map_or(&strand.key, |last| &last.scope);
+        let around = control_around(base, &strand.key);
         places.push(Place {
             start,
             scope: scope.clone(),
-            around: control_around(base, &strand.key),
+            around,
+            states_format: states_format(state, around),
         });
         start += usize::from(bounded) + strand.flow.len();
     }
@@ -906,8 +951,7 @@ fn group(
     let mut inline_controls = Vec::new();
     let mut control = None;
     let mut one_time_format = None;
-    let mut source_formats = HashMap::new();
-    let mut paragraph_format = Format::default();
+    let mut formats = MarkFormats::default();
     let lost = || Paragraph {
         mark: Mark::Lost,
         revision: None,
@@ -932,7 +976,7 @@ fn group(
                 located.push(Located {
                     inline_controls: std::mem::take(&mut inline_controls),
                     in_removed: is_removed(holder.around),
-                    plain: std::mem::take(&mut paragraph_format),
+                    plain: std::mem::take(&mut formats.current),
                     first,
                     scope: holder.scope.clone(),
                     continues,
@@ -968,7 +1012,7 @@ fn group(
                 located.push(Located {
                     inline_controls: std::mem::take(&mut inline_controls),
                     in_removed: is_removed(holder.around),
-                    plain: paragraph_format,
+                    plain: formats.current,
                     first,
                     scope: holder.scope.clone(),
                     continues,
@@ -978,14 +1022,7 @@ fn group(
             }
             holder = &places[strand];
             first = at + 1;
-            // The file's own mark carries a block control's format. A mark
-            // Enter made has a copy, for when the file's own is gone.
-            paragraph_format = plain_format(unit);
-            if let Mark::Base(id) = mark {
-                source_formats.insert(id, paragraph_format);
-            } else if let Some(source) = mark.like().and_then(|id| source_formats.get(&id)) {
-                paragraph_format = *source;
-            }
+            formats.read(unit, &mark);
             current = Some(Paragraph {
                 mark,
                 text: Vec::new(),
@@ -1024,12 +1061,11 @@ fn group(
             } else if let Some(format) = one_time_format {
                 inline.plain_default(format);
             } else if is_removed(around) {
-                // Text joined to a paragraph outside does not take its format.
-                if around == holder.around {
-                    inline.plain_default(paragraph_format);
+                if !places[strand].states_format {
+                    inline.plain_default(formats.current);
                 }
             } else if around.is_some_and(|id| base.n(id).kind.plain_text_multiline().is_some()) {
-                inline.plain_text(paragraph_format);
+                inline.plain_text(formats.current);
             }
             current.get_or_insert_with(lost).text.push(inline);
         }
@@ -1040,7 +1076,7 @@ fn group(
     located.push(Located {
         inline_controls,
         in_removed: is_removed(holder.around),
-        plain: paragraph_format,
+        plain: formats.current,
         first,
         scope: holder.scope.clone(),
         continues,
@@ -1156,7 +1192,11 @@ impl PositionState {
     }
     fn places(&self, base: &Document) -> Vec<Place> {
         let shown = self.strands().iter().filter(|s| self.visible(s));
-        places_of(base, shown.map(|s| (s, self.prefix(s).is_some())))
+        places_of(
+            base,
+            &self.state,
+            shown.map(|s| (s, self.prefix(s).is_some())),
+        )
     }
     fn anchor(&self, at: usize) -> Flowed<(String, usize)> {
         self.state.anchor(&*self.shape, at)
@@ -2191,83 +2231,76 @@ impl Working {
         if control_removed(&self.positions.state, id) {
             return Ok(());
         }
-        self.record_removal(id)
+        self.record_removal(id, EDITED)
     }
 
-    fn record_removal(&mut self, id: NodeId) -> Result<(), SessionError> {
+    fn record_removal(&mut self, id: NodeId, by: &[u8]) -> Result<(), SessionError> {
         let (client, clock) = self.positions.next_identity();
         self.positions.state.set_fact(
             format!("{REMOVED_CONTROL}{id}/{client}.{clock}"),
-            vec![1],
+            by.to_vec(),
             false,
         )?;
         Ok(())
     }
 
-    /// Prepares a deletion of `range` for the paragraph marks in it.
+    /// Prepares an edit that joins paragraphs across the edges of removed
+    /// controls that `range` holds, and returns the flow it then edits.
     ///
-    /// Text can join a paragraph across the edge of a control only while the
-    /// control is removed. So the deletion records that too, and the control
-    /// does not come back around text without a paragraph of its own when
-    /// someone undoes their edit in it.
+    /// The text can join only while the control is removed, so the edit
+    /// records that too. The control does not come back around text without a
+    /// paragraph of its own when someone undoes their edit in it.
     ///
-    /// A mark in a removed plain-text control carries the format of its text.
-    /// The text that outlives it states the format itself.
-    fn leave_marks(
+    /// The mark of a removed plain-text control carries the format of its
+    /// text. From here on that text can be in a paragraph with other text, so
+    /// it states the format itself.
+    fn cross_edges(
         &mut self,
-        units: &Reading,
+        units: Reading,
         range: std::ops::Range<usize>,
-        tracked: bool,
-    ) -> Result<(), SessionError> {
-        let is_mark = |at: usize| {
-            let unit = units.get(at).map(|unit| &unit.content);
-            matches!(unit, Some(Content::Item { kind, .. }) if kind == MARK)
-        };
-        let Some(last) = range.clone().rev().find(|&at| is_mark(at)) else {
-            return Ok(());
-        };
+    ) -> Result<Reading, SessionError> {
+        if !units.range(range.clone()).any(is_mark) {
+            return Ok(units);
+        }
         self.built()?;
         let places = self.positions.places(&self.base);
-        let holds = |at: usize| places.partition_point(|p| p.start <= at) - 1;
-        let next = &places[holds(range.end)];
-        let mut crossed = BTreeSet::new();
+        let crossed: BTreeSet<_> = (places.chunk_by(|a, b| a.scope == b.scope))
+            .map(|region| &region[0])
+            .filter(|first| range.contains(&first.start) && is_mark(&units[first.start]))
+            .flat_map(|first| self.positions.shape.crossed(&first.scope))
+            .collect();
+        if crossed.is_empty() {
+            return Ok(units);
+        }
+        for &id in &crossed {
+            self.record_removal(id, JOINED)?;
+        }
+        let mut formats = MarkFormats::default();
         for (i, place) in places.iter().enumerate() {
-            let first = i == 0 || places[i - 1].scope != place.scope;
-            // What is left of the region can still start with a paragraph.
-            let starts = !tracked && is_mark(range.end) && next.scope == place.scope;
-            if first && !starts && range.contains(&place.start) && is_mark(place.start) {
-                crossed.extend(self.positions.shape.crossed(&place.scope));
+            let plain = |id: &NodeId| crossed.contains(id) && one_time_plain_text(&self.base, *id);
+            if place.states_format || !place.around.as_ref().is_some_and(plain) {
+                continue;
+            }
+            let end = places.get(i + 1).map_or(units.len(), |next| next.start);
+            for at in place.start..end {
+                let unit = &units[at];
+                if let Some(mark) = mark_of(unit)? {
+                    formats.read(unit, &mark);
+                    continue;
+                }
+                let format = formats.current;
+                for (key, set) in [
+                    (BOLD, value(format.bold)),
+                    (ITALIC, value(format.italic)),
+                    (UNDERLINE, value(format.underline)),
+                ] {
+                    if set.is_some() && unit.one(key).is_none() {
+                        self.positions.range(at, 1, (key, set))?;
+                    }
+                }
             }
         }
-        let holder = holds(last);
-        let end = places
-            .get(holder + 1)
-            .map_or(units.len(), |next| next.start);
-        let plain = plain_format(&units[last]);
-        let removed = places[holder].around.filter(|&id| {
-            let view = self.view.as_ref().expect("just built");
-            one_time_plain_text(&self.base, id) && view.document.attached(id).is_err()
-        });
-        for id in crossed {
-            self.record_removal(id)?;
-        }
-        if tracked || plain == Format::default() || removed.is_none() {
-            return Ok(());
-        }
-        let rest: Vec<usize> = (range.end..end).take_while(|&at| !is_mark(at)).collect();
-        for (key, set) in [
-            (BOLD, value(plain.bold)),
-            (ITALIC, value(plain.italic)),
-            (UNDERLINE, value(plain.underline)),
-        ] {
-            let unset = |at: &&usize| set.is_some() && units[**at].one(key).is_none();
-            let unset: Vec<_> = rest.iter().filter(unset).copied().collect();
-            for stretch in unset.chunk_by(|a, b| a + 1 == *b) {
-                self.positions
-                    .range(stretch[0], stretch.len(), (key, set))?;
-            }
-        }
-        Ok(())
+        Ok(self.positions.reading()?)
     }
 
     /// Writes a form's value as text in its place. The form around it, if
@@ -2275,7 +2308,8 @@ impl Working {
     fn fill_form(&mut self, control: NodeId, fill: &Fill) -> Result<(), SessionError> {
         let view = self.built()?;
         let value = view.document.prepare_control_fill(control, fill.clone())?;
-        let basis = Some(view.document.control_run_source(control));
+        let placeholder = view.document.n(control).kind.showing_placeholder();
+        let basis = Some(view.document.control_run_source(control, placeholder));
         // After the form's own unit, so a comment that holds one holds both.
         let inline = view.places.items.get(&control).map(|&(at, len)| at + len);
         self.remove_control(control)?;
@@ -2847,7 +2881,7 @@ impl Working {
         };
         let removed = self.check_replacement(command, &units, at, len, track.is_some())?;
         self.remove_controls(removed.iter().copied())?;
-        self.leave_marks(&units, at..at + len, track.is_some())?;
+        let units = self.cross_edges(units, at..at + len)?;
         // Use the named text/run's properties when there is a target.
         // Otherwise use the adjoining text, or the paragraph in an empty
         // paragraph. A derived paragraph with no template is explicitly bare.
@@ -2859,7 +2893,14 @@ impl Working {
             Some(InsertionBasis::Unit(at)) => Some(at),
             _ => None,
         };
-        let beside = [named_unit, at.checked_sub(1), Some(at)]
+        // What a removed control left where it was draws nothing.
+        let view = self.built()?;
+        let shown = |i: &usize| match units.get(*i).map(inline_of) {
+            Some(Ok(Some(Inline::Source { node, .. }))) => view.document.attached(node).is_ok(),
+            Some(Ok(Some(Inline::ControlEdge { id, .. }))) => view.document.attached(id).is_ok(),
+            _ => true,
+        };
+        let beside = [named_unit, at.checked_sub(1), (at..).find(shown)]
             .into_iter()
             .flatten();
         let mut char = None;
@@ -2910,7 +2951,14 @@ impl Working {
         } else {
             match (char, like) {
                 (Some(inline), _) => (inline.basis(), inline.format()),
-                (None, like) => (like, Format::default()),
+                (None, like) => {
+                    let around = like.and_then(|id| control_around(&self.base, &id.to_string()));
+                    let format = match states_format(&self.positions.state, around) {
+                        true => inherited_plain,
+                        false => Format::default(),
+                    };
+                    (like, format)
+                }
             }
         };
         if shown {
@@ -3051,7 +3099,7 @@ impl Working {
         let removed = self.check_replacement("insert inline", &units, start, end - start, false)?;
         self.remove_controls(removed.iter().copied())?;
         let one_time = self.one_time_at(&units, start..end, false, Some(start), &removed)?;
-        self.leave_marks(&units, start..end, false)?;
+        self.cross_edges(units, start..end)?;
         self.insert_object_at(start, end - start, named, kind)?;
         self.positions.delete(start + 1, end - start)?;
         self.remove_controls(one_time)
@@ -3590,7 +3638,7 @@ impl Working {
                 // Either way the named paragraph loses its end, which changes
                 // the contents of the controls around it, and only those.
                 let one_time = self.one_time_at(&units, next..next + 1, false, None, &[])?;
-                self.leave_marks(&units, mark..mark + 1, false)?;
+                self.cross_edges(units, next..next + 1)?;
                 self.positions.delete(mark, 1)?;
                 self.remove_controls(one_time)?;
             }

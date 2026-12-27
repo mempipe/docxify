@@ -115,7 +115,8 @@ fn restructure(
     let reading = |strands: &[Strand]| Reading::from_strands(strands.iter().map(|s| (s, None)));
     let (old_units, new_units) = (reading(old)?, reading(new)?);
     let end = start + old_units.len();
-    let places = |strands: &[Strand]| places_of(base, strands.iter().map(|s| (s, false)));
+    let places =
+        |strands: &[Strand]| places_of(base, &view.state, strands.iter().map(|s| (s, false)));
     // Both states hold the same facts.
     let facts = removal_facts(&view.state)?;
     let removed_before = removed_controls(base, old.iter(), facts.clone())?;

@@ -3786,6 +3786,22 @@ fn the_value_a_one_time_form_leaves_is_edited_as_text() {
     }
 }
 
+/// Text typed at the start of a line takes after the value a form there left,
+/// as it does after any text a line starts with.
+#[test]
+fn typing_before_a_value_that_starts_a_line_takes_after_it() {
+    let due = r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#;
+    let body = one_time_form(DATE, false).replace(due, "");
+    let (_, mut a, mut b) = pair(&body);
+    fill(&mut a, "Form", date("2026-12-27"));
+    let start = paragraph_with(a.view().unwrap(), " end");
+    let (at, text) = (Point::Start { start }, "+".into());
+    a.apply(&Command::InsertText { at, text }).unwrap();
+    let xml = agreed(&mut a, &mut b);
+    let typed = r#"<w:rPr><w:i/></w:rPr><w:t xml:space="preserve">+</w:t>"#;
+    assert!(xml.contains(typed), "{xml}");
+}
+
 /// Fills made at once both stay, as typing in one text control does. The
 /// form returns once nothing of either is left.
 #[test]
@@ -4120,4 +4136,212 @@ fn typing_in_what_a_removed_control_left_rebuilds_only_its_paragraph() {
         let redraw = a.take_redraw().unwrap();
         assert!(matches!(redraw, Redraw::Splices(_)), "{redraw:?}");
     }
+}
+
+/// A join across a removed control's edge holds whatever is left of the
+/// control's paragraphs, so undoing the edits around it does not end it.
+#[test]
+fn a_join_stands_when_someone_undoes_what_they_did_around_it() {
+    let two = one_time_between("").replace(
+        "</w:sdtContent>",
+        "<w:p><w:r><w:t>Second</w:t></w:r></w:p></w:sdtContent>",
+    );
+    let (bytes, mut a, mut b) = pair(&two);
+    replace_between(&mut a, ("Ada", 0), ("Ada", 3), "", None).unwrap();
+    agreed(&mut a, &mut b);
+    let paragraph = paragraph_with(b.view().unwrap(), "Before");
+    b.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+    agreed(&mut a, &mut b);
+    a.undo().unwrap();
+    let joined = agreed(&mut a, &mut b);
+    assert!(!joined.contains("<w:sdt>"), "{joined}");
+    assert_eq!(aligned_paragraphs(&joined)[0].0, "BeforeAda");
+    b.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert_eq!(a.export().unwrap(), bytes);
+
+    // A join inside the control crosses no edge of it.
+    type_in(&mut a, "Between", "x");
+    agreed(&mut a, &mut b);
+    let paragraph = paragraph_with(b.view().unwrap(), "Ada");
+    b.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+    agreed(&mut a, &mut b);
+    a.undo().unwrap();
+    let joined = agreed(&mut a, &mut b);
+    assert!(joined.contains("<w:sdt>"), "{joined}");
+
+    let (bytes, mut a, mut b) = pair(&one_time_between(""));
+    type_in(&mut a, "Between", "x");
+    let node = text_node(a.view().unwrap(), "Adax");
+    a.apply(&Command::SplitParagraph { at: at(node, 2) })
+        .unwrap();
+    agreed(&mut a, &mut b);
+    replace_between(&mut b, ("Before", 6), ("Ad", 2), "", None).unwrap();
+    agreed(&mut a, &mut b);
+    a.undo().unwrap();
+    a.undo().unwrap();
+    let joined = agreed(&mut a, &mut b);
+    assert!(!joined.contains("<w:sdt>"), "{joined}");
+    assert_eq!(aligned_paragraphs(&joined)[0].0, "Beforea");
+    b.undo().unwrap();
+    agreed(&mut a, &mut b);
+    assert_eq!(a.export().unwrap(), bytes);
+}
+
+/// A form returns only while its own paragraph is still there to fill.
+#[test]
+fn a_form_stays_removed_while_its_paragraph_is_deleted() {
+    for merge in [false, true] {
+        let (bytes, mut a, mut b) = pair(&one_time_form(DATE, true));
+        fill(&mut a, "Form", date("2026-12-27"));
+        let node = text_node(a.view().unwrap(), "2026-12-27");
+        a.apply(&Command::SplitParagraph { at: at(node, 4) })
+            .unwrap();
+        agreed(&mut a, &mut b);
+        if merge {
+            replace_between(&mut a, ("2026", 0), ("2026", 4), "", None).unwrap();
+            agreed(&mut a, &mut b);
+            let doc = b.view().unwrap();
+            let next = paragraph_with(doc, "-12-27");
+            let body = &doc
+                .node(doc.node(next).unwrap().parent.unwrap())
+                .unwrap()
+                .children;
+            let paragraph = body[body.iter().position(|&id| id == next).unwrap() - 1];
+            b.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+        } else {
+            replace_between(&mut b, ("Due ", 4), ("2026", 4), "", None).unwrap();
+        }
+        agreed(&mut a, &mut b);
+        while a.undo().unwrap() {
+            agreed(&mut a, &mut b);
+        }
+        let left = agreed(&mut a, &mut b);
+        assert!(!left.contains("<w:sdt>"), "{left}");
+        assert_eq!(body_text(&left), "Due  end");
+        b.undo().unwrap();
+        let back = agreed(&mut a, &mut b);
+        if merge {
+            assert_eq!(a.export().unwrap(), bytes);
+        } else {
+            // The text comes back with the deletion of it undone, as anywhere.
+            assert_eq!(body_text(&back), "Due 2026 end");
+        }
+    }
+}
+
+fn paragraph_after(doc: &Document, text: &str) -> NodeId {
+    let paragraph = paragraph_with(doc, text);
+    let siblings = &(doc
+        .node(doc.node(paragraph).unwrap().parent.unwrap())
+        .unwrap())
+    .children;
+    siblings[siblings.iter().position(|&id| id == paragraph).unwrap() + 1]
+}
+
+/// Text put in across a removed control's edge reads like the text it takes
+/// after, as it does once the file is reopened.
+#[test]
+fn text_put_in_across_a_removed_controls_edge_takes_the_format_beside_it() {
+    let join = (("Adax", 4), ("After", 0), "", None);
+    for edits in [
+        vec![(("Adax", 2), ("After", 2), "+", Some(author()))],
+        vec![(("Before", 2), ("Adax", 2), "+", Some(author()))],
+        vec![(("Adax", 2), ("After", 2), "+", None)],
+        vec![(("Before", 2), ("Adax", 2), "+", None)],
+        vec![join.clone(), (("After", 0), ("After", 5), "+", None)],
+        vec![join.clone(), (("After", 0), ("After", 0), "+", None)],
+        vec![join.clone(), (("Adax", 4), ("Adax", 4), "+", None)],
+        vec![join, (("Adax", 0), ("After", 5), "", None)],
+    ] {
+        let (_, mut a, mut b) = pair(&one_time_between("<w:text/>"));
+        format_all(&mut a, "Ada", bold());
+        type_in(&mut a, "Between", "x");
+        let mut again = Replica::seed(9, &a.export().unwrap()).unwrap();
+        for (from, to, text, track) in &edits {
+            replace_between(&mut a, *from, *to, text, track.clone()).unwrap();
+            replace_between(&mut again, *from, *to, text, track.clone()).unwrap();
+        }
+        if edits.last().unwrap().2.is_empty() {
+            for replica in [&mut a, &mut again] {
+                let start = paragraph_after(replica.view().unwrap(), "Before");
+                let (at, text) = (Point::Start { start }, "+".into());
+                replica.apply(&Command::InsertText { at, text }).unwrap();
+            }
+        }
+        let live = bold_text(&agreed(&mut a, &mut b));
+        let again = part(&again.export().unwrap(), "word/document.xml");
+        assert_eq!(live, bold_text(&again), "{edits:?}");
+        while a.undo().unwrap() {}
+        agreed(&mut a, &mut b);
+    }
+}
+
+/// The value a form in a link leaves can be taken out of the link.
+#[test]
+fn a_link_is_removed_from_the_value_a_form_leaves() {
+    let body = one_time_form(DATE, false)
+        .replace("<w:sdt>", r#"<w:hyperlink w:anchor="here"><w:sdt>"#)
+        .replace("</w:sdt>", "</w:sdt></w:hyperlink>");
+    let (_, mut a, mut b) = pair(&body);
+    fill(&mut a, "Form", date("2026-12-27"));
+    let node = text_node(a.view().unwrap(), "2026-12-27");
+    let (from, to, target) = (at(node, 0), at(node, 10), None);
+    a.apply(&Command::SetLink { from, to, target }).unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(!xml.contains("<w:hyperlink"), "{xml}");
+}
+
+/// A table that was alone in a one-time control leaves nothing between the
+/// paragraphs around it.
+#[test]
+fn paragraphs_join_across_a_removed_table_that_was_in_a_one_time_control() {
+    let table = one_time_around(&table_of(&["<w:p/>"]));
+    let table = &table[table.find("<w:sdt>").unwrap()..table.find("</w:sdt>").unwrap() + 8];
+    let body = one_time_between("");
+    for (body, from, to, want) in [
+        (
+            body.replace("<w:sdt>", &format!("{table}<w:sdt>")),
+            ("Before", 6),
+            ("Adax", 0),
+            "BeforeAdax",
+        ),
+        (
+            body.replace("</w:sdt>", &format!("</w:sdt>{table}")),
+            ("Adax", 4),
+            ("After", 0),
+            "AdaxAfter",
+        ),
+    ] {
+        let (bytes, mut a, mut b) = pair(&body);
+        type_in(&mut a, "Between", "x");
+        let node = first_table(a.view().unwrap());
+        a.apply(&Command::RemoveNode { node }).unwrap();
+        agreed(&mut a, &mut b);
+        replace_between(&mut a, from, to, "", None).unwrap();
+        assert!(body_text(&agreed(&mut a, &mut b)).contains(want));
+        while a.undo().unwrap() {
+            agreed(&mut a, &mut b);
+        }
+        assert_eq!(a.export().unwrap(), bytes);
+    }
+}
+
+/// The paragraph a form's value is written in is no client's, so a client
+/// with any id can split it.
+#[test]
+fn a_client_numbered_zero_splits_a_filled_form() {
+    let bytes = with_body(&one_time_form(DATE, true));
+    let mut a = Replica::seed(1, &bytes).unwrap();
+    let mut b = Replica::join(0, &bytes, &a.save()).unwrap();
+    fill(&mut a, "Form", date("2026-12-27"));
+    agreed(&mut a, &mut b);
+    let node = text_node(b.view().unwrap(), "2026-12-27");
+    b.apply(&Command::SplitParagraph { at: at(node, 5) })
+        .unwrap();
+    agreed(&mut a, &mut b);
+    a.undo().unwrap();
+    let xml = agreed(&mut a, &mut b);
+    assert!(!xml.contains("<w:sdt>"), "{xml}");
+    assert_eq!(xml.matches("</w:p>").count(), 4, "{xml}");
 }

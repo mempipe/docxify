@@ -2,6 +2,7 @@
 //! Sources may move between paragraphs. Reserve untouched runs first and
 //! track each source object as it is placed in the projected document.
 use super::*;
+use crate::ir::HyperlinkInfo;
 use std::collections::BTreeSet;
 
 /// Where a paragraph is written.
@@ -186,21 +187,7 @@ impl<'a> InlineWriter<'a> {
         let link_of = |inline: &Inline| match stated_link(base, inline) {
             Some(UNLINKED) => None,
             Some(target) => Some(Link::Target(target.to_string())),
-            None => inline
-                .basis()
-                .and_then(|id| self.base.node(id)?.parent)
-                // A form's value is where the form was.
-                .and_then(|id| match is_form(self.base, id) {
-                    true => self.base.n(id).parent,
-                    false => Some(id),
-                })
-                .filter(|id| {
-                    matches!(
-                        self.base.node(*id).map(|n| &n.kind),
-                        Some(NodeKind::Hyperlink(_))
-                    )
-                })
-                .map(Link::Source),
+            None => source_link(base, inline).map(|(id, _)| Link::Source(id)),
         };
         let alike = |a: &Inline, b: &Inline| {
             matches!(a, Inline::HiddenBoundary { .. }) == matches!(b, Inline::HiddenBoundary { .. })
@@ -567,17 +554,24 @@ fn stated_format(base: &Document, inline: &Inline) -> Format {
     format
 }
 
+/// The link of the file an inline's source run is in.
+fn source_link<'b>(base: &'b Document, inline: &Inline) -> Option<(NodeId, &'b HyperlinkInfo)> {
+    let mut id = base.node(inline.basis()?)?.parent?;
+    // A form's value is where the form was.
+    if is_form(base, id) {
+        id = base.n(id).parent?;
+    }
+    match &base.node(id)?.kind {
+        NodeKind::Hyperlink(info) => Some((id, info)),
+        _ => None,
+    }
+}
+
 /// The link an inline states, unless its source run is in that link already,
 /// or is stated out of a link it was never in.
 fn stated_link<'i>(base: &Document, inline: &'i Inline) -> Option<&'i str> {
     let target = inline.link()?;
-    let source = inline
-        .basis()
-        .and_then(|id| base.node(id)?.parent)
-        .and_then(|id| match &base.node(id)?.kind {
-            NodeKind::Hyperlink(info) => crate::links::href(info),
-            _ => None,
-        });
+    let source = source_link(base, inline).and_then(|(_, info)| crate::links::href(info));
     let stays = match &source {
         Some(source) => source == target,
         None => target == UNLINKED,

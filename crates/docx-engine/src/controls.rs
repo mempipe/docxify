@@ -188,12 +188,12 @@ impl Document {
         self.check_outside_fields(self.parent_of(id)?, self.index_of(id))
     }
 
-    /// What a value's run is like: the control itself while it shows its
-    /// placeholder, and else its first run.
-    pub(crate) fn control_run_source(&self, id: NodeId) -> NodeId {
+    /// What a value's run is like: the control's first run, and the control
+    /// itself if it has none or shows its placeholder.
+    pub(crate) fn control_run_source(&self, id: NodeId, placeholder: bool) -> NodeId {
         let run = |&r: &NodeId| matches!(self.n(r).kind, NodeKind::Run(_));
         (self.descendant_ids(id).find(run))
-            .filter(|_| !self.n(id).kind.showing_placeholder())
+            .filter(|_| !placeholder)
             .unwrap_or(id)
     }
 
@@ -480,11 +480,8 @@ impl Document {
         properties: &str,
     ) -> Result<String, EditError> {
         let scope = self.scope(id);
-        let first_run = self
-            .descendant_ids(id)
-            .find(|&r| matches!(self.n(r).kind, NodeKind::Run(_)));
-        Ok(match (placeholder, first_run) {
-            (false, Some(run)) => self
+        Ok(match self.control_run_source(id, placeholder) {
+            run if run != id => self
                 .scope(run)
                 .carried_to(&scope, &self.properties(run, "rPr")?),
             _ => {

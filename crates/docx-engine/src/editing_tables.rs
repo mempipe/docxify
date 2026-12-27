@@ -164,27 +164,35 @@ fn edges_before(
         crossed.push(form);
         id = form;
     }
-    let mut before = loop {
+    loop {
         let parent = doc.node(id)?.parent?;
         let siblings = &doc.n(parent).children;
         let at = siblings.iter().position(|&sibling| sibling == id)?;
-        if let Some(before) = at.checked_sub(1) {
-            break siblings[before];
+        let Some(before) = at.checked_sub(1) else {
+            if !removed.contains(&parent) {
+                return None;
+            }
+            crossed.push(parent);
+            id = parent;
+            continue;
+        };
+        id = siblings[before];
+        while removed.contains(&id) {
+            crossed.push(id);
+            if is_form(base, id) {
+                return Some(crossed);
+            }
+            match doc.n(id).children.last() {
+                Some(&last) => id = last,
+                // Its only content was removed too.
+                None => break,
+            }
         }
-        if !removed.contains(&parent) {
-            return None;
+        if !removed.contains(&id) {
+            break;
         }
-        crossed.push(parent);
-        id = parent;
-    };
-    while removed.contains(&before) {
-        crossed.push(before);
-        if is_form(base, before) {
-            return Some(crossed);
-        }
-        before = *doc.n(before).children.last()?;
     }
-    let node = doc.n(before);
+    let node = doc.n(id);
     let editable = matches!(node.kind, NodeKind::Paragraph(_)) && node.support == Support::Editable;
     editable.then_some(crossed)
 }
