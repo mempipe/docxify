@@ -84,7 +84,6 @@ Word does the same, with hidden text not shown and Track Changes off and on. The
 - Up or Down that lands inside a line just after hidden text leaves the caret there. Word was not checked for this.
 - Typing over a selection that holds only hidden text replaces it, and the typed text is hidden, as D2 records. Word was not checked for this.
 - Word was not checked for Shift+Up or Shift+Down on a line that hidden text opens.
-- The engine reads whether a source run is hidden from the paragraph style the file gives it. Suppose `SetParagraphStyle` gives a paragraph a style that hides text. Text typed just after a run that the new style hides then stays hidden. Few documents have a paragraph style that hides text, and undo recovers the typed text. Typing already builds the current view. A fix needs the source run's properties under its paragraph's current style. Whether the view's rebuilt paragraph still resolves the source run was not checked.
 
 ## Verification
 

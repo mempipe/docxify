@@ -4918,3 +4918,51 @@ fn text_between_hidden_runs_stays_hidden_where_a_control_was_cleared() {
     let runs = xml.matches("<w:r>").count();
     assert_eq!(xml.matches("<w:vanish/>").count(), runs, "{xml}");
 }
+
+/// Text the style of its paragraph hides is hidden text, in a value a fill left
+/// and in one a join moved to that paragraph.
+#[test]
+fn a_value_its_paragraphs_style_hides_is_hidden_text() {
+    let styled = generated("simple-paragraphs");
+    let styles = part(&styled, "word/styles.xml").replace(
+        "</w:styles>",
+        r#"<w:style w:type="paragraph" w:styleId="Cloak"><w:name w:val="Cloak"/><w:rPr><w:vanish/></w:rPr></w:style></w:styles>"#,
+    );
+    let styled = rewrite(&styled, "word/styles.xml", Some(styles.as_bytes()));
+    let cloak = r#"<w:p><w:pPr><w:pStyle w:val="Cloak"/></w:pPr>"#;
+    let form = one_time_form(DATE, true);
+    let prompt = form.replace("<w:temporary/>", "<w:temporary/><w:showingPlcHdr/>");
+    let (before, after) = prompt.split_at(prompt.find("<w:sdt>").unwrap());
+    let filled = format!("{before}{}", after.replacen("<w:p>", cloak, 1));
+    let joined = form.replacen("<w:p>", cloak, 1);
+    for (body, join) in [(filled, false), (joined, true)] {
+        let document = part(&with_body(&body), "word/document.xml");
+        let bytes = rewrite(&styled, "word/document.xml", Some(document.as_bytes()));
+        let mut a = Replica::seed(1, &bytes).unwrap();
+        fill(&mut a, "Form", date("2026-12-27"));
+        if join {
+            let from = "Due ".len();
+            replace_between(&mut a, ("Due ", from), ("2026-12-27", 0), "", None).unwrap();
+        }
+        let mut again = Replica::seed(9, &a.export().unwrap()).unwrap();
+        let [live, again] = [&mut a, &mut again].map(|replica| {
+            let doc = replica.view().unwrap();
+            let value = text_node(doc, "2026-12-27");
+            let whole = doc.text(value).unwrap();
+            let start = whole.find("2026").unwrap();
+            let end = whole.chars().count();
+            let (from, to) = (at(value, start), at(value, end));
+            let (text, track) = (String::new(), None);
+            let command = Command::ReplaceRange {
+                from,
+                to,
+                text,
+                track,
+            };
+            replica.apply(&command).unwrap();
+            body_text(&part(&replica.export().unwrap(), "word/document.xml"))
+        });
+        assert!(live.contains("2026-12-27"), "{live}");
+        assert_eq!(live, again);
+    }
+}

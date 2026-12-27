@@ -1454,6 +1454,22 @@ impl View {
         (ordinary, marks)
     }
 
+    /// The units of a range that show hidden text.
+    fn hidden(&self, range: std::ops::Range<usize>) -> HashSet<usize> {
+        let mut hidden = HashSet::new();
+        // A run kept whole, such as a field's instruction, is an item.
+        for (&id, &(first, len)) in self.places.runs.iter().chain(&self.places.items) {
+            let units = first.max(range.start)..(first + len).min(range.end);
+            if !units.is_empty()
+                && matches!(self.document.n(id).kind, NodeKind::Run(_))
+                && self.document.effective_run_props(id).hidden == Some(true)
+            {
+                hidden.extend(units);
+            }
+        }
+        hidden
+    }
+
     fn control_at(&self, at: usize) -> Option<NodeId> {
         self.places
             .controls
@@ -2180,27 +2196,6 @@ fn draws_nothing(doc: &Document, id: NodeId) -> bool {
     }
 }
 
-/// Whether an inline is hidden, by what it states or else by its source run.
-fn is_hidden(base: &Document, inline: &Inline) -> bool {
-    inline.format().hidden.unwrap_or_else(|| {
-        // A run kept whole, such as a field's instruction, has its paragraph as basis.
-        let run = match inline {
-            Inline::Source { node, .. } if matches!(base.n(*node).kind, NodeKind::Run(_)) => {
-                Some(*node)
-            }
-            _ => inline.basis(),
-        };
-        let props = |id: NodeId| match &base.n(id).kind {
-            NodeKind::ContentControl { .. } => {
-                let (info, ..) = base.run_from(id, Some(id)).ok()?;
-                Some(base.resolve_run(base.paragraph_of(id), Some(&info)))
-            }
-            _ => Some(base.effective_run_props(id)),
-        };
-        run.and_then(props).is_some_and(|p| p.hidden == Some(true))
-    })
-}
-
 fn value(set: Option<bool>) -> Option<&'static str> {
     set.map(|on| if on { "1" } else { "0" })
 }
@@ -2342,13 +2337,15 @@ impl Working {
         units: &Reading,
         named: Option<usize>,
         at: usize,
-    ) -> Result<Vec<Inline>, SessionError> {
+    ) -> Result<Vec<(usize, Inline)>, SessionError> {
         let [before, after] = self.shown_beside(units, at)?;
         [named, before, after]
             .into_iter()
             .flatten()
-            .filter_map(|i| units.get(i))
-            .filter_map(|unit| inline_of(unit).transpose())
+            .filter_map(|i| {
+                let inline = inline_of(units.get(i)?).transpose()?;
+                Some(inline.map(|inline| (i, inline)))
+            })
             .collect()
     }
 
@@ -2872,15 +2869,16 @@ impl Working {
                 .map(Option::flatten)
         };
         self.built()?;
-        let document = &self.view.as_ref().expect("just built").document;
-        let gone = |at: usize| is_gone(&self.base, document, &units[at]);
+        let view = self.view.as_ref().expect("just built");
+        let gone = |at: usize| is_gone(&self.base, &view.document, &units[at]);
+        let hidden = view.hidden(range.clone());
         // Units that draw nothing do not split the hidden text a reader sees as one.
         let mut kept = range.start;
         let mut at = range.start;
         while at < range.end {
             match unit(at)? {
                 _ if gone(at)? => {}
-                Some(inline) if is_hidden(&self.base, &inline) => kept = at + 1,
+                _ if hidden.contains(&at) => kept = at + 1,
                 Some(Inline::Source { node, .. }) if draws_nothing(&self.base, node) => {}
                 _ => break,
             }
@@ -2966,8 +2964,9 @@ impl Working {
             Some(InsertionBasis::Unit(at)) => Some(at),
             _ => None,
         };
-        let char = (self.beside(&units, named_unit, at)?.into_iter())
-            .find(|inline| !matches!(inline, Inline::ControlEdge { .. }));
+        let (char_at, char) = (self.beside(&units, named_unit, at)?.into_iter())
+            .find(|(_, inline)| !matches!(inline, Inline::ControlEdge { .. }))
+            .unzip();
         let insert_at = if track.is_some() { at + len } else { at };
         let insert = (!text.is_empty()).then_some(insert_at);
         let one_time = self.one_time_at(&units, at..at + len, track.is_some(), insert, &removed)?;
@@ -2999,7 +2998,7 @@ impl Working {
             Some(Inline::Char(c)) if named_source.is_none() => c.source_text,
             _ => empty_leaf,
         };
-        let shown = self.drops_hidden(&units, at, len, named_source, char.as_ref())?;
+        let shown = self.drops_hidden(&units, at, len, named_source, char_at)?;
         let (basis, mut format) = if let Some(node) = named_source {
             (Some(node), Format::default())
         } else {
@@ -3158,18 +3157,15 @@ impl Working {
         at: usize,
         len: usize,
         named_source: Option<NodeId>,
-        beside: Option<&Inline>,
+        beside: Option<usize>,
     ) -> Result<bool, SessionError> {
         if len > 0 || named_source.is_some() {
             return Ok(false);
         }
         let [before, after] = self.shown_beside(units, at)?;
-        let hidden_at = |i: Option<usize>| -> Result<bool, SessionError> {
-            let inline = i.and_then(|i| units.get(i)).map(inline_of).transpose()?;
-            Ok(inline.flatten().is_some_and(|c| is_hidden(&self.base, &c)))
-        };
-        Ok(beside.is_some_and(|c| is_hidden(&self.base, c))
-            && !(hidden_at(before)? && hidden_at(after)?))
+        let view = self.view.as_ref().expect("just built");
+        let hidden = |at: Option<usize>| at.is_some_and(|at| !view.hidden(at..at + 1).is_empty());
+        Ok(hidden(beside) && !(hidden(before) && hidden(after)))
     }
 
     fn insert_object_at(
@@ -3189,7 +3185,7 @@ impl Working {
             Some(InsertionBasis::Unit(i)) => Some(i),
             _ => None,
         };
-        let inline = self.beside(&units, named_unit, at)?.into_iter().next();
+        let (inline_at, inline) = (self.beside(&units, named_unit, at)?.into_iter().next()).unzip();
         let mark = mark_before(&units, at).map(mark_of).transpose()?.flatten();
         let like = mark.and_then(|m| m.like());
         let basis = named_source
@@ -3218,7 +3214,7 @@ impl Working {
         } else {
             inline.as_ref().map_or(Format::default(), Inline::format)
         };
-        if self.drops_hidden(&units, at, len, named_source, inline.as_ref())? {
+        if self.drops_hidden(&units, at, len, named_source, inline_at)? {
             format.hidden = Some(false);
         }
         let link = if named_source.is_some() {
