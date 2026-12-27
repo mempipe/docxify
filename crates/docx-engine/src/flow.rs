@@ -112,8 +112,12 @@ fn ordered(open: &Open) -> Vec<(String, Option<String>)> {
 
 /// What the open pairs give a key with one value at a time.
 fn held<'a>(open: &'a Open, key: &str) -> Option<&'a str> {
-    let over = open.iter().filter(|(_, span)| span.key == key);
-    let latest = over.max_by(|(a, x), (b, y)| x.turn.cmp(&y.turn).then_with(|| a.cmp(b)))?;
+    latest(open.iter().filter(|(_, span)| span.key == key))
+}
+
+/// The value of the latest pair: by count, then by name.
+fn latest<'a>(pairs: impl Iterator<Item = (&'a String, &'a Span)>) -> Option<&'a str> {
+    let latest = pairs.max_by(|(a, x), (b, y)| x.turn.cmp(&y.turn).then_with(|| a.cmp(b)))?;
     latest.1.value.as_deref()
 }
 
@@ -394,6 +398,15 @@ impl Flow {
 
     pub fn slots(&self) -> &[Slot] {
         &self.slots
+    }
+
+    /// What the latest pair of a key gives, over a unit or where one was.
+    pub(crate) fn latest(&self, key: &str) -> Option<&str> {
+        let pairs = self.slots.iter().filter_map(|slot| match slot {
+            Slot::Open(name, span) if span.key == key => Some((name, span)),
+            _ => None,
+        });
+        latest(pairs)
     }
     pub fn take_writes(&mut self) -> Vec<Write> {
         std::mem::take(&mut self.writes)

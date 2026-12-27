@@ -1379,6 +1379,33 @@ fn text_typed_beside_text_a_style_hides_turns_hidden_off() {
 }
 
 #[test]
+fn text_typed_beside_text_a_new_paragraph_style_hides_turns_hidden_off() {
+    let bytes = generated("simple-paragraphs");
+    let styles = part(&bytes, "word/styles.xml").replace(
+        "</w:styles>",
+        r#"<w:style w:type="paragraph" w:styleId="Cloak"><w:name w:val="Cloak"/><w:rPr><w:vanish/></w:rPr></w:style></w:styles>"#,
+    );
+    let bytes = rewrite(&bytes, "word/styles.xml", Some(styles.as_bytes()));
+    let body = with_body("<w:p><w:r><w:t>secret</w:t></w:r></w:p>");
+    let bytes = rewrite(&bytes, DOCUMENT, Some(part(&body, DOCUMENT).as_bytes()));
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let secret = text_node(&doc, "secret");
+    edit(
+        &mut doc,
+        Command::SetParagraphStyle {
+            from: at(secret, 0),
+            to: at(secret, 0),
+            style: "Cloak".into(),
+        },
+    );
+    assert!(hidden_bold_italic(&doc, "secret").0);
+    let secret = text_node(&doc, "secret");
+    edit(&mut doc, insert(at(secret, 6), "Q"));
+    assert!(!hidden_bold_italic(&doc, "Q").0);
+    assert!(!hidden_bold_italic(&reopen("hidden by a new paragraph style", &doc), "Q").0);
+}
+
+#[test]
 fn format_range_refuses_hidden() {
     let bytes = beside_hidden();
     let mut doc = EditingDocument::open(&bytes).unwrap();

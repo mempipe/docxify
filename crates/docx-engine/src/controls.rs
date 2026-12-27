@@ -175,7 +175,28 @@ pub(crate) struct ControlValue {
     run_properties: String,
 }
 
+impl ControlValue {
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 impl Document {
+    /// Checks that a control can be filled and is in no field's result.
+    pub(crate) fn check_form(&self, id: NodeId) -> Result<(), EditError> {
+        self.fillable(id)?;
+        self.check_outside_fields(self.parent_of(id)?, self.index_of(id))
+    }
+
+    /// What a value's run is like: the control's first run, and the control
+    /// itself if it has none or shows its placeholder.
+    pub(crate) fn control_run_source(&self, id: NodeId, placeholder: bool) -> NodeId {
+        let run = |&r: &NodeId| matches!(self.n(r).kind, NodeKind::Run(_));
+        (self.descendant_ids(id).find(run))
+            .filter(|_| !placeholder)
+            .unwrap_or(id)
+    }
+
     /// The control and whether it shows its placeholder, if it can be filled.
     fn fillable(&self, id: NodeId) -> Result<(Control, bool), EditError> {
         let node = self.attached(id)?;
@@ -459,11 +480,8 @@ impl Document {
         properties: &str,
     ) -> Result<String, EditError> {
         let scope = self.scope(id);
-        let first_run = self
-            .descendant_ids(id)
-            .find(|&r| matches!(self.n(r).kind, NodeKind::Run(_)));
-        Ok(match (placeholder, first_run) {
-            (false, Some(run)) => self
+        Ok(match self.control_run_source(id, placeholder) {
+            run if run != id => self
                 .scope(run)
                 .carried_to(&scope, &self.properties(run, "rPr")?),
             _ => {
