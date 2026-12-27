@@ -886,35 +886,31 @@ fn plain_format<'a>(one: impl Fn(&str) -> Option<&'a str>) -> Format {
     }
 }
 
-/// The whole-value formats of the `removed` plain-text controls, by what
-/// holds the value: an inline control, or a paragraph of the file in a block
-/// or cell control.
-fn removed_formats(
+/// The whole-value formats of the `removed` plain-text controls in these
+/// strands, by what holds the value: an inline control, or a paragraph of the
+/// file in a block or cell control.
+fn removed_formats<'a>(
     base: &Document,
-    state: &State,
+    strands: impl Iterator<Item = &'a Strand>,
     removed: &BTreeSet<NodeId>,
 ) -> Result<HashMap<NodeId, Format>, SessionError> {
-    let strand = |paragraph: NodeId| {
-        let key = paragraph.to_string();
-        state.strands().iter().find(|s| s.key == key)
-    };
     let mut formats = HashMap::new();
-    let plain = |id: &&NodeId| base.n(**id).kind.plain_text_multiline().is_some();
-    for &id in removed.iter().filter(plain) {
-        let Some(paragraph) = base.paragraph_of(id) else {
-            let held = base
-                .descendant_ids(id)
-                .filter_map(|p| Some((p, strand(p)?)));
-            formats.extend(held.map(|(p, s)| (p, plain_format(|key| s.flow.latest(key)))));
+    let plain =
+        |id: &NodeId| removed.contains(id) && base.n(*id).kind.plain_text_multiline().is_some();
+    if !removed.iter().any(plain) {
+        return Ok(formats);
+    }
+    for strand in strands {
+        if control_around(base, &strand.key).is_some_and(|id| plain(&id)) {
+            let format = plain_format(|key| strand.flow.latest(key));
+            formats.insert(node(&strand.key)?, format);
             continue;
-        };
-        let Some(strand) = strand(paragraph) else {
-            continue;
-        };
+        }
         for unit in strand.flow.read_shared()?.iter() {
-            if matches!(inline_of(unit)?, Some(Inline::ControlEdge { id: edge, end: false }) if edge == id)
-            {
-                formats.insert(id, plain_format(|key| unit.one(key)));
+            if let Some(Inline::ControlEdge { id, end: false }) = inline_of(unit)? {
+                if plain(&id) {
+                    formats.insert(id, plain_format(|key| unit.one(key)));
+                }
             }
         }
     }
@@ -1131,7 +1127,7 @@ pub fn paragraphs(base: &Document, raw: &State) -> Result<Vec<Paragraph>, Sessio
     let store = PositionState::new(raw.clone(), Arc::new(shape));
     Ok(group(
         base,
-        &removed_formats(base, &store, &removed)?,
+        &removed_formats(base, store.strands().iter(), &removed)?,
         &store.reading()?,
         &store.places(base),
         &removed,
@@ -1177,6 +1173,8 @@ pub struct View {
     lists: HashMap<String, ListBasis>,
     comments: annotations::Comments,
     state: PositionState,
+    /// The formats that text in any strand can take from a removed control.
+    formats: HashMap<NodeId, Format>,
     pub changes: Option<Vec<crate::Splice>>,
     pub resolutions: Vec<Resolution>,
 }
@@ -1826,12 +1824,12 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
         .collect();
     let seeded: HashMap<_, _> = body(base)?.into_iter().collect();
     let units = store.reading()?;
+    let formats = removed_formats(base, store.strands().iter(), &removed)?;
     // A preserved-only document has no editable region. Do not invent a
     // paragraph for it; facts (such as control fills) still apply below.
     let located = if units.is_empty() && regions.is_empty() {
         Vec::new()
     } else {
-        let formats = removed_formats(base, store, &removed)?;
         group(base, &formats, &units, &store.places(base), &removed)?
     };
     // A source run stays a node only where its own strand holds the text, so
@@ -1968,6 +1966,7 @@ pub fn build(base: &Document, store: &State) -> Result<View, SessionError> {
     }
     unwrap_controls(&mut document, &removed);
     Ok(View {
+        formats,
         document,
         places,
         lists,
