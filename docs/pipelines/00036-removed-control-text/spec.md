@@ -20,9 +20,10 @@ Word 16.115.3 for Mac was measured on 2026-12-27 through its scripting interface
 | Undo of the join, then of the typing | The paragraphs split, then the control returns | Same |
 | Backspace where the edge of another control is still shown | Not joined | Same |
 
-Two rare cases remain, each with two people. No text is lost, and every replica shows the same document.
+Three rare cases remain, each with two people. No text is lost, and every replica shows the same document.
 
 - **Two people join the same two paragraphs at once,** each deleting a different paragraph mark. If those paragraphs come right after a one-time control, their text has no mark of its own left. It then joins the control's last paragraph when the control is removed. Keeping them apart would need a stored paragraph that nobody made.
+- **The same can happen before a one-time control.** Two people join the first two paragraphs at once, and one of them has just emptied the first. Only an empty paragraph with no mark is left before the control. It goes when the control is removed, and undo brings it back.
 - **Someone merges away an empty first paragraph inside a removed control,** and the other person then undoes their own edits around it. The control returns around text that has no paragraph mark. Typing in it moves that text to the paragraph before.
 
 ### D2 — Filling a one-time check box, list or date writes text
