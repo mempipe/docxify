@@ -1502,8 +1502,8 @@ impl View {
                 self.places
                     .paragraphs
                     .iter()
-                    .filter(|(_, (first, _))| at + 1 == *first)
-                    .min_by_key(|(id, _)| **id)
+                    .filter(|(_, (first, _))| at < *first)
+                    .min_by_key(|(id, (first, _))| (*first, **id))
             })?;
         if let Some((_, point)) = self
             .places
@@ -2839,11 +2839,15 @@ impl Working {
                 .transpose()
                 .map(Option::flatten)
         };
+        self.built()?;
+        let document = &self.view.as_ref().expect("just built").document;
+        let gone = |at: usize| is_gone(&self.base, document, &units[at]);
         // Units that draw nothing do not split the hidden text a reader sees as one.
         let mut kept = range.start;
         let mut at = range.start;
         while at < range.end {
             match unit(at)? {
+                _ if gone(at)? => {}
                 Some(inline) if is_hidden(&self.base, &inline) => kept = at + 1,
                 Some(Inline::Source { node, .. }) if draws_nothing(&self.base, node) => {}
                 _ => break,
@@ -2856,6 +2860,7 @@ impl Working {
         let mut at = kept;
         while kept > range.start && at < range.end {
             match unit(at)? {
+                _ if gone(at)? => {}
                 Some(Inline::Source { node, .. }) => match &self.base.n(node).kind {
                     NodeKind::Marker { element, .. } if element.ends_with("End") => kept = at + 1,
                     NodeKind::Marker { .. } => break,

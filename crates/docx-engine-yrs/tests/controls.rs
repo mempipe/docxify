@@ -4716,3 +4716,68 @@ fn formatting_a_plain_control_redraws_only_its_paragraph() {
     let redraw = a.take_redraw().unwrap();
     assert!(matches!(redraw, Redraw::Splices(_)), "{redraw:?}");
 }
+
+/// A caret in an emptied first paragraph goes to the start of the next when
+/// someone joins the two.
+#[test]
+fn a_caret_in_an_emptied_first_paragraph_outlives_a_join() {
+    let body = (one_time_form("<w:text/>", false))
+        .replace(r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#, "")
+        .replace(r#"<w:r><w:t xml:space="preserve"> end</w:t></w:r>"#, "");
+    let after = "<w:p><w:r><w:t>After</w:t></w:r></w:p>";
+    let (_, mut a, mut b) = pair(&format!("{body}{after}"));
+    replace_between(&mut a, ("Pick", 0), ("Pick", 4), "", None).unwrap();
+    agreed(&mut a, &mut b);
+    let doc = a.view().unwrap();
+    let next = paragraph_with(doc, "After");
+    let siblings = &(doc.node(doc.node(next).unwrap().parent.unwrap()).unwrap()).children;
+    let paragraph = siblings[siblings.iter().position(|&id| id == next).unwrap() - 1];
+    let start = Point::Start { start: paragraph };
+    let (key, token) = b.sticky(&start).unwrap().unwrap();
+    a.apply(&Command::MergeParagraphs { paragraph }).unwrap();
+    agreed(&mut a, &mut b);
+    for replica in [&mut a, &mut b] {
+        let start = paragraph_with(replica.view().unwrap(), "After");
+        let (_, point) = replica.resolve(&key, &token).unwrap().unwrap();
+        assert_eq!(point, Point::Start { start });
+    }
+}
+
+/// What a removed control left before hidden text does not hide it from the
+/// rule that keeps it.
+#[test]
+fn hidden_text_behind_a_removed_control_outlives_an_edit_across_it() {
+    let due = r#"<w:r><w:t xml:space="preserve">Due </w:t></w:r>"#;
+    let hidden = r#"</w:sdt><w:r><w:rPr><w:vanish/></w:rPr><w:t>Secret</w:t></w:r>"#;
+    for kind in ["<w:text/>", DATE] {
+        let body = one_time_form(kind, false)
+            .replace(due, "")
+            .replace("</w:sdt>", hidden);
+        let (_, mut a, mut b) = pair(&body);
+        let shown = if kind == DATE {
+            fill(&mut a, "Form", date("2026-01-01"));
+            fill(&mut b, "Form", date("2026-02-02"));
+            agreed(&mut a, &mut b);
+            b.undo().unwrap();
+            agreed(&mut a, &mut b);
+            "2026-01-01"
+        } else {
+            "Pick"
+        };
+        replace_between(&mut a, (shown, 0), (shown, shown.len()), "", None).unwrap();
+        let doc = a.view().unwrap();
+        let from = Point::Start {
+            start: paragraph_with(doc, " end"),
+        };
+        let to = at(text_node(doc, " end"), 2);
+        let (text, track) = (String::new(), None);
+        (a.apply(&Command::ReplaceRange {
+            from,
+            to,
+            text,
+            track,
+        }))
+        .unwrap();
+        assert_eq!(body_text(&agreed(&mut a, &mut b)), "Secretnd");
+    }
+}
