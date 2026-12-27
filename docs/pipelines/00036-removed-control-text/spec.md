@@ -4,13 +4,11 @@ ECMA-376 Part 1 §17.5.2.43 says a one-time control "shall be removed" when its 
 
 ### D1 — Paragraphs join where a removed control's edge was
 
-Proposed: awaiting operator approval.
-
 Overturns: 00033 D4, only that an edit does not write a removed plain-text control's format onto its text. A join does. Every other edit still does not.
 
 Paragraphs join when only the edges of removed controls stand between them. The edge of a control that is still shown keeps them apart, as before.
 
-- **The join records the removal too.** Someone else can undo the typing that removed the control. The control would then return with no paragraph of its own. So it stays removed until the join is undone as well.
+- **The join records the removal too.** A join changes the control's contents, so the clause applies to it as well. Someone else can undo the typing that removed the control. The control would then return with no paragraph of its own. So it stays removed until the join is undone as well.
 - **The text states its own format.** The bold, italic and underline of a removed plain-text control are kept on its paragraph mark. A join deletes that mark, so the join writes the format onto the text that moves. The paragraph it joins does not take the format.
 
 Word 16.115.3 for Mac was measured on 2026-12-27 through its scripting interface, after typing had removed the control:
@@ -34,6 +32,8 @@ The fill removes the control and writes its value as ordinary text where the con
 
 - **Two people who fill the same control both leave their value.** With an assignment, one value replaces the other. But the control is gone, so these are two people typing in the same place, and typing never discards what someone else wrote.
 - **Undo never removes someone else's text.** If another person typed in the value, their text stays when the fill is undone. The control then returns beside that text if it was in a line. If it was around a paragraph, it stays removed while the text is there.
+
+That the value is ordinary text follows from the clause. These two rules do not: ECMA-376 does not cover editing by several people, and Word was not measured with two.
 
 The alternative was to keep the assignment and let edits reach inside it. That needs a second way to store text, with its own typing, formatting, comments and undo.
 
