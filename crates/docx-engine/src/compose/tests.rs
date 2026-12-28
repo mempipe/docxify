@@ -211,6 +211,24 @@ fn only_a_word_revision_id_on_a_word_tracked_change_is_renumbered_in_a_copy() {
 }
 
 #[test]
+fn a_copied_revision_gets_its_own_id_however_the_id_is_spaced() {
+    let id = format!("w:id{}=", " ".repeat(300));
+    let bytes = with_body(&format!(
+        r#"<w:p><w:r><w:rPr><w:b/><w:rPrChange {id}"7" w:author="Ada"><w:rPr/></w:rPrChange></w:rPr><w:t>bold</w:t></w:r></w:p>"#
+    ));
+    let mut doc = Document::open(&bytes).unwrap();
+    let paragraph = doc.paragraphs()[0];
+    let run = children(&doc, paragraph)[0];
+    let copy = doc.empty_like(run, true).unwrap();
+    doc.arrange(paragraph, &[run, copy]).unwrap();
+    let xml = document_xml(&doc);
+    for number in [7, 8] {
+        let change = format!(r#"<w:rPrChange {id}"{number}" w:author="Ada">"#);
+        assert!(xml.contains(&change), "{xml}");
+    }
+}
+
+#[test]
 fn a_loose_paragraph_and_a_formatted_run_are_built_without_a_command() {
     let body = concat!(
         r#"<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>Centred</w:t></w:r></w:p>"#,

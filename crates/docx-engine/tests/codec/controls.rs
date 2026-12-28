@@ -434,6 +434,19 @@ fn filling_a_list_preserves_foreign_and_single_quoted_attributes() {
     assert_eq!(shown(&reopened, control(&reopened, "Colour")), "Sea green");
 }
 
+#[test]
+fn filling_a_list_replaces_its_value_however_it_is_spaced() {
+    let base = generated("content-controls");
+    let last = format!("w:lastValue{}=", " ".repeat(300));
+    let xml = part(&base, DOCUMENT).replace("w:lastValue=", &last);
+    let bytes = rewrite(&base, DOCUMENT, Some(xml.as_bytes()));
+    let mut doc = EditingDocument::open(&bytes).unwrap();
+    let command = fill(&doc, "Colour", Fill::Item("Green".into()));
+    edit(&mut doc, command);
+    let out = part(&doc.export().unwrap(), DOCUMENT);
+    assert!(out.contains(&format!(r#"{last}"Green""#)), "{out}");
+}
+
 /// The properties of the first run a control holds.
 fn run_props(doc: &Document, id: NodeId) -> docx_engine::ir::RunProps {
     doc.descendants(id)
