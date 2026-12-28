@@ -17,7 +17,9 @@ use crate::format::{self as markup, without};
 use crate::import::IN_CONTENT_CONTROL;
 use crate::ir::{Control, ListItem, Made, NodeId, NodeKind, ParagraphInfo, RunInfo, Support};
 use crate::structure::{fits, refuse};
-use crate::xml::{child, elements, escape_attr, is, on_off, w_attr, w_local, MC, W, W14, W15};
+use crate::xml::{
+    child, elements, escape_attr, is, on_off, value_range, w_attr, w_local, MC, W, W14, W15,
+};
 use crate::Document;
 
 /// Type elements that hold nothing a value fills.
@@ -624,7 +626,7 @@ fn edit_property(
         };
         let mut edited = properties.to_owned();
         if let Some(attribute) = target.and_then(|n| n.attribute_node((ns, attr))) {
-            let range = attribute.range_value();
+            let range = value_range(props.document(), attribute);
             let range = range.start - offset..range.end - offset;
             // Keep the source's quote style when replacing just the value.
             let mut escaped = escape_attr(value);

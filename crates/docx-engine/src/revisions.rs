@@ -8,7 +8,7 @@ use crate::error::EditError;
 use crate::format::{child, rewrite, tag_end, Unreadable, PPR_ORDER};
 use crate::ir::{Made, NodeId, NodeKind, RevisionInfo, Support, Tracked};
 use crate::tables::REVISIONS;
-use crate::xml::{escape_attr, is, start_tag_name, w_local, W};
+use crate::xml::{escape_attr, is, start_tag_name, value_range, w_local, W};
 use crate::Document;
 
 /// Stands for a revision's `w:id` in the markup commands make, until export
@@ -183,7 +183,8 @@ impl Document {
                 .filter(|n| w_local(*n).is_some_and(|local| REVISIONS.contains(&local)))
                 .flat_map(|n| n.attributes())
                 .filter(|a| a.namespace() == Some(W) && a.name() == "id")
-                .map(|a| a.range_value().start - offset..a.range_value().end - offset)
+                .map(|a| value_range(root.document(), a))
+                .map(|range| range.start - offset..range.end - offset)
                 .collect()
         });
         let mut ids: Vec<Range<usize>> = read.ok()?;
