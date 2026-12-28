@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Comment paragraph IDs are not listed as ignorable

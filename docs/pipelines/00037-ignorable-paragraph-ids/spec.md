@@ -2,8 +2,6 @@
 
 ### D1 — The paragraph that gets the ID lists `w14` itself
 
-Proposed: awaiting operator approval.
-
 The start tag that gets a `w14:paraId` also gets `mc:Ignorable="w14"`. The engine does this always, even where the part's root already lists `w14`.
 
 - **The standard allows it.** ECMA-376 Part 3 §9.2 lets a reader ignore an attribute when its namespace is listed on "the element having this attribute or of an ancestor element". Part 3 A.1.2 shows a listing repeated on a nested element.
