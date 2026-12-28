@@ -510,6 +510,30 @@ fn a_paragraph_id_can_be_ignored_whatever_its_part_lists() {
                 .replace(list, "")
                 .replace("<w:p>", r#"<w:p mc:Ignorable="x">"#),
         ),
+        (
+            "a paragraph with its own list, spaced out",
+            source.replace(list, "").replace(
+                "<w:p>",
+                &format!(r#"<w:p mc:Ignorable{}="x">"#, " ".repeat(300)),
+            ),
+        ),
+        (
+            "unprefixed elements, and `w` bound to the extension",
+            source
+                .replace(w14, "")
+                .replace(list, "")
+                .replace("xmlns:w=", "xmlns:v=")
+                .replace(" w:", " v:")
+                .replace("<w:", "<")
+                .replace("</w:", "</")
+                .replace(
+                    "<comments",
+                    &format!(
+                        r#"<comments xmlns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"{}"#,
+                        w14.replace("w14=", "w=")
+                    ),
+                ),
+        ),
     ] {
         let bytes = rewrite(&original, COMMENTS, Some(xml.as_bytes()));
         let mut doc = EditingDocument::open(&bytes).unwrap();
@@ -518,6 +542,9 @@ fn a_paragraph_id_can_be_ignored_whatever_its_part_lists() {
         assert_valid(name, &out);
         let after = part(&out, COMMENTS);
         assert_eq!(listed(&after), [true, true], "{name}: {after}");
+        if name.contains("its own list") {
+            assert!(after.contains(r#"="x w14">"#), "{name}: {after}");
+        }
         let reopened = Document::open(&out).unwrap();
         assert_eq!(
             comments(&reopened).pop().unwrap().2,

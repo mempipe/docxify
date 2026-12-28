@@ -250,18 +250,18 @@ impl Document {
         let scope = self.scope(paragraph);
         let node = self.n(paragraph);
         let (head, tail) = self.tags(self.story_text(node), node);
-        let list = scope
+        let list_end = scope
             .read(&head, &tail, |p, offset| {
                 let list = p.attribute_node((MC, "Ignorable"))?;
-                Some(list.range_value().start - offset)
+                Some(list.range_value().end - offset)
             })
             .expect("a source paragraph is well-formed");
         let mut head = head.into_owned();
-        let attributes = match list {
+        let attributes = match list_end {
             None => ignorable_para_id(&scope, &id),
-            Some(at) => {
+            Some(end) => {
                 let (declaration, w14) = scope.attribute_prefix(W14, "w14");
-                head.insert_str(at, &format!("{w14} "));
+                head.insert_str(end, &format!(" {w14}"));
                 format!("{declaration}{w14}:paraId=\"{id}\"")
             }
         };
@@ -427,7 +427,7 @@ impl Document {
             self.w_name(root, "r"),
             self.w_name(root, "t"),
         );
-        let scope = self.scope(root);
+        let scope = self.scope(node);
         for (index, line) in text.split('\n').enumerate() {
             let id = para_id(comment, index, by, line);
             let made = Made {
