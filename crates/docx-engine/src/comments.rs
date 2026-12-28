@@ -21,6 +21,7 @@ use crate::edit::{check_text, Point, Track};
 
 use crate::error::{EditError, ExportError, OpenError};
 use crate::export::{prefix, Additions, DECLARATION};
+use crate::format::{qname, Scope};
 use crate::import::{IN_COMMENT, NO_COMMAND};
 use crate::ir::{Made, NodeId, NodeKind, ParagraphInfo, StoryKind, Support};
 use crate::structure::{refuse, Loc};
@@ -62,6 +63,15 @@ fn para_id(comment: u32, index: usize, by: &Track, line: &str) -> String {
     let key = format!("{comment}\0{index}\0{}\0{}\0{line}", by.author, by.date);
     let id = (fnv1a(key.as_bytes()) as u32) & 0x7FFF_FFFF;
     format!("{:08X}", id.max(1))
+}
+
+/// A `w14:paraId` for a paragraph where `scope` applies. `w14` is not part of
+/// ECMA-376, so the same tag lists it as ignorable (Part 3 §7.2), whatever
+/// the part's root lists.
+fn ignorable_para_id(scope: &Scope, id: &str) -> String {
+    let (declaration, w14) = scope.attribute_prefix(W14, "w14");
+    let ignorable = scope.attribute(MC, "mc", "Ignorable");
+    format!("{declaration}{w14}:paraId=\"{id}\" {ignorable}=\"{w14}\"")
 }
 
 pub(crate) fn check_comment_text(text: &str, initials: Option<&str>) -> Result<(), EditError> {
@@ -237,10 +247,26 @@ impl Document {
             id = (id + 1) & 0x7FFF_FFFF;
         }
         let id = format!("{id:08X}");
-        let head = self.head(paragraph);
-        let name = crate::format::qname(&head);
-        let attribute = self.scope(paragraph).attribute(W14, "w14", "paraId");
-        let head = format!("<{name} {attribute}=\"{id}\"{}", &head[1 + name.len()..]);
+        let scope = self.scope(paragraph);
+        let node = self.n(paragraph);
+        let (head, tail) = self.tags(self.story_text(node), node);
+        let list_end = scope
+            .read(&head, &tail, |p, offset| {
+                let list = p.attribute_node((MC, "Ignorable"))?;
+                Some(list.range_value().end - offset)
+            })
+            .expect("a source paragraph is well-formed");
+        let mut head = head.into_owned();
+        let attributes = match list_end {
+            None => ignorable_para_id(&scope, &id),
+            Some(end) => {
+                let (declaration, w14) = scope.attribute_prefix(W14, "w14");
+                head.insert_str(end, &format!(" {w14}"));
+                format!("{declaration}{w14}:paraId=\"{id}\"")
+            }
+        };
+        let name = 1 + qname(&head).len();
+        head.insert_str(name, &format!(" {attributes}"));
         self.set_head(paragraph, head);
         if let NodeKind::Paragraph(info) = &mut self.nodes[paragraph.index()].kind {
             info.word_para_id = Some(id);
@@ -401,10 +427,11 @@ impl Document {
             self.w_name(root, "r"),
             self.w_name(root, "t"),
         );
+        let scope = self.scope(node);
         for (index, line) in text.split('\n').enumerate() {
             let id = para_id(comment, index, by, line);
             let made = Made {
-                head: format!("<{paragraph} xmlns:w14=\"{W14}\" w14:paraId=\"{id}\">"),
+                head: format!("<{paragraph} {}>", ignorable_para_id(&scope, &id)),
                 tail: format!("</{paragraph}>"),
                 like: None,
             };

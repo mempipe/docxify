@@ -158,7 +158,7 @@ fn a_comment_on_a_document_without_comments_adds_its_parts() {
     );
     let xml = part(&out, COMMENTS);
     assert!(
-        xml.contains(r#"<w:comment w:id="0" w:author="Alice" w:date="2026-11-16T10:00:00Z" w:initials="A"><w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" w14:paraId="#),
+        xml.contains(r#"<w:comment w:id="0" w:author="Alice" w:date="2026-11-16T10:00:00Z" w:initials="A"><w:p w14:paraId="#),
         "{xml}"
     );
     assert!(
@@ -415,7 +415,10 @@ fn a_reply_gives_a_comment_without_a_paragraph_id_one() {
     let tag = r#"<w:comment w:id="2" w:author="Reviewer" w:date="2026-11-14T02:00:00Z" w:initials="R"><w:p>"#;
     let expected = before.replace(
         tag,
-        &tag.replace("<w:p>", &format!(r#"<w:p w14:paraId="{id}">"#)),
+        &tag.replace(
+            "<w:p>",
+            &format!(r#"<w:p w14:paraId="{id}" mc:Ignorable="w14">"#),
+        ),
     );
     let end = expected.rfind("</w:comments>").unwrap();
     assert!(after.starts_with(&expected[..end]), "{after}");
@@ -451,31 +454,105 @@ fn a_reply_gives_a_comment_without_a_paragraph_id_one() {
             "Noted.".into()
         )
     );
+}
 
-    // A part that does not declare `w14` gets a declaration on the tag.
-    let bare = before
-        .replace(
-            r#" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#,
-            "",
-        )
-        .replace(r#"mc:Ignorable="w14 x""#, r#"mc:Ignorable="x""#)
+/// Whether an `mc:Ignorable` on the paragraph or an element around it lists
+/// `w14`, for each paragraph of the comments part that has a `w14:paraId`.
+fn listed(comments: &str) -> Vec<bool> {
+    const W14: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+    const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    let doc = roxmltree::Document::parse(comments).unwrap();
+    doc.descendants()
+        .filter(|n| n.has_attribute((W14, "paraId")))
+        .map(|p| {
+            p.ancestors().any(|e| {
+                e.attribute((MC, "Ignorable")).is_some_and(|list| {
+                    list.split_whitespace()
+                        .any(|prefix| e.lookup_namespace_uri(Some(prefix)) == Some(W14))
+                })
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn a_paragraph_id_can_be_ignored_whatever_its_part_lists() {
+    let original = generated("comments");
+    let source = part(&original, COMMENTS)
         .replace(r#" w14:paraId="10000001" w14:textId="77777777""#, "")
         .replace(r#" w14:paraId="10000002" w14:textId="77777777""#, "");
-    let bare = rewrite(&original, COMMENTS, Some(bare.as_bytes()));
-    let mut doc = EditingDocument::open(&bare).unwrap();
-    edit(&mut doc, reply("0", "Noted."));
-    let out = doc.export().unwrap();
-    assert_valid("undeclared", &out);
-    let after = part(&out, COMMENTS);
-    let id = first_para_id(&after, "0").unwrap();
-    assert!(
-        after.contains(&format!(
-            r#"<w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" w14:paraId="{id}">"#
-        )),
-        "{after}"
-    );
-    let reopened = Document::open(&out).unwrap();
-    assert_eq!(comments(&reopened).pop().unwrap().2, Some("0".into()));
+    let w14 = r#" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml""#;
+    let mc = r#" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#;
+    let list = r#" mc:Ignorable="w14 x""#;
+    for (name, xml) in [
+        ("listed", source.clone()),
+        ("declared", source.replace(list, "")),
+        (
+            "undeclared",
+            source
+                .replace(w14, "")
+                .replace(list, r#" mc:Ignorable="x""#),
+        ),
+        (
+            "no compatibility markup",
+            source.replace(w14, "").replace(mc, "").replace(list, ""),
+        ),
+        (
+            "prefixes bound otherwise",
+            source
+                .replace(w14, r#" xmlns:w14="urn:example:other""#)
+                .replace(mc, r#" xmlns:mc="urn:example:another""#)
+                .replace(list, ""),
+        ),
+        (
+            "a paragraph with its own list",
+            source
+                .replace(list, "")
+                .replace("<w:p>", r#"<w:p mc:Ignorable="x">"#),
+        ),
+        (
+            "a paragraph with its own list, spaced out",
+            source.replace(list, "").replace(
+                "<w:p>",
+                &format!(r#"<w:p mc:Ignorable{}="x">"#, " ".repeat(300)),
+            ),
+        ),
+        (
+            "unprefixed elements, and `w` bound to the extension",
+            source
+                .replace(w14, "")
+                .replace(list, "")
+                .replace("xmlns:w=", "xmlns:v=")
+                .replace(" w:", " v:")
+                .replace("<w:", "<")
+                .replace("</w:", "</")
+                .replace(
+                    "<comments",
+                    &format!(
+                        r#"<comments xmlns="http://schemas.openxmlformats.org/wordprocessingml/2006/main"{}"#,
+                        w14.replace("w14=", "w=")
+                    ),
+                ),
+        ),
+    ] {
+        let bytes = rewrite(&original, COMMENTS, Some(xml.as_bytes()));
+        let mut doc = EditingDocument::open(&bytes).unwrap();
+        edit(&mut doc, reply("0", "Noted."));
+        let out = doc.export().unwrap();
+        assert_valid(name, &out);
+        let after = part(&out, COMMENTS);
+        assert_eq!(listed(&after), [true, true], "{name}: {after}");
+        if name.contains("its own list") {
+            assert!(after.contains(r#"="x w14">"#), "{name}: {after}");
+        }
+        let reopened = Document::open(&out).unwrap();
+        assert_eq!(
+            comments(&reopened).pop().unwrap().2,
+            Some("0".into()),
+            "{name}"
+        );
+        assert_editor_undo(name, &bytes, &mut doc);
+    }
 }
 
 #[test]
@@ -496,7 +573,9 @@ fn a_given_paragraph_id_skips_every_id_in_the_part() {
         assert_valid(name, &out);
         let after = part(&out, COMMENTS);
         assert!(
-            after.contains(r#"<w:p w14:paraId="0601A016"><w:r><w:t>No paragraph ID here."#),
+            after.contains(
+                r#"<w:p w14:paraId="0601A016" mc:Ignorable="w14"><w:r><w:t>No paragraph ID here."#
+            ),
             "{name}: {after}"
         );
     }
