@@ -50,6 +50,17 @@ fn invalid_xml_fails_to_open_with_the_part_named() {
 }
 
 #[test]
+fn an_xml_declaration_opens_whatever_white_space_it_has() {
+    let bytes = generated("simple-paragraphs");
+    let xml = part(&bytes, "word/document.xml");
+    for space in [" ", "\n", "\r\n", "\t"] {
+        let spaced = xml.replacen("<?xml ", &format!("<?xml{space}"), 1);
+        let bytes = rewrite(&bytes, "word/document.xml", Some(spaced.as_bytes()));
+        assert!(Document::open(&bytes).is_ok(), "{space:?}");
+    }
+}
+
+#[test]
 fn dtd_is_refused() {
     let bytes = generated("simple-paragraphs");
     let xml = part(&bytes, "word/document.xml").replacen(

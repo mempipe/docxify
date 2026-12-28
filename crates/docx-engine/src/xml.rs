@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use roxmltree::{Node, ParsingOptions};
+use roxmltree::{Attribute, Node, ParsingOptions};
 
 use crate::error::OpenError;
 
@@ -56,6 +56,16 @@ pub fn parse<'a>(part: &str, text: &'a str) -> Result<roxmltree::Document<'a>, O
         part: part.to_string(),
         message: e.to_string(),
     })
+}
+
+/// Where the value of an attribute in `doc` is, inside its quotes.
+/// `Attribute::range_value` starts too early when the `=` has 255 bytes or
+/// more of space around it.
+pub fn value_range(doc: &roxmltree::Document, attribute: Attribute) -> Range<usize> {
+    let range = attribute.range();
+    let source = &doc.input_text()[range.clone()];
+    let quote = source.find(['"', '\'']).expect("a value is quoted");
+    range.start + quote + 1..range.end - 1
 }
 
 pub fn is(node: Node, ns: &str, local: &str) -> bool {
